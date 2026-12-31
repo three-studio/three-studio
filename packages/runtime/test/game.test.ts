@@ -1,40 +1,40 @@
 import {
   assertDefined,
-  audioSourceType,
-  createCameraEntity,
+  createComponentId,
   createEntity,
-  createLightEntity,
+  createPrefabInstance,
   createSceneId,
+  documentsOf,
   fixedId,
-  modelType,
-  noOverrides,
+  prefabKind,
   Registry,
   scenesLoading,
   scenesPersistent,
   type AssetId,
   type ComponentTypeId,
   type EntityTemplate,
+  type Id,
   type SceneDoc,
   type SceneId,
 } from '@three-studio/core';
-import { Box3, BoxGeometry, Group, Mesh, Vector3, type Object3D } from 'three/webgpu';
+import { Box3, Vector3 } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
+import * as samples from '../../../test/samples/core';
+import { held, prefabWith, sceneWith, settingsWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
-import { audioOf } from '../src/audio/audioOf';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { Game, type GameOptions } from '../src/game/Game';
+import type { RuntimeRegistries } from '../src/registries';
 import type { SceneApi } from '../src/sceneApi';
 import { worldScriptsOf } from '../src/scripting/ScriptWorld';
-import type { ScriptClass } from '../src/scripting/scriptBundle';
-import { Behaviour } from '../src/scripting/ScriptHost';
+import { Behaviour, type ScriptClass } from '../src/scripting/ScriptApi';
 import type { SystemDefinition } from '../src/systems/ComponentSystem';
 import { StudioTime } from '../src/time/StudioTime';
-import type { World, WorldRegistries } from '../src/world/World';
-import { serveModels, stubImages, type ModelServer } from './assetFixtures';
-import { clipBytes, FakeContext } from './audio/fakeContext';
-import { bundleOf, standInForTheBrowser, takeTheBrowserBack, withScript } from './physics/rig';
-import { builtInRegistries, withoutPhysics } from './registries';
+import type { LoadedScene } from '../src/world/scenes';
+import type { World } from '../src/world/World';
+import { filesOf, signalFiles, stubFiles } from './assetFixtures';
+import { sampledRegistries } from './registries';
+import { bundled, classesOf, standInForTheBrowser, takeTheBrowserBack, withRunner, withScript } from './worldRig';
 
 /*
  * A game: one world for the whole of it, into which each scene loads, starts
@@ -46,6 +46,7 @@ beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);
 
 const STEP = 1 / 60;
+const HORN = fixedId('asset', 'horn');
 
 /** A scene of these templates, under a name and an id of its own: two scenes of one world never share an id. */
 function scene(name: string, ...templates: readonly EntityTemplate[]): SceneDoc {
@@ -56,22 +57,25 @@ function scene(name: string, ...templates: readonly EntityTemplate[]): SceneDoc 
 function running(
   name: string,
   type: ScriptClass,
-  scripts: Map<AssetId, unknown>,
+  scripts: Map<AssetId, ScriptClass>,
   ...others: readonly EntityTemplate[]
 ): SceneDoc {
   const runner = withScript(createEntity('Runner'), type);
-  for (const [assetId, made] of bundleOf([runner])) scripts.set(assetId, made);
+  for (const [assetId, made] of classesOf([runner])) scripts.set(assetId, made);
   return scene(name, runner, ...others);
 }
 
 function gameOf(
   scenes: Readonly<Record<string, SceneDoc>>,
-  extra: Partial<Pick<GameOptions, 'assets' | 'registries' | 'scripts' | 'prefabs' | 'view' | 'source'>> & {
+  extra: Partial<Pick<GameOptions, 'assets' | 'libraries' | 'view' | 'source'>> & {
+    registries?: RuntimeRegistries;
+    /** The classes the scenes run, filled by `running` and `logged`. */
+    scripts?: ReadonlyMap<AssetId, ScriptClass>;
     loadingScene?: SceneId;
     persistent?: readonly SceneId[];
   } = {},
 ): Game {
-  const registries = builtInRegistries();
+  const registries = withRunner(extra.registries ?? sampledRegistries());
   return new Game({
     time: new StudioTime(),
     source: extra.source ?? {
@@ -81,11 +85,10 @@ function gameOf(
         return structuredClone(found);
       },
     },
-    // Rapier is not what this is about, and it is the one slow thing to load.
-    registries: extra.registries ?? withoutPhysics(registries),
-    scripts: extra.scripts ?? new Map(),
+    registries,
+    bundles: bundled(extra.scripts ?? new Map()),
     assets: extra.assets ?? new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    prefabs: extra.prefabs,
+    libraries: extra.libraries,
     ...(extra.view === undefined ? {} : { view: extra.view }),
     settings: settingsWith(
       ...(extra.loadingScene === undefined ? [] : [[scenesLoading, extra.loadingScene] as const]),
@@ -93,6 +96,9 @@ function gameOf(
     ),
   });
 }
+
+/** A turn of the event loop: what has landed is heard. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** The game's frames, as a player's loop runs them, until `condition` holds. */
 async function framesUntil(game: Game, condition: () => boolean): Promise<void> {
@@ -148,21 +154,33 @@ function logging(name: string, log: string[]): ScriptClass {
 function logged(
   name: string,
   log: string[],
-  scripts: Map<AssetId, unknown>,
+  scripts: Map<AssetId, ScriptClass>,
   ...others: readonly EntityTemplate[]
 ): SceneDoc {
   return running(name, logging(name, log), scripts, ...others);
 }
 
-/** Eight lights, which `slowLights` takes 5 ms each to mount: more than one frame's budget. */
-const lights = () => Array.from({ length: 8 }, () => createLightEntity('point'));
+/** A build's cache, keeping nothing idle, over the horn's file alone. */
+function hornCache(): AssetCache {
+  const registries = sampledRegistries();
+  return new AssetCache(registries, {
+    resolver: filesOf(registries, (id) => (id === HORN ? 'file:///horn.signal' : null)),
+    idleBudgetBytes: 0,
+  });
+}
 
-/** Registries whose worlds take 5 ms to draw each light, saying so in `log`: a scene's build is its drawing. */
-function slowLights(log: string[]): WorldRegistries {
-  const base = withoutPhysics(builtInRegistries());
+/** A beacon that names the horn, its file asked for as it mounts. */
+const hornBeacon = (name = 'Beacon'): EntityTemplate => createEntity(name, [{ ...samples.beaconType.create(), signalId: HORN }]);
+
+/** Eight boxes, which `slowBoxes` takes 5 ms each to mount: more than one frame's budget. */
+const boxes = () => Array.from({ length: 8 }, () => samples.boxEntity());
+
+/** Registries whose worlds take 5 ms to draw each box, saying so in `log`: a scene's build is its drawing. */
+function slowBoxes(log: string[]): RuntimeRegistries {
+  const base = sampledRegistries();
   const systems = new Registry<ComponentTypeId, SystemDefinition>('system');
   for (const definition of base.systems.values()) {
-    if (definition.id !== 'light') {
+    if (definition.id !== 'sample.box') {
       systems.register(definition);
       continue;
     }
@@ -172,7 +190,7 @@ function slowLights(log: string[]): WorldRegistries {
         const system = definition.create();
         const mount = system.mount.bind(system);
         system.mount = (...args: Parameters<typeof mount>) => {
-          log.push('light mounted');
+          log.push('box mounted');
           const until = performance.now() + 5;
           while (performance.now() < until) {
             // A heavy mount.
@@ -208,7 +226,7 @@ describe('scenes.current, as a script sees it', () => {
 
   it('names the first scene from its first onAwake and onStart', async () => {
     const seen: [string, string | null][] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const menu = running('Menu', where(seen, []), scripts);
     const game = gameOf({}, { scripts });
 
@@ -225,7 +243,7 @@ describe('scenes.current, as a script sees it', () => {
     const seen: [string, string | null][] = [];
     const held: SceneApi[] = [];
     const type = where(seen, held);
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const menu = running('Menu', type, scripts);
     const level = running('Level', type, scripts);
     const game = gameOf({ Level: level }, { scripts });
@@ -255,7 +273,7 @@ describe('a game', () => {
 
     expect(game.world).toBe(world);
     expect(world.warnings).not.toContain('A problem of A.');
-    expect(world.warnings).toContain('No camera and no player controller; using a default view.');
+    expect(world.warnings).toContain('No camera; using a default view.');
     await game.go('A');
     expect(game.world).toBe(world);
     expect(world.scenes.map(({ name }) => name)).toEqual(['A']);
@@ -265,19 +283,19 @@ describe('a game', () => {
 
   it('takes the scene left down before it builds the next, with no loading scene', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const a = logged('A', log, scripts);
-    const b = logged('B', log, scripts, ...lights());
-    const game = gameOf({ B: b }, { scripts, registries: slowLights(log) });
+    const b = logged('B', log, scripts, ...boxes());
+    const game = gameOf({ B: b }, { scripts, registries: slowBoxes(log) });
     await game.start('A', a);
 
     await game.go('B');
 
-    expect(log.indexOf('A destroy')).toBeLessThan(log.indexOf('light mounted'));
+    expect(log.indexOf('A destroy')).toBeLessThan(log.indexOf('box mounted'));
     expect(log.slice(log.indexOf('A unload'))).toEqual([
       'A unload',
       'A destroy',
-      ...Array.from({ length: 8 }, () => 'light mounted'),
+      ...Array.from({ length: 8 }, () => 'box mounted'),
       'B awake',
       'B start',
     ]);
@@ -286,7 +304,7 @@ describe('a game', () => {
 
   it('runs a switch a script asks for in onUpdate once the frame is over', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     class Leaver extends Behaviour {
       override onUpdate() {
         log.push('leaving');
@@ -309,7 +327,7 @@ describe('a game', () => {
 
   it('shows its world on its view before the entry wakes, once across switches, and takes it off at dispose', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const view = { show: (world: World | null) => log.push(world === null ? 'shown none' : 'shown the world'), compile: async () => {} };
     const game = gameOf({ B: logged('B', log, scripts) }, { scripts, view });
     await game.start('A', logged('A', log, scripts));
@@ -327,42 +345,29 @@ describe('a game', () => {
 
 /*
  * What a switch between two scenes keeps. A build's cache keeps nothing that
- * nothing holds, so a model two consecutive scenes share must never drop to
+ * nothing holds, so a file two consecutive scenes share must never drop to
  * no holder between them: a load holds what the next scene needs from the
  * moment it has read it, and its scene holds it from then until its unload.
  */
 describe('a switch between scenes', () => {
-  const CRATE = fixedId('asset', 'crate');
   const LOADING = fixedId('scene', 'loading');
 
   afterEach(() => {
     vi.restoreAllMocks();
-    vi.unstubAllGlobals();
   });
 
-  /** A scene placing the crate. */
-  function withCrate(name: string): SceneDoc {
-    return scene(name, createEntity('Crate', [{ ...modelType.create(), assetId: CRATE }]));
-  }
+  /** A scene with a beacon that names the horn. */
+  const withHorn = (name: string): SceneDoc => scene(name, hornBeacon());
 
-  /** A build's cache, keeping nothing idle, over the crate on the server. */
-  function buildCache(server: ModelServer): AssetCache {
-    return new AssetCache(builtInRegistries(), {
-      resolver: { url: (id) => (id === CRATE ? server.url('crate.gltf') : null) },
-      idleBudgetBytes: 0,
-    });
-  }
-
-  it('fetches a model the two scenes share once', async () => {
-    stubImages();
-    const server = await serveModels();
-    const assets = buildCache(server);
-    const game = gameOf({ Level: withCrate('Level') }, { assets });
-    await game.start('Menu', withCrate('Menu'));
+  it('fetches a file the two scenes share once', async () => {
+    const loads = stubFiles();
+    const assets = hornCache();
+    const game = gameOf({ Level: withHorn('Level') }, { assets });
+    await game.start('Menu', withHorn('Menu'));
 
     await game.go('Level');
 
-    expect(server.requests('crate.gltf')).toBe(1);
+    expect(loads).toHaveLength(1);
     // The level holds it twice, and nothing else does: its scene, from its
     // read to its unload, and the object that draws it.
     expect(assets.stats).toEqual({ entries: 1, held: 2, idleBytes: 0 });
@@ -371,10 +376,9 @@ describe('a switch between scenes', () => {
   });
 
   it('gives back what a load held when it is cancelled, or replaced by another', async () => {
-    stubImages();
-    const server = await serveModels();
-    const assets = buildCache(server);
-    const game = gameOf({ Level: withCrate('Level'), Empty: scene('Empty') }, { assets });
+    stubFiles();
+    const assets = hornCache();
+    const game = gameOf({ Level: withHorn('Level'), Empty: scene('Empty') }, { assets });
     await game.start('Menu', scene('Menu'));
 
     const level = game.load('Level');
@@ -396,17 +400,80 @@ describe('a switch between scenes', () => {
   });
 
   it('puts the loading scene up without dropping what the target shares with the scene left', async () => {
-    stubImages();
-    const server = await serveModels();
-    const assets = buildCache(server);
-    const game = gameOf({ Level: withCrate('Level'), [LOADING]: scene('Loading') }, { assets, loadingScene: LOADING });
-    await game.start('Menu', withCrate('Menu'));
+    const loads = stubFiles();
+    const assets = hornCache();
+    const game = gameOf({ Level: withHorn('Level'), [LOADING]: scene('Loading') }, { assets, loadingScene: LOADING });
+    await game.start('Menu', withHorn('Menu'));
 
     await framed(game, game.go('Level'));
 
-    expect(server.requests('crate.gltf')).toBe(1);
+    expect(loads).toHaveLength(1);
     expect(game.current).toBe('Level');
     expect(assets.stats).toEqual({ entries: 1, held: 2, idleBytes: 0 });
+    game.dispose();
+  });
+});
+
+it('names the component types nothing here knows that a scene holds only in the prefabs it places', async () => {
+  /** A prefab of one entity that holds, of a type no module of this app defines, a component; and what else it carries. */
+  const prefabOf = (type: Id<'componentType'>, ...components: EntityTemplate['components'][number][]) => {
+    const root = createEntity('Root', components);
+    const prefab = prefabWith('Prefab', [root], root.entity.id);
+    const held = new Map([[root.entity.id, new Map([[createComponentId(), { type }]])]]);
+    prefab.unknownComponents.set(type, { version: 1, components: held });
+    return prefab;
+  };
+  const torch = prefabOf(fixedId('componentType', 'sparkEmitter'));
+  const wall = prefabOf(fixedId('componentType', 'trailEmitter'), createPrefabInstance(torch.id));
+  const placed = () => createEntity('Wall', [createPrefabInstance(wall.id)]);
+  const game = gameOf({}, { libraries: new Map([held(prefabKind, new Map([torch, wall].map((prefab) => [prefab.id, prefab])))]) });
+  await game.start('Level', scene('Level', placed(), placed()));
+
+  expect(game.world?.warnings.filter((warning) => warning.includes('nothing here knows'))).toEqual([
+    '"trailEmitter" is a component type nothing here knows: what holds one goes without it.',
+    '"sparkEmitter" is a component type nothing here knows: what holds one goes without it.',
+  ]);
+  game.dispose();
+});
+
+describe('what a document of a module’s kind names', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('is held by the scene that links the document, from before it starts to its unload', async () => {
+    const TUNING = fixedId('asset', 'tuning');
+    const loads = stubFiles();
+    const assets = hornCache();
+    const relay = createEntity('Relay', [{ ...samples.relayType.create(), tuningId: TUNING }]);
+    const libraries = new Map([held(samples.tuningKind, new Map([[TUNING, samples.tuningOf(HORN)]]))]);
+    const game = gameOf({ Empty: scene('Empty') }, { assets, libraries });
+
+    await game.start('Level', scene('Level', relay));
+
+    expect(loads.map(({ url }) => url)).toEqual(['file:///horn.signal']);
+    expect(assets.stats.held).toBe(1);
+    expect(documentsOf(assertDefined(game.world, 'the world').libraries, samples.tuningKind).get(TUNING)?.signalId).toBe(HORN);
+
+    await game.go('Empty');
+    expect(assets.stats.held).toBe(0);
+    game.dispose();
+  });
+
+  it('is held as the game plays the document, by a scene loaded once it was given other values', async () => {
+    const TUNING = fixedId('asset', 'tuning');
+    const loads = stubFiles();
+    const assets = hornCache();
+    const relay = createEntity('Relay', [{ ...samples.relayType.create(), tuningId: TUNING }]);
+    const libraries = new Map([held(samples.tuningKind, new Map([[TUNING, samples.tuningOf(null)]]))]);
+    const game = gameOf({ Next: scene('Next', relay) }, { assets, libraries });
+    await game.start('Level', scene('Level'));
+
+    assertDefined(game.world, 'the world').setAssetValues(TUNING, samples.tuningOf(HORN));
+    await game.go('Next');
+
+    expect(loads.map(({ url }) => url)).toEqual(['file:///horn.signal']);
+    expect(assets.stats.held).toBe(1);
     game.dispose();
   });
 });
@@ -419,38 +486,33 @@ describe('a switch between scenes', () => {
  * request.
  */
 describe('what a scene can instantiate', () => {
-  const CRATE_MODEL = fixedId('asset', 'crate-model');
   const CRATE = fixedId('asset', 'crate-prefab');
 
   class Spawner extends Behaviour {}
 
-  /** Turns of the event loop, for a model a frame asked for to land. */
-  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
-
   afterEach(() => {
-    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it('is held from its scene’s read to its unload, and its model fetched once however many come and go', async () => {
-    stubImages();
-    const server = await serveModels();
-    const registries = builtInRegistries();
-    const assets = new AssetCache(registries, {
-      resolver: { url: (id) => (id === CRATE_MODEL ? server.url('crate.gltf') : null) },
-      idleBudgetBytes: 0,
-    });
-    const crate = createEntity('Crate', [{ ...modelType.create(), assetId: CRATE_MODEL }]);
+  it('is held from its scene’s read to its unload, and its file fetched once however many come and go', async () => {
+    const loads = stubFiles();
+    const assets = hornCache();
+    const crate = hornBeacon('Crate');
     const prefab = { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE };
-    // Named by a script property, as a spawner is given what it spawns.
+    // Named by a value its class is given, as a spawner is told what it spawns.
     const spawner = withScript(createEntity('Spawner'), Spawner, { crate: CRATE });
     const game = gameOf(
       { Empty: scene('Empty') },
-      { assets, scripts: bundleOf([spawner]), prefabs: new Map([[CRATE, prefab]]), registries: withoutPhysics(registries) },
+      {
+        assets,
+        scripts: classesOf([spawner]),
+        libraries: new Map([held(prefabKind, new Map([[CRATE, prefab]]))]),
+      },
     );
     await game.start('Level', scene('Level', spawner));
 
     expect(assets.stats.held).toBe(1);
-    expect(server.requests('crate.gltf')).toBe(1);
+    expect(loads).toHaveLength(1);
 
     const world = assertDefined(game.world, 'the world');
     const scripts = assertDefined(worldScriptsOf(world), "the world's scripts");
@@ -464,7 +526,7 @@ describe('what a scene can instantiate', () => {
     }
 
     expect(assets.stats.held).toBe(1);
-    expect(server.requests('crate.gltf')).toBe(1);
+    expect(loads).toHaveLength(1);
 
     await game.go('Empty');
 
@@ -481,14 +543,14 @@ describe('a switch behind the loading scene', () => {
   const LOADING = fixedId('scene', 'loading');
 
   function gameWith(log: string[]): Game {
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     return gameOf(
       {
         [LOADING]: logged('spinner', log, scripts),
-        Level: logged('level', log, scripts, ...lights()),
+        Level: logged('level', log, scripts, ...boxes()),
         Other: logged('other', log, scripts),
       },
-      { loadingScene: LOADING, registries: slowLights(log), scripts },
+      { loadingScene: LOADING, registries: slowBoxes(log), scripts },
     );
   }
 
@@ -499,8 +561,8 @@ describe('a switch behind the loading scene', () => {
 
     await framed(game, game.go('Level'));
 
-    const first = log.indexOf('light mounted');
-    const last = log.lastIndexOf('light mounted');
+    const first = log.indexOf('box mounted');
+    const last = log.lastIndexOf('box mounted');
     expect(log.slice(first, last).filter((line) => line === 'spinner update').length).toBeGreaterThan(0);
     expect(log.slice(last + 1).filter((line) => line !== 'spinner update')).toEqual([
       'spinner unload',
@@ -518,7 +580,7 @@ describe('a switch behind the loading scene', () => {
     const game = gameWith(log);
     await game.start('Menu', scene('Menu'));
     const toLevel = game.go('Level');
-    await framesUntil(game, () => log.includes('light mounted'));
+    await framesUntil(game, () => log.includes('box mounted'));
 
     await framed(game, game.go('Other'));
     await toLevel;
@@ -533,14 +595,14 @@ describe('a switch behind the loading scene', () => {
 
   it('compiles the target, built and hidden, before it is ready', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     let finish = (): void => {};
-    const compiled: Object3D[] = [];
+    const compiled: LoadedScene[] = [];
     const view = {
       show: () => {},
-      compile: (root: Object3D) => {
-        compiled.push(root);
-        log.push(`compile (shown ${String(root.visible)})`);
+      compile: (scene: LoadedScene, active: boolean) => {
+        compiled.push(scene);
+        log.push(`compile (shown ${String(scene.root.visible)}, active ${String(active)})`);
         return new Promise<void>((resolve) => (finish = resolve));
       },
     };
@@ -558,18 +620,18 @@ describe('a switch behind the loading scene', () => {
     for (let frame = 0; frame < 5; frame += 1) game.update(STEP);
     await Promise.resolve();
     expect(ready).toBe(false);
-    expect(compiled[0]).toBe(assertDefined(game.world, 'the world').scenes.find(({ name }) => name === 'level')?.root);
+    expect(compiled[0]).toBe(assertDefined(game.world, 'the world').scenes.find(({ name }) => name === 'level'));
 
     finish();
     await framed(game, load.activate());
-    expect(log).toContain('compile (shown false)');
+    expect(log).toContain('compile (shown false, active true)');
     expect(game.current).toBe('Level');
     game.dispose();
   });
 
   it('says a compile that fails, and shows the target anyway', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const view = { show: () => {}, compile: () => Promise.reject(new Error('device lost')) };
     const game = gameOf({ [LOADING]: logged('spinner', log, scripts), Level: logged('level', log, scripts) }, {
       loadingScene: LOADING,
@@ -592,7 +654,7 @@ describe('a switch behind the loading scene', () => {
     const game = gameWith(log);
     await game.start('Menu', scene('Menu'));
     const toLevel = game.go('Level');
-    await framesUntil(game, () => log.includes('light mounted'));
+    await framesUntil(game, () => log.includes('box mounted'));
 
     game.dispose();
     await toLevel;
@@ -612,7 +674,6 @@ describe('a switch behind the loading scene', () => {
  * scene alone.
  */
 describe('an additive scene', () => {
-  const HUM = fixedId('asset', 'hum');
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -627,40 +688,15 @@ describe('an additive scene', () => {
     };
   }
 
-  /** A cache whose resolver knows the hum, a sound; its clip served by the stubbed `fetch`. */
-  function soundCache(): AssetCache {
-    vi.stubGlobal('fetch', async () => new Response(clipBytes({ duration: 2 })));
-    return new AssetCache(builtInRegistries(), {
-      resolver: {
-        url: (id) => (id === HUM ? `asset://${id}` : null),
-        settings: (id) => (id === HUM ? { kind: 'audio', loadMode: 'decode', gain: 1, forceMono: false, facts: null } : null),
-      },
-      idleBudgetBytes: 0,
-    });
-  }
-
-  it('builds while the level plays, starts beside it, and outlives a switch, its script and its sound going on', async () => {
+  it('builds while the level plays, starts beside it, and outlives a switch, its script going on', async () => {
     const log: string[] = [];
     const counted = { updates: 0 };
-    const scripts = new Map<AssetId, unknown>();
-    const speaker = createEntity('Speaker', [
-      { ...audioSourceType.create(), assetId: HUM, playOnStart: true, loop: true, spatialBlend: 0 },
-    ]);
-    const hud = running('HUD', counting(counted), scripts, speaker);
+    const scripts = new Map<AssetId, ScriptClass>();
+    const hud = running('HUD', counting(counted), scripts);
     const level = running('Level', logging('level', log), scripts);
-    const context = new FakeContext();
-    const game = new Game({
-      time: new StudioTime(),
-      source: { read: async (name) => structuredClone(name === 'HUD' ? hud : scene('B')) },
-      registries: withoutPhysics(builtInRegistries()),
-      scripts,
-      assets: soundCache(),
-      audioContext: context,
-      settings: noOverrides(),
-    });
+    const game = gameOf({ HUD: hud, B: scene('B') }, { scripts });
     await game.start('Level', level);
     const world = assertDefined(game.world, 'the world');
-    await assertDefined(audioOf(world), 'the audio').unlock();
 
     const loading = game.load('HUD', { additive: true });
     await framed(game, loading.ready);
@@ -677,7 +713,6 @@ describe('an additive scene', () => {
     await framesUntil(game, () => counted.updates > 2);
     expect(world.activeScene?.name).toBe('Level');
     expect(game.current).toBe('Level');
-    expect(audioOf(world)?.voices.map(({ state }) => state)).toEqual(['playing']);
 
     await game.go('B');
     const before = counted.updates;
@@ -687,18 +722,12 @@ describe('an additive scene', () => {
     expect(world.scenes.map(({ name }) => name)).toEqual(['HUD', 'B']);
     expect(world.activeScene?.name).toBe('B');
     expect(log).toContain('level destroy');
-    expect(audioOf(world)?.voices.map(({ state }) => state)).toEqual(['playing']);
     game.dispose();
   });
 
-  it('is compiled before it is ready; a switch with no loading scene and the entry are not', async () => {
-    const compiled: string[] = [];
-    const view = {
-      show: () => {},
-      compile: async (root: Object3D) => {
-        compiled.push(game.world?.scenes.find((loaded) => loaded.root === root)?.name ?? 'unknown');
-      },
-    };
+  it('is compiled before it is ready, to be drawn beside the active one; a switch with no loading scene and the entry are not', async () => {
+    const compiled: [string, boolean][] = [];
+    const view = { show: () => {}, compile: async ({ name }: LoadedScene, active: boolean) => void compiled.push([name, active]) };
     const game = gameOf({ HUD: scene('hud'), B: scene('B') }, { view });
     await game.start('A', scene('A'));
     await game.go('B');
@@ -706,13 +735,13 @@ describe('an additive scene', () => {
 
     const hud = game.load('HUD', { additive: true });
     await framed(game, hud.ready);
-    expect(compiled).toEqual(['hud']);
+    expect(compiled).toEqual([['hud', false]]);
     game.dispose();
   });
 
   it('is unloaded once the frame is over, its scripts hearing it; the active scene is refused, and a scene not loaded resolves', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const asked = { unload: '' };
     class Unloader extends Behaviour {
       override onUpdate() {
@@ -773,7 +802,6 @@ describe('an additive scene', () => {
  * as a scene rather than copied into each level.
  */
 describe('persistent scenes', () => {
-  const CRATE = fixedId('asset', 'crate');
   const LOADING = fixedId('scene', 'loading');
 
   afterEach(() => {
@@ -785,9 +813,9 @@ describe('persistent scenes', () => {
     return Object.fromEntries(scenes.flatMap((doc) => [[doc.id, doc], [doc.name, doc]]));
   }
 
-  /** An entry with a camera and a light: whatever the world then says of either is a persistent scene's doing. */
-  function lit(name: string, log: string[], scripts: Map<AssetId, unknown>): SceneDoc {
-    return logged(name, log, scripts, createCameraEntity(), createLightEntity('directional'));
+  /** An entry with an eye: whatever the world then says of a camera is a persistent scene's doing. */
+  function seen(name: string, log: string[], scripts: Map<AssetId, ScriptClass>): SceneDoc {
+    return logged(name, log, scripts, samples.eyeEntity());
   }
 
   const names = (world: World) => world.scenes.map(({ name, started }) => [name, started]);
@@ -799,17 +827,17 @@ describe('persistent scenes', () => {
       counts.taken += 1;
       return { ready: Promise.resolve(), dispose: () => void (counts.released += 1) };
     });
-    return { assets: new AssetCache(builtInRegistries(), { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }), counts };
+    return { assets: new AssetCache(sampledRegistries(), { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }), counts };
   }
 
   it('loads them after the entry, in order, and starts each before it, saying nothing of the world for them', async () => {
     const log: string[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     const hud = logged('HUD', log, scripts);
     const music = logged('Music', log, scripts);
     const game = gameOf(library(hud, music), { scripts, persistent: [hud.id, music.id] });
 
-    await game.start('Level', lit('Level', log, scripts));
+    await game.start('Level', seen('Level', log, scripts));
     const world = assertDefined(game.world, 'the world');
 
     expect(log.slice(0, 6)).toEqual(['HUD awake', 'HUD start', 'Music awake', 'Music start', 'Level awake', 'Level start']);
@@ -820,14 +848,14 @@ describe('persistent scenes', () => {
     ]);
     expect(world.activeScene?.name).toBe('Level');
     expect(game.current).toBe('Level');
-    expect(world.warnings).toEqual([]);
+    expect(world.warnings).not.toContain('No camera; using a default view.');
     game.dispose();
   });
 
   it('keeps them across a switch, with no loading scene and behind one, their scripts going on', async () => {
     for (const loadingScene of [undefined, LOADING]) {
       const log: string[] = [];
-      const scripts = new Map<AssetId, unknown>();
+      const scripts = new Map<AssetId, ScriptClass>();
       const hud = logged('HUD', log, scripts);
       const game = gameOf(library(hud, scene('B'), { ...scene('Loading'), id: LOADING }), {
         scripts,
@@ -923,8 +951,7 @@ describe('persistent scenes', () => {
     const score = createEntity('Score');
     const entry = scene('Level', ground);
     const hud = scene('HUD', score);
-    const crate = createEntity('Crate', [{ ...modelType.create(), assetId: CRATE }]);
-    const clash = scene('Clash', { entity: { ...ground.entity }, components: [] }, crate);
+    const clash = scene('Clash', { entity: { ...ground.entity }, components: [] }, hornBeacon());
     const twin = scene('HUD twin', { entity: { ...score.entity }, components: [] });
     const gone = fixedId('scene', 'gone');
     const game = gameOf(library(clash, hud, twin), { assets, persistent: [clash.id, hud.id, gone, twin.id] });
@@ -951,7 +978,7 @@ describe('persistent scenes', () => {
   it('refuses a switch the scenes that stay refuse before it leaves, with no loading scene and behind one; a restart is no refusal', async () => {
     for (const loadingScene of [undefined, LOADING]) {
       const log: string[] = [];
-      const scripts = new Map<AssetId, unknown>();
+      const scripts = new Map<AssetId, ScriptClass>();
       const score = createEntity('Score');
       const hud = scene('HUD', score);
       const a = logged('A', log, scripts);
@@ -1013,61 +1040,54 @@ describe('persistent scenes', () => {
   });
 
   it('follow an asset reloaded, as the active scene does, and so does a scene built behind the loading scene', async () => {
-    const SLAB = fixedId('asset', 'slab');
-    // The slab's height, as its settings make it.
-    const height = { current: 1 };
-    vi.spyOn(AssetCache.prototype, 'holdModel').mockImplementation(() => {
-      const size = height.current;
-      return {
-        object: new Promise<Object3D>((resolve) => {
-          setTimeout(() => resolve(new Group().add(new Mesh(new BoxGeometry(1, size, 1)))), 0);
-        }),
-        dispose: () => {},
-      };
-    });
-    // What a scene holds is not what this is about: the model's loads are the mock's.
-    vi.spyOn(AssetCache.prototype, 'preload').mockReturnValue({ ready: Promise.resolve(), dispose: () => {} });
-    const assets = new AssetCache(builtInRegistries(), { resolver: { url: () => 'file:///slab.glb' }, idleBudgetBytes: 0 });
-    const slab = (name: string) => createEntity(name, [{ ...modelType.create(), assetId: SLAB }]);
-    const hudSlab = slab('HUD slab');
-    const aSlab = slab('A slab');
-    const bSlab = slab('B slab');
-    const hud = scene('HUD', hudSlab);
-    const game = gameOf(library(hud, scene('B', bSlab), { ...scene('Loading'), id: LOADING }), {
+    // The horn's level, which its beacons are as tall as.
+    const levels = new Map([[HORN, 1]]);
+    stubFiles();
+    const assets = new AssetCache(sampledRegistries(), { resolver: signalFiles(levels), idleBudgetBytes: 0 });
+    const hudBeacon = hornBeacon('HUD beacon');
+    const aBeacon = hornBeacon('A beacon');
+    const bBeacon = hornBeacon('B beacon');
+    const hud = scene('HUD', hudBeacon);
+    const game = gameOf(library(hud, scene('B', bBeacon), { ...scene('Loading'), id: LOADING }), {
       assets,
       persistent: [hud.id],
       loadingScene: LOADING,
     });
-    await game.start('A', scene('A', aSlab));
+    await game.start('A', scene('A', aBeacon));
     const world = assertDefined(game.world, 'the world');
     const heightOf = ({ entity }: EntityTemplate) => {
       const object = world.binder.getObject(entity.id);
       return object === undefined ? null : new Box3().setFromObject(object).getSize(new Vector3()).y;
     };
-    const landed = () => framesUntil(game, () => [hudSlab, aSlab].every((template) => heightOf(template) === height.current));
+    const landed = () => framesUntil(game, () => [hudBeacon, aBeacon].every((template) => heightOf(template) === levels.get(HORN)));
+
+    /** What the window does of a file that changed: its cache forgets it, then the game is told. */
+    const changedTo = (level: number) => {
+      levels.set(HORN, level);
+      assets.invalidate(HORN);
+      game.reloadAsset(HORN);
+    };
 
     await landed();
-    height.current = 3;
-    game.reloadAsset(SLAB);
+    changedTo(3);
     await landed();
 
     const toB = game.load('B');
     await framed(game, toB.ready);
-    expect(heightOf(bSlab)).toBe(3);
-    height.current = 5;
-    game.reloadAsset(SLAB);
-    await framesUntil(game, () => heightOf(hudSlab) === 5 && heightOf(bSlab) === 5);
+    expect(heightOf(bBeacon)).toBe(3);
+    changedTo(2);
+    await framesUntil(game, () => heightOf(hudBeacon) === 2 && heightOf(bBeacon) === 2);
     expect(world.scenes.find(({ name }) => name === 'B')?.started).toBe(false);
 
     await toB.activate();
-    expect(heightOf(bSlab)).toBe(5);
-    expect(heightOf(hudSlab)).toBe(5);
+    expect(heightOf(bBeacon)).toBe(2);
+    expect(heightOf(hudBeacon)).toBe(2);
     game.dispose();
   });
 
   it('gives back what the reads held when stopped during its start', async () => {
     const { assets, counts } = countedHolds();
-    const hud = scene('HUD', createEntity('Crate', [{ ...modelType.create(), assetId: CRATE }]));
+    const hud = scene('HUD', hornBeacon());
     let open = (): void => {};
     const gate = new Promise<void>((resolve) => {
       open = resolve;
@@ -1084,10 +1104,10 @@ describe('persistent scenes', () => {
     });
 
     const starting = game.start('A', scene('A'));
+    await settled();
     game.dispose();
-    await starting;
     open();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await starting;
 
     expect(game.world).toBeNull();
     expect(counts).toEqual({ taken: 1, released: 1 });
@@ -1097,7 +1117,7 @@ describe('persistent scenes', () => {
 describe('the data between scenes', () => {
   it('is set in one scene, read in the next, and goes with the game', async () => {
     const read: unknown[] = [];
-    const scripts = new Map<AssetId, unknown>();
+    const scripts = new Map<AssetId, ScriptClass>();
     class Writer extends Behaviour {
       override onStart() {
         this.scenes?.data.set('score', 3);

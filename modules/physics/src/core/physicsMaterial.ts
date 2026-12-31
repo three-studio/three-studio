@@ -1,0 +1,54 @@
+import { planFields, type AssetId, type Infer, type Schema } from '@three-studio/core';
+
+/*
+ * How a surface grips and bounces: a collider carries one inline, and a physics
+ * material asset carries the same thing in a file of its own.
+ */
+
+/**
+ * How two touching colliders' values make one. When the two name different
+ * rules, the later one here wins, and Average is the default: both as in Unity.
+ */
+const combine = (label: string) =>
+  ({
+    type: 'enum',
+    label,
+    default: 'average',
+    options: [
+      { value: 'average', label: 'Average' },
+      { value: 'min', label: 'Minimum' },
+      { value: 'multiply', label: 'Multiply' },
+      { value: 'max', label: 'Maximum' },
+    ],
+  }) as const;
+
+/** A physics material, as its fields. The order is the pane's. */
+export const physicsMaterialFields = {
+  /* 0 slides like ice; 1 and over grips. */
+  friction: { type: 'number', label: 'Friction', default: 0.7, min: 0, max: 2, step: 0.01 },
+  frictionCombine: combine('Friction combine'),
+  /* How much speed a bounce gives back: 0 none, 1 all of it. */
+  restitution: { type: 'number', label: 'Bounciness', default: 0, min: 0, max: 1, step: 0.01 },
+  restitutionCombine: combine('Bounce combine'),
+} as const satisfies Schema;
+
+export type PhysicsMaterialDef = Infer<typeof physicsMaterialFields>;
+export type CombineRule = PhysicsMaterialDef['frictionCombine'];
+
+const physicsMaterialPlan = planFields(physicsMaterialFields);
+
+/** A physics material at its defaults. */
+export function createPhysicsMaterial(): PhysicsMaterialDef {
+  return { ...physicsMaterialPlan.defaults };
+}
+
+/**
+ * The physics material asset `materialId` names, or `null` when `library` holds
+ * none under it.
+ */
+export function linkedPhysicsMaterial(
+  materialId: AssetId | null,
+  library: ReadonlyMap<AssetId, PhysicsMaterialDef>,
+): PhysicsMaterialDef | null {
+  return materialId === null ? null : library.get(materialId) ?? null;
+}

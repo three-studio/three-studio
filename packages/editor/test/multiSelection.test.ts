@@ -2,17 +2,18 @@ import {
   assertDefined,
   createEmptyScene,
   createEntity,
-  createMeshEntity,
   createPrefabInstance,
   createTransform,
   fixedId,
   instancedId,
   type EntityId,
+  type EntityTemplate,
   type Vec3,
   prefabKind,
 } from '@three-studio/core';
 import { Matrix4 } from 'three/webgpu';
 import { beforeEach, describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { close, prefabWith } from '../../core/test/fixtures';
 import {
   addEntity,
@@ -22,11 +23,11 @@ import {
 } from '../src/commands/sceneCommands';
 import { worldPosition } from '../src/commands/transformSpace';
 import { Selection } from '../src/state/selection';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { createNotificationsService } from '../src/services/notifications';
 import { testServices, seedDocuments } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const services = testServices({ registries });
 
 /*
@@ -44,7 +45,7 @@ const at = (id: EntityId): Vec3 => {
   return [x, y, z];
 };
 /** Each cube with where it stands now. */
-const placed = (cubes: readonly ReturnType<typeof createMeshEntity>[]) =>
+const placed = (cubes: readonly EntityTemplate[]) =>
   cubes.map((cube) => ({ cube, from: at(cube.entity.id) }));
 
 beforeEach(() => {
@@ -57,7 +58,7 @@ beforeEach(() => {
 
 function three() {
   const cube = (i: number) => {
-    const made = createMeshEntity('box');
+    const made = samples.boxEntity();
     made.entity.transform = { ...createTransform(), position: [i * 2, 1, 0] };
     addEntity(services.documents, made);
     return made;
@@ -175,7 +176,7 @@ describe('reparenting several objects at once', () => {
 
 describe("a selection mixing the document and a prefab's contents", () => {
   it('moves the document entity and records an override for the other', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     addEntity(services.documents, cube);
 
     // An id the document does not hold: `transformSelection` has to send it down
@@ -184,7 +185,7 @@ describe("a selection mixing the document and a prefab's contents", () => {
     expect(() =>
       transformSelection(services.documents, registries, sel([cube.entity.id, produced]), new Matrix4().makeTranslation(1, 0, 0)),
     ).not.toThrow();
-    close(at(cube.entity.id), [1, 0.5, 0]);
+    close(at(cube.entity.id), [1, 0, 0]);
   });
 
   it('does not reparent what a prefab produced', () => {
@@ -212,12 +213,10 @@ describe("moving an entity a prefab produced", () => {
    * jumped to it — on the first frame of the first drag.
    */
   function tree() {
-    const branch = createMeshEntity('box');
-    branch.entity.name = 'Branch';
+    const branch = samples.boxEntity('Branch');
     branch.entity.transform = { ...createTransform(), position: [0, 2, 0] };
 
-    const trunk = createMeshEntity('cylinder');
-    trunk.entity.name = 'Trunk';
+    const trunk = samples.boxEntity('Trunk');
     trunk.entity.transform = { ...createTransform(), position: [0, 1, 0] };
     trunk.entity.children = [branch.entity.id];
     branch.entity.parent = trunk.entity.id;

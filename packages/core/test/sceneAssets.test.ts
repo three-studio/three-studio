@@ -1,31 +1,19 @@
-import {
-  SCENE_FORMAT_VERSION,
-  assertDefined,
-  collectSceneAssets,
-  createEmptyScene,
-  modelType,
-  scriptType,
-  decodeScene,
-  fixedId,
-  setComponentsOf,
-  serializeScene,
-  unknownComponentTypes,
-  createEntity,
-  createPrefabInstance,
-  createMaterial,
-  createMeshEntity,
-  findComponent,
-  sceneName,
-  type AssetId,
-  type EntityTemplate,
-  type SceneDoc,
-  unwrap,
-} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { prefabWith } from './fixtures';
+import { assertDefined } from '../src/assert';
+import { prefabKind } from '../src/assets/kinds';
+import { collectSceneAssets, componentTypesIn, unknownComponentTypes } from '../src/assets/references';
+import { createPrefabInstance } from '../src/components/prefabInstance/defaults';
+import { unwrap } from '../src/decoded';
+import { fixedId, type AssetId } from '../src/ids';
+import { sceneName } from '../src/project/schema';
+import { createEntity } from '../src/scene/entity';
+import { decodeScene, serializeScene } from '../src/scene/serialization';
+import * as samples from '../../../test/samples/core';
+import { held, prefabWith, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * What a loading bar counts. The document is a few kilobytes of JSON and the
@@ -33,63 +21,35 @@ const registries = builtInRegistries();
  * that means something and one that jumps from nothing to done.
  */
 
-const MAT = fixedId('asset', 'mat-1');
-const MODEL = fixedId('asset', 'model-1');
-const TEX_INLINE = fixedId('asset', 'tex-inline');
-const TEX_SHARED = fixedId('asset', 'tex-shared');
-const MODEL_LAMP = fixedId('asset', 'model-lamp');
+const SLOW = fixedId('asset', 'slow');
+const BRICK = fixedId('asset', 'tex-brick');
+const HORN = fixedId('asset', 'horn');
+const BELL = fixedId('asset', 'bell');
+const GONG = fixedId('asset', 'gong');
 const PREFAB_LAMP = fixedId('asset', 'prefab-lamp');
 const PREFAB_ROOM = fixedId('asset', 'prefab-room');
 const PREFAB_LOOP = fixedId('asset', 'prefab-loop');
-const TEX_SKY = fixedId('asset', 'tex-sky');
-const TEX_IBL = fixedId('asset', 'tex-ibl');
-const SCRIPT_DOOR = fixedId('asset', 'script-door');
+const DOORMAN = fixedId('asset', 'doorman');
 const TEX_DOOR = fixedId('asset', 'tex-door');
-const MAT_DOOR = fixedId('asset', 'mat-door');
-const TEX_WOOD = fixedId('asset', 'tex-wood');
-
-function sceneWith(templates: EntityTemplate[]): SceneDoc {
-  const scene: SceneDoc = {
-    version: SCENE_FORMAT_VERSION,
-    id: fixedId('scene', 'scene'),
-    name: 'Main',
-    entities: new Map(templates.map(({ entity }) => [entity.id, entity])),
-    components: new Map(),
-    unknownComponents: new Map(),
-    rootOrder: templates.map(({ entity }) => entity.id),
-    // From the factory, not by hand: the environment is not what any of these
-    // exercise, and a literal here needs an edit every time it gains a field.
-    environment: createEmptyScene().environment,
-  };
-  for (const template of templates) {
-    setComponentsOf(scene, template.entity.id, template.components);
-  }
-  return scene;
-}
 
 describe('what a scene needs before it can be shown', () => {
-  it('collects models, textures and a linked material’s own maps', () => {
-    const mesh = createMeshEntity('box');
-    const model = createEntity('Tree', [{ ...modelType.create(), assetId: MODEL }]);
-    const scene = sceneWith([mesh, model]);
-    const component = assertDefined(findComponent(scene, mesh.entity.id, 'mesh'), 'the box mesh');
-    component.material.colorMap = TEX_INLINE;
-    component.materialId = MAT;
+  it('collects images, signals and what a linked tuning names itself', () => {
+    const crate = createEntity('Crate', [{ ...samples.boxType.create(), imageId: BRICK }]);
+    const relay = createEntity('Relay', [{ ...samples.relayType.create(), tuningId: SLOW, tuning: samples.tuningOf(HORN) }]);
 
     const ids = collectSceneAssets(
       registries,
-      scene,
-      new Map([[MAT, { ...createMaterial(), normalMap: TEX_SHARED }]]),
-      new Map(),
+      sceneWith([crate, relay]),
+      new Map([held(samples.tuningKind, new Map([[SLOW, samples.tuningOf(BELL)]]))]),
     );
 
-    // The shared material's normal map is named by nothing in the scene; miss
-    // it and the level pops in a frame late, textureless.
-    expect(ids.sort()).toEqual([MAT, MODEL, TEX_INLINE, TEX_SHARED].sort());
+    // The shared tuning's signal is named by nothing in the scene; miss it and
+    // the level calls a frame late, without a sound.
+    expect(ids.sort()).toEqual([SLOW, BRICK, HORN, BELL].sort());
   });
 
   it('follows a prefab into its contents, and through a nested one', () => {
-    const inner = createEntity('Lamp', [{ ...modelType.create(), assetId: MODEL_LAMP }]);
+    const inner = createEntity('Lamp', [{ ...samples.beaconType.create(), signalId: GONG }]);
     const lamp = prefabWith('Lamp', [inner], inner.entity.id);
 
     const roomRoot = createEntity('Room', [
@@ -104,96 +64,116 @@ describe('what a scene needs before it can be shown', () => {
     const ids = collectSceneAssets(
       registries,
       sceneWith([host]),
-      new Map(),
       new Map([
-        [PREFAB_LAMP, lamp],
-        [PREFAB_ROOM, room],
+        held(
+          prefabKind,
+          new Map([
+            [PREFAB_LAMP, lamp],
+            [PREFAB_ROOM, room],
+          ]),
+        ),
       ]),
     );
 
-    // One id in the scene, a model two prefabs down: the instance is what the
+    // One id in the scene, a signal two prefabs down: the instance is what the
     // author placed, and the wait is the lamp.
-    expect(ids).toContain(MODEL_LAMP);
+    expect(ids).toContain(GONG);
   });
 
-  it('collects the sky and the light it casts, which belong to no entity', () => {
-    const scene = sceneWith([createMeshEntity('box')]);
-    scene.environment.backgroundMode = 'texture';
-    scene.environment.backgroundTexture = TEX_SKY;
-    scene.environment.environmentTexture = TEX_IBL;
-
-    const ids = collectSceneAssets(registries, scene, new Map(), new Map());
-
-    // The walk this used to be went over the component tables only, and the
-    // environment is a property of the scene. So the heaviest file in the
-    // project — an equirectangular HDR is megabytes where a prop is kilobytes —
-    // was the one asset the exporter did not ship and the loading bar did not
-    // count, and the build came up with no sky and every surface unlit.
-    expect(ids).toContain(TEX_SKY);
-    expect(ids).toContain(TEX_IBL);
-  });
-
-  it('leaves out a background texture the scene is not showing', () => {
-    const scene = sceneWith([createMeshEntity('box')]);
-    // `background` keeps its texture when the mode goes back to colour, so that
-    // switching back does not lose the choice. It still has to ship: switching
-    // the mode in a built game is a supported thing to do, and an id that
-    // resolves to nothing is the failure this whole test file is about.
-    scene.environment.backgroundMode = 'color';
-    scene.environment.backgroundTexture = TEX_SKY;
-
-    expect(collectSceneAssets(registries, scene, new Map(), new Map())).toContain(TEX_SKY);
-  });
-
-  it('terminates on a prefab that contains itself', () => {
+  it('follows a prefab that contains itself once', () => {
     const root = createEntity('Loop', [
       createPrefabInstance(PREFAB_LOOP),
     ]);
     const loop = prefabWith('Loop', [root], root.entity.id);
 
-    expect(() =>
-      collectSceneAssets(registries, sceneWith([root]), new Map(), new Map([[PREFAB_LOOP, loop]])),
-    ).not.toThrow();
+    // Once: placed by the scene and by itself, its contents are read one time.
+    let read = 0;
+    const [kind, { format, documents }] = held(prefabKind, new Map([[PREFAB_LOOP, loop]]));
+    const counting = {
+      ...format,
+      *components(prefab: unknown) {
+        read += 1;
+        yield* format.components?.(prefab) ?? [];
+      },
+    };
+
+    expect(collectSceneAssets(registries, sceneWith([root]), new Map([[kind, { format: counting, documents }]]))).toEqual([PREFAB_LOOP]);
+    expect(read).toBe(1);
+  });
+
+  it('follows a document of a kind the kernel does not define, itself in a prefab, to the file it names', () => {
+    const TUNING = fixedId('asset', 'tuning');
+    const SIGNAL = fixedId('asset', 'signal');
+    const relay = createEntity('Relay', [{ ...samples.relayType.create(), tuningId: TUNING }]);
+    const mast = prefabWith('Mast', [relay], relay.entity.id);
+    const libraries = new Map([
+      held(prefabKind, new Map([[PREFAB_LAMP, mast]])),
+      held(samples.tuningKind, new Map([[TUNING, samples.tuningOf(SIGNAL)]])),
+    ]);
+
+    // Nothing but the document names the signal: missed, it ships in no build.
+    expect(collectSceneAssets(registries, sceneWith([createEntity('Mast', [createPrefabInstance(PREFAB_LAMP)])]), libraries)).toEqual([
+      PREFAB_LAMP,
+      TUNING,
+      SIGNAL,
+    ]);
   });
 });
 
-describe('what a script was handed in the inspector', () => {
-  // A script declares its properties in code the main process never runs, so
-  // a string there may be an asset, an entity or a sentence. It counts where a
+describe('what a program is handed, in values no type here describes', () => {
+  // What each value is for is said in code the main process never runs, so a
+  // string there may be an asset, an entity or a sentence. It counts where a
   // project asset answers to it — and it used to count nowhere, so the texture
   // a script was given shipped in no build that did not ship everything.
-  const scripted = (props: Record<string, string | number>) =>
-    sceneWith([
-      createEntity('Door', [
-        { ...scriptType.create(), assetId: SCRIPT_DOOR, props },
-      ]),
-    ]);
+  const handed = (values: Record<string, string | number>) =>
+    sceneWith([createEntity('Door', [{ ...samples.runnerType.create(), programId: DOORMAN, values }])]);
 
-  it('counts a property that names a project asset, and leaves a sentence alone', () => {
-    const scene = scripted({ texture: 'tex-door', greeting: 'Hello', speed: 3 });
-    const known: ReadonlySet<AssetId> = new Set([SCRIPT_DOOR, TEX_DOOR]);
+  it('counts one that names a project asset, and leaves a sentence alone', () => {
+    const scene = handed({ texture: 'tex-door', greeting: 'Hello', speed: 3 });
+    const known: ReadonlySet<AssetId> = new Set([DOORMAN, TEX_DOOR]);
 
-    expect(collectSceneAssets(registries, scene, new Map(), new Map(), known).sort()).toEqual([SCRIPT_DOOR, TEX_DOOR]);
+    expect(collectSceneAssets(registries, scene, new Map(), known).sort()).toEqual([DOORMAN, TEX_DOOR]);
     // Without the project's ids nothing tells the two strings apart, so only
     // the slots that say they hold an asset are read — as a loading bar asks.
-    expect(collectSceneAssets(registries, scene, new Map(), new Map())).toEqual([SCRIPT_DOOR]);
+    expect(collectSceneAssets(registries, scene, new Map())).toEqual([DOORMAN]);
   });
 
-  it('follows a material a script was handed to the maps it uses', () => {
-    const scene = scripted({ skin: 'mat-door' });
-    const known: ReadonlySet<AssetId> = new Set([SCRIPT_DOOR, MAT_DOOR, TEX_WOOD]);
-    const materials = new Map([[MAT_DOOR, { ...createMaterial(), colorMap: TEX_WOOD }]]);
+  it('follows a tuning to the signal it uses', () => {
+    const scene = handed({ manner: 'slow' });
+    const known: ReadonlySet<AssetId> = new Set([DOORMAN, SLOW, HORN]);
+    const tunings = new Map([[SLOW, samples.tuningOf(HORN)]]);
 
-    expect(collectSceneAssets(registries, scene, materials, new Map(), known).sort()).toEqual([
-      MAT_DOOR,
-      SCRIPT_DOOR,
-      TEX_WOOD,
+    expect(collectSceneAssets(registries, scene, new Map([held(samples.tuningKind, tunings)]), known).sort()).toEqual([
+      DOORMAN,
+      HORN,
+      SLOW,
     ]);
+  });
+});
+
+describe('the component types a scene may come to hold', () => {
+  const beacon = createEntity('Beacon', [samples.beaconType.create()]);
+  const lamp = prefabWith('Lamp', [beacon], beacon.entity.id);
+  const libraries = new Map([held(prefabKind, new Map([[PREFAB_LAMP, lamp]]))]);
+  const known: ReadonlySet<AssetId> = new Set([PREFAB_LAMP]);
+  const spawner = (named: string) =>
+    sceneWith([createEntity('Spawner', [{ ...samples.runnerType.create(), programId: DOORMAN, values: { named } }])]);
+
+  it('are its own, and those of a prefab a program is handed', () => {
+    const own = componentTypesIn(registries, sceneWith([beacon]), libraries, known);
+    const placed = componentTypesIn(registries, spawner(PREFAB_LAMP), libraries, known);
+
+    expect([...own]).toEqual(['sample.beacon']);
+    expect([...placed].sort()).toEqual(['sample.beacon', 'sample.runner']);
+  });
+
+  it('leave out a prefab nothing names', () => {
+    expect([...componentTypesIn(registries, spawner('Hello'), libraries, known)]).toEqual(['sample.runner']);
   });
 });
 
 describe('component types this editor does not know', () => {
-  it('names them, so an export can say what it could not follow', () => {
+  it('names them, so a build can say what it could not follow', () => {
     const scene = sceneWith([createEntity('Lamp', [])]);
     // A type no module here defines has no place in a document: it is the file's
     // own table, kept as found, so the scene is read from a file that has one.
@@ -211,7 +191,7 @@ describe('component types this editor does not know', () => {
 
 describe('naming a scene', () => {
   it('reduces a path to what a script says', () => {
-    // Paths do not survive an export — a build files every scene under its own
+    // Paths do not survive a build — a build files every scene under its own
     // id — so a script naming one would work in the editor and break in a
     // build. The name is what both ends agree on, through the manifest's alias
     // table.

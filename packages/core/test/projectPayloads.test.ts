@@ -1,21 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { PROJECT_FORMAT_VERSION } from '../src/constants';
+import { RecordReader, checked, checks, decodeRefusedFile, listDecoder, type DecodePath, type Decoded } from '../src/decoded';
+import { createSceneId } from '../src/ids';
 import {
-  PROJECT_FORMAT_VERSION,
-  checked,
-  checks,
-  createSceneId,
-  decodeSettingsJson,
   decodeOpenProject,
   decodeProjectContents,
   decodeProjectSummary,
-  decodeRefusedFile,
-  listDecoder,
-  RecordReader,
-  type Decoded,
-  type DecodePath,
   type OpenProject,
   type ProjectContents,
-} from '../src/index';
+} from '../src/project/schema';
+import { decodeSettingsJson } from '../src/settings/values';
 
 /*
  * What the host hands a window about a project, decoded where it arrives:
@@ -81,7 +75,7 @@ describe('the project payloads', () => {
   it('refuses a project of another format in one line, at its version', () => {
     const project = { ...contents().project, version: PROJECT_FORMAT_VERSION + 1 };
     expect(faults(decodeProjectContents({ ...contents(), project }))).toEqual([
-      `project.version: written in format ${PROJECT_FORMAT_VERSION + 1}; this build reads format ${PROJECT_FORMAT_VERSION} and does not convert it`,
+      `project.version: written in format ${PROJECT_FORMAT_VERSION + 1}; this version reads format ${PROJECT_FORMAT_VERSION} and does not convert it`,
     ]);
   });
 
@@ -92,13 +86,13 @@ describe('the project payloads', () => {
   });
 
   it('refuses a key that is none of the payload\'s', () => {
-    expect(faults(decodeProjectSummary({ ...opened().summary, evil: true }))).toEqual(['evil: is no field this build reads']);
+    expect(faults(decodeProjectSummary({ ...opened().summary, evil: true }))).toEqual(['evil: is no field this version reads']);
   });
 });
 
 describe('a settings change', () => {
   it('reads an object of JSON values, nested or not, as it is', () => {
-    const change = { 'scenes.loading': start, 'physics.gravity': [0, -3, 0], 'probe.marks': [{ a: null, b: 'x' }] };
+    const change = { 'scenes.loading': start, 'weather.wind': [0, -3, 0], 'probe.marks': [{ a: null, b: 'x' }] };
     expect(decodeSettingsJson(crossed(change), [])).toEqual({ ok: true, value: change });
     expect(decodeSettingsJson({}, [])).toEqual({ ok: true, value: {} });
   });
@@ -133,6 +127,6 @@ describe('the decoding kernel', () => {
     const path: DecodePath = [];
     const reader = new RecordReader({ a: 1 }, path);
     expect([reader.has('a'), reader.has('b'), reader.has('constructor')]).toEqual([true, false, false]);
-    expect(faults(reader.done(null))).toEqual(['a: is no field this build reads']);
+    expect(faults(reader.done(null))).toEqual(['a: is no field this version reads']);
   });
 });

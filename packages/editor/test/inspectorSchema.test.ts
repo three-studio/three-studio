@@ -1,37 +1,14 @@
-import {
-  PROJECT_FORMAT_VERSION,
-  colliderShapeField,
-  createJointMotion,
-  jointMotionField,
-  audioSourceType,
-  colliderType,
-  createColliderShape,
-  createComponent,
-  createDefaultLayer,
-  createEmptyScene,
-  jointType,
-  fieldOptions,
-  fixedId,
-  type ColliderShapeKind,
-  type ComponentDoc,
-  type JointKind,
-} from '@three-studio/core';
+import { createComponent, fieldOptions, type ComponentDoc } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { paneEntriesFor } from '../src/inspector/panes';
 import { declaredControl } from '../src/inspector/declaredFields';
-import {
-  SCENE_SCHEMA,
-  sceneFieldPath,
-  isAction,
-  isSeparator,
-  type BoundSpec,
-  type FieldSpec,
-} from '../src/inspector/schema';
+import type { BoundSpec, FieldSpec } from '../src/inspector/fields';
 import { readPath } from '../src/inspector/target';
-import { builtInRegistries } from './registries';
-import { seed, testServices } from './services';
+import { sampledRegistries } from './registries';
+import { testServices } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const services = testServices({ registries });
 /** Every type the window knows, in the order it registered them. */
 const TYPES = registries.components.values().map((definition) => definition.id);
@@ -45,114 +22,15 @@ const TYPES = registries.components.values().map((definition) => definition.id);
  * correctly and writes nonsense.
  */
 
-function fields(): FieldSpec[] {
-  return paneEntriesFor(registries, services, audioSourceType.create()).entries.filter(
-    (entry): entry is FieldSpec => !isSeparator(entry) && !isAction(entry) && 'path' in entry,
-  );
-}
-
-function field(label: string): FieldSpec {
-  const found = fields().find((spec) => spec.label === label);
-  if (!found) throw new Error(`no field labelled ${label}`);
-  return found;
-}
-
-describe('the Audio Source pane', () => {
-  it('offers the blend as a switch and as a dial, both onto the one field', () => {
-    const onBlend = fields().filter((spec) => spec.path[0] === 'spatialBlend');
-    expect(onBlend.map((spec) => spec.label)).toEqual(['Spatialize', '2D  ↔  3D']);
-  });
-
-  it('shows Spatialize ticked for anything that is not fully flat', () => {
-    const { toModel } = field('Spatialize');
-    expect(toModel?.(0)).toBe(false);
-    expect(toModel?.(0.6)).toBe(true);
-    expect(toModel?.(1)).toBe(true);
-  });
-
-  it('writes the two ends of the dial, and nothing in between', () => {
-    const { fromModel } = field('Spatialize');
-    expect(fromModel?.(true)).toBe(1);
-    expect(fromModel?.(false)).toBe(0);
-  });
-
-  it('starts a new source spatialized, which is what the switch will show', () => {
-    // The default is `1`, and the switch has to agree with it or a source added
-    // from the Add menu reads as flat in a pane that is about to prove it is not.
-    const { toModel } = field('Spatialize');
-    expect(toModel?.(audioSourceType.create().spatialBlend)).toBe(true);
-  });
-
-  it('leaves the dial always reachable, so a blend can be dialled back up', () => {
-    // The falloff rows are conditional; this one must not be, or unticking the
-    // switch would take away the only control that can undo it by degrees.
-    expect(field('2D  ↔  3D').visibleWhen).toBeUndefined();
-  });
-});
-
 /*
- * A collider's rows change with its shape's kind, and a joint's with its kind,
- * so the checks below that walk every type's factory walk every kind of both.
- * Their panes row for row are `describedPanes.test.ts`'s.
+ * A relay's rows change with how far it reaches, so the checks below that walk
+ * every type's factory walk every kind of reach too.
  */
-const COLLIDER_KINDS = Object.keys(colliderShapeField.variants).filter(
-  (kind): kind is ColliderShapeKind => Object.hasOwn(colliderShapeField.variants, kind),
-);
+const REACHES: readonly samples.Reach['kind'][] = ['sphere', 'beam', 'drawing'];
 
-function colliderOfKind(kind: ColliderShapeKind): ComponentDoc {
-  return { ...colliderType.create(), shape: createColliderShape(kind) };
+function relayReaching(kind: samples.Reach['kind']): ComponentDoc {
+  return { ...samples.relayType.create(), reach: samples.reachOf(kind) };
 }
-
-const JOINT_KINDS = Object.keys(jointMotionField.variants).filter(
-  (kind): kind is JointKind => Object.hasOwn(jointMotionField.variants, kind),
-);
-
-function jointOfKind(kind: JointKind): ComponentDoc {
-  return { ...jointType.create(), motion: createJointMotion(kind) };
-}
-
-describe('the Collider pane', () => {
-  /** The project open in the window, holding these layers beside the default one. */
-  const projectWith = (...layers: { id: string; name: string }[]): void => {
-    const settings = { 'physics.layers': [createDefaultLayer(), ...layers.map((layer) => ({ ...layer, ignores: [] }))] };
-    seed(services.project.store, {
-      project: {
-        version: PROJECT_FORMAT_VERSION,
-        name: 'Layers',
-        engineVersion: '0.6.0',
-        startScene: fixedId('scene', 'scene-1'),
-        settings,
-      },
-    });
-    services.settings.adoptProject(settings);
-  };
-
-  it("lists the project's layers by name in its Layer row", () => {
-    const row = paneEntriesFor(registries, services, colliderOfKind('box')).entries.find(
-      (entry): entry is FieldSpec => 'path' in entry && entry.path.join('.') === 'layer',
-    );
-    if (!row) throw new Error('no Layer row');
-
-    projectWith({ id: 'p1', name: 'Player' });
-    expect(row.optionsProvider?.(createEmptyScene())).toEqual({ Default: 'default', Player: 'p1' });
-
-    // A project with no layers of its own: Default alone.
-    projectWith();
-    expect(row.optionsProvider?.(createEmptyScene())).toEqual({ Default: 'default' });
-  });
-
-  it('is keyed by those layers: one renamed is another list, which the Inspector builds again', () => {
-    const keyed = () => paneEntriesFor(registries, services, colliderOfKind('box')).key;
-
-    expect(keyed()).toBe('collider:box:default:Default');
-    projectWith({ id: 'p1', name: 'Player' });
-    expect(keyed()).toBe('collider:box:default:Default|p1:Player');
-    projectWith({ id: 'p1', name: 'Hero' });
-    expect(keyed()).toBe('collider:box:default:Default|p1:Hero');
-
-    seed(services.project.store, { project: null });
-  });
-});
 
 /*
  * A tuple in the document has to be declared as a pad, and a pad has to be
@@ -198,24 +76,8 @@ describe('every row that reads a tuple says so', () => {
     checkTuples(type, createComponent(registries, type));
   });
 
-  it.each(COLLIDER_KINDS)('a collider of kind %s', (kind) => {
-    checkTuples(`collider:${kind}`, colliderOfKind(kind));
-  });
-
-  it.each(JOINT_KINDS)('a joint of kind %s', (kind) => {
-    checkTuples(`joint:${kind}`, jointOfKind(kind));
-  });
-
-  it('holds for the scene pane too', () => {
-    const scene = createEmptyScene();
-    for (const section of SCENE_SCHEMA) {
-      for (const field of section.fields) {
-        const value = readPath(scene, sceneFieldPath(field));
-        if (Array.isArray(value) && field.toModel === undefined) {
-          expect(`${field.on}.${field.key}`).toBe('never reached');
-        }
-      }
-    }
+  it.each(REACHES)('a relay that reaches as a %s', (kind) => {
+    checkTuples(`relay:${kind}`, relayReaching(kind));
   });
 });
 
@@ -257,19 +119,6 @@ describe('a declaration reaches Tweakpane only as parameters it knows', () => {
         row: `${type}.${spec.path.join('.')}`,
         unknown: [],
       });
-    }
-  });
-
-  it('holds for the scene pane too', () => {
-    for (const section of SCENE_SCHEMA) {
-      for (const field of section.fields) {
-        const spec = { ...field, path: sceneFieldPath(field) } as FieldSpec<never>;
-        const unknown = Object.keys(paramsOf(spec)).filter((key) => !KNOWN.has(key));
-        expect({ row: `${field.on}.${field.key}`, unknown }).toEqual({
-          row: `${field.on}.${field.key}`,
-          unknown: [],
-        });
-      }
     }
   });
 });
@@ -322,29 +171,11 @@ describe('a declared control fits the value it is bound to', () => {
     }
   });
 
-  it.each(COLLIDER_KINDS)('a collider of kind %s', (kind) => {
-    const component = colliderOfKind(kind);
+  it.each(REACHES)('a relay that reaches as a %s', (kind) => {
+    const component = relayReaching(kind);
     for (const spec of paneEntriesFor(registries, services, component).entries) {
       if (!('path' in spec)) continue;
-      check(`collider:${kind}`, spec, readPath(component, spec.path));
-    }
-  });
-
-  it.each(JOINT_KINDS)('a joint of kind %s', (kind) => {
-    const component = jointOfKind(kind);
-    for (const spec of paneEntriesFor(registries, services, component).entries) {
-      if (!('path' in spec)) continue;
-      check(`joint:${kind}`, spec, readPath(component, spec.path));
-    }
-  });
-
-  it('holds for the scene pane too', () => {
-    const scene = createEmptyScene();
-    for (const section of SCENE_SCHEMA) {
-      for (const field of section.fields) {
-        const spec = { ...field, path: sceneFieldPath(field) };
-        check(field.on, spec, readPath(scene, spec.path));
-      }
+      check(`relay:${kind}`, spec, readPath(component, spec.path));
     }
   });
 });

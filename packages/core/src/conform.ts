@@ -1,5 +1,5 @@
 /*
- * Reading a value against the factory of its type.
+ * What a value that came from elsewhere is, before anything is read of it.
  *
  * A leaf: it imports nothing, so any module may read its data through it.
  */
@@ -12,87 +12,4 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 /** Numbers that can be written and read back. `NaN` serialises as `null`. */
 export function isUsableNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
-}
-
-/**
- * Whether a value may stand in for the one beside it in the model.
- *
- * `typeof`, with two rules that `typeof` alone cannot give:
- *
- *  - **A model of `null` accepts `null` or a string.** Every nullable field in
- *    the values that cross this boundary is an asset id or a scene id, and a
- *    factory has to put *something* there. It is the one place the model cannot
- *    speak for itself, and it is written down rather than guessed at each site.
- *  - **An array matches an array of the same length**, element by element. The
- *    arrays here are fixed-length tuples — a `Vec2`, a `Vec3`, an RGB triple —
- *    so a different length is a different type, not a shorter list.
- */
-function fits(value: unknown, model: unknown): boolean {
-  if (model === null) return value === null || typeof value === 'string';
-  if (Array.isArray(model)) {
-    return Array.isArray(value) && value.length === model.length
-      && value.every((item, index) => fits(item, model[index]));
-  }
-  if (typeof model === 'number') return isUsableNumber(value);
-  if (typeof model === 'object') return typeof value === 'object' && value !== null;
-  return typeof value === typeof model;
-}
-
-/**
- * A value rebuilt against a model of the same shape.
- *
- * Each field of the model is taken from `value` when it is there and fits, and
- * from the model when it is not. A field the model does not name is **dropped**,
- * where a scene refuses a component holding one, and keeps a type it does not
- * know as found. The difference is who wrote the data: a scene on disk was
- * written by some version of this editor and what it holds is somebody's work,
- * while this arrives from a renderer that shipped in the same binary as the
- * model. There is nothing here that a newer version wrote and this one should
- * preserve.
- *
- * Nested objects recurse; anything else is taken or replaced whole.
- */
-export function conform<T>(value: unknown, model: T): T {
-  if (typeof model !== 'object' || model === null || Array.isArray(model)) {
-    return fits(value, model) ? (value as T) : model;
-  }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return model;
-
-  const source = value as Record<string, unknown>;
-  const out: Record<string, unknown> = {};
-  for (const [key, expected] of Object.entries(model as Record<string, unknown>)) {
-    const given = source[key];
-    if (given === undefined) {
-      out[key] = expected;
-    } else if (typeof expected === 'object' && expected !== null && !Array.isArray(expected)) {
-      out[key] = conform(given, expected);
-    } else {
-      out[key] = fits(given, expected) ? given : expected;
-    }
-  }
-  return out as T;
-}
-
-/**
- * Whether a value is a member of the union a label record names.
- *
- * An *own* key, because `in` walks the prototype: `'constructor' in labels` is
- * true of every record, and a material read back with `side: 'constructor'`
- * reached three as a side.
- */
-export function isMemberOf<T extends string>(value: unknown, labels: Record<T, unknown>): value is T {
-  return typeof value === 'string' && Object.hasOwn(labels, value);
-}
-
-/**
- * A member of a closed union, or the model's.
- *
- * `conform` cannot do this on its own: a union member is a string like any
- * other, and `typeof` cannot tell `'front'` from `'sideways'`. The lists are
- * the label records from the day the dropdowns stopped re-enumerating their
- * unions — total by construction, so a member added to a union is offered here
- * the same day it exists.
- */
-export function oneOf<T extends string>(value: unknown, members: Record<T, unknown>, model: T): T {
-  return isMemberOf(value, members) ? value : model;
 }

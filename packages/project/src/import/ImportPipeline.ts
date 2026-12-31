@@ -131,7 +131,7 @@ export class ImportPipeline {
       // And the source has to prove it stayed beside the model. A target inside
       // the project was never enough: `../../.ssh/id_rsa` beside a download
       // lands inside the project perfectly well, and is then shipped by the
-      // next export as one of the model's files.
+      // next build as one of the model's files.
       const from = resolveInside(dirname(source.sourcePath), companion);
       try {
         await mkdir(dirname(target), { recursive: true });

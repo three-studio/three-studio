@@ -35,25 +35,26 @@
     "./styles.css": "./src/styles.css",
     "./package.json": "./package.json"
   },
-  "//build": "Two passes, because the repo's TypeScript is the native compiler: it emits declarations but has no JS API, so the usual dts bundlers are out. tsc writes the type tree, esbuild bundles the JS. Bundling is not an optimisation — the sources use extensionless relative imports (moduleResolution: bundler), which no consumer's Node could resolve if they survived into the output.",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && esbuild src/index.ts --bundle --tsconfig=tsconfig.build.json --format=esm --platform=browser --target=es2023 --jsx=automatic --packages=external --outfile=dist/index.js",
-    "prepack": "npm run build"
+    "prepack": "node ../../tools/packages/build.ts"
   },
   "dependencies": {
-    "lucide-react": "1.28.0",
-    "qr": "0.7.0"
+    "lucide-react": "1.28.0"
   },
-  "//peerDependencies": "A second React makes hooks throw: react and react-dom are the consumer's.",
+  "//peerDependencies": "A second React makes hooks throw: react and react-dom are the consumer's. So is Tailwind, for who compiles the stylesheet: `styles.css` is its source, and imports it.",
   "peerDependencies": {
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "tailwindcss": "^4.3.0"
+  },
+  "peerDependenciesMeta": {
+    "tailwindcss": { "optional": true }
   },
   "devDependencies": {
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.4",
-    "esbuild": "0.28.1",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "tailwindcss": "4.3.3"
   }
 }

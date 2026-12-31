@@ -42,6 +42,14 @@ describe('retireFrameBufferTarget', () => {
     expect(targets.size).toBe(0);
   });
 
+  it('tells each of a target’s textures after it, which alone lets go of the pass that drew it', () => {
+    const told: string[] = [];
+    const telling = (name: string) => ({ dispose: () => void told.push(name) });
+    const target = { ...telling('target'), textures: [telling('colour'), telling('normal')] };
+    retireFrameBufferTarget({ _frameBufferTargets: new Map([['a', target]]) });
+    expect(told).toEqual(['target', 'colour', 'normal']);
+  });
+
   it('does nothing for a renderer without them', () => {
     expect(() => retireFrameBufferTarget({})).not.toThrow();
     expect(() => retireFrameBufferTarget({ _frameBufferTargets: null })).not.toThrow();

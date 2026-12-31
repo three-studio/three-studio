@@ -1,9 +1,7 @@
 import type { StudioBridge } from '@three-studio/host-api';
 import type { OverlayStack } from '@three-studio/ui';
 import type { AssetsService } from '../services/assets';
-import type { AudioService } from '../services/audio';
 import type { ConsoleService } from '../services/console';
-import type { DevicesService } from '../services/devices';
 import type { DialogsService } from '../services/dialogs';
 import type { DocumentsService } from '../services/documents';
 import type { ImportService } from '../services/import';
@@ -11,10 +9,10 @@ import type { LayoutService } from '../services/layout';
 import type { NotificationsService } from '../services/notifications';
 import type { PlayService } from '../services/play';
 import type { ProjectService } from '../services/project';
-import type { ScriptsService } from '../services/scripts';
 import type { SettingsService } from '../services/settings';
 import type { ShortcutsService } from '../services/shortcuts';
 import type { UiService } from '../services/ui';
+import type { WindowService } from '../services/windowService';
 
 /**
  * The window's services but the viewport's own: what the viewport, and Play
@@ -41,12 +39,6 @@ export interface ViewportServices {
   readonly assets: AssetsService;
   /** The import dialog. */
   readonly import: ImportService;
-  /** The project's scripts, compiled and imported. */
-  readonly scripts: ScriptsService;
-  /** The audition and the window's audio context. */
-  readonly audio: AudioService;
-  /** The device server as this window follows it, and its own launches. */
-  readonly devices: DevicesService;
   /** The dock and its arrangements: the one in use, the ones saved under a name. */
   readonly layout: LayoutService;
   /** Which key runs which command, and the platform's and the keyboard's names for keys. */
@@ -57,8 +49,10 @@ export interface ViewportServices {
   readonly notifications: NotificationsService;
   /** The one text prompt and the one confirmation the window may be asking. */
   readonly dialogs: DialogsService;
-  /** The Console's lines, this window's and the devices'. */
+  /** The Console's lines, this window's and those a module relays. */
   readonly console: ConsoleService;
   /** The project's settings and this person's, read by their handles. */
   readonly settings: SettingsService;
+  /** The modules', made after every service of the kernel's. The kernel follows their stores; a module reaches its own by its definition. */
+  readonly contributed: readonly WindowService[];
 }

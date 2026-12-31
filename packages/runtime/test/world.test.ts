@@ -1,79 +1,66 @@
 import {
-  createAudioListenerEntity,
-  createCameraEntity,
   createEntity,
-  createLightEntity,
-  createWaterEntity,
   fixedId,
   noOverrides,
-  physicsMaxSubsteps,
-  renderingBatching,
-  skySunDirection,
+  simulationMaxSubsteps,
   type Disposable,
-  type EntityId,
   type SubsystemId,
-  type Vec3,
 } from '@three-studio/core';
-import { OrthographicCamera, PerspectiveCamera, Scene } from 'three/webgpu';
+import { OrthographicCamera, PerspectiveCamera } from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
+import { relayAt } from '../../../test/samples/core';
+import { heightOf } from '../../../test/samples/runtime';
 import { sceneWith, settingsWith } from '../../core/test/fixtures';
 import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
 import { AssetCache } from '../src/assets/AssetCache';
-import { audioOf } from '../src/audio/audioOf';
 import { Input } from '../src/input/Input';
 import { inputOf } from '../src/input/inputOf';
-import { collisionsOf, physicsOf } from '../src/physics/physicsOf';
-import { bindScene } from '../src/SceneBinder';
-import { Behaviour } from '../src/scripting/ScriptHost';
-import { WaterSurface } from '../src/systems/WaterSurface';
+import { Behaviour } from '../src/scripting/ScriptApi';
 import { CAMERA_PRIORITY, CameraClaims } from '../src/world/cameras';
+import { SceneRoot } from '../src/world/scenes';
 import { StudioTime } from '../src/time/StudioTime';
 import { EntityChannel } from '../src/world/channel';
-import { SunService } from '../src/world/sun';
 import { World, type Phase, type Subsystem, type SubsystemDefinition } from '../src/world/World';
-import { FakeContext, FakeListener, type FakeParam } from './audio/fakeContext';
+import { builtInRegistries, sampledRegistries, subsystemsOf } from './registries';
 import {
   bundleOf,
-  ground,
-  nest,
-  physicsRig,
-  physicsRigOn,
-  player,
   standInCanvas,
   standInForTheBrowser,
   takeTheBrowserBack,
-  withBody,
-  withCollider,
+  withRunner,
   withScript,
-} from './physics/rig';
-import { builtInRegistries, withoutPhysics } from './registries';
+  worldRig,
+  worldRigOn,
+} from './worldRig';
 
 /*
- * A world in Play runs its registered subsystems: each built once, in the order
- * it was registered, its hooks run in the world's fixed phases by their order
- * keys, what it finds wrong said among the world's warnings, and each taken
- * down last first. Audio is the first of the kernel's.
+ * A world in Play runs its registered subsystems: each built once, by the rank
+ * it declares, its hooks run in the world's fixed phases by their order keys,
+ * what it finds wrong said among the world's warnings, and each taken down last
+ * first.
  */
 
 beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);
 
-/** A subsystem that writes what it is asked to do into `log`, under its id. */
+/** A subsystem that writes what it is asked to do into `log`, under its id; ranked after the kernel's unless told. */
 function logging(
   id: SubsystemId,
   log: string[],
-  hooks: readonly (Phase | 'diagnose')[],
-  order?: SubsystemDefinition['order'],
+  hooks: readonly (Phase | 'start' | 'settle' | 'diagnose')[],
+  { order = 100, phases }: Partial<Pick<SubsystemDefinition, 'order' | 'phases'>> = {},
 ): SubsystemDefinition {
   const name: string = id;
   return {
     id,
-    ...(order === undefined ? {} : { order }),
+    order,
+    ...(phases === undefined ? {} : { phases }),
     create() {
       log.push(`${name} created`);
       const subsystem: Subsystem = { dispose: () => void log.push(`${name} disposed`) };
       for (const hook of hooks) {
         if (hook === 'diagnose') subsystem.diagnose = () => [`${name} finds the scene wanting.`];
+        else if (hook === 'start' || hook === 'settle') subsystem[hook] = () => void log.push(`${name} ${hook}`);
         else subsystem[hook] = (value: number) => void log.push(`${name}.${hook}(${value})`);
       }
       return subsystem;
@@ -89,11 +76,12 @@ function registriesWith(...definitions: readonly SubsystemDefinition[]) {
 }
 
 describe('a world in Play', () => {
-  it('builds each subsystem after those registered before it, which it may read', async () => {
+  it('builds each subsystem after those of a lower rank, which it may read', async () => {
     const log: string[] = [];
     const tallies = new WeakMap<object, number>();
     const counting: SubsystemDefinition = {
       id: fixedId('subsystem', 'counting'),
+      order: 100,
       create(world) {
         tallies.set(world, 3);
         return { dispose() {} };
@@ -101,27 +89,70 @@ describe('a world in Play', () => {
     };
     const reading: SubsystemDefinition = {
       id: fixedId('subsystem', 'reading'),
-      // Awaited before the next one is built: a subsystem may need a module's
-      // loading, as physics needs Rapier.
-      async create(world) {
-        await Promise.resolve();
+      order: 110,
+      create(world) {
         log.push(`read ${tallies.get(world)}`);
         return { dispose() {} };
       },
     };
 
-    await physicsRigOn(registriesWith(counting, reading, logging(fixedId('subsystem', 'last'), log, [])))([]);
+    await worldRigOn(registriesWith(logging(fixedId('subsystem', 'last'), log, [], { order: 120 }), reading, counting))([]);
 
     expect(log).toEqual(['read 3', 'last created']);
   });
 
-  it('runs each phase by its order keys, a tie in registration order', async () => {
+  it('is the same world whatever order its subsystems registered in', async () => {
+    // A module registers after the kernel, and before another by its name: the
+    // behaviours, made before what simulates them, would find nothing to command.
+    const lived = async (inOrder: (all: readonly SubsystemDefinition[]) => readonly SubsystemDefinition[]) => {
+      const log: string[] = [];
+      const said = ['update', 'fixed', 'lateUpdate', 'start', 'settle', 'diagnose'] as const;
+      const registries = sampledRegistries();
+      registries.behaviours.register({
+        id: 'sample.relay',
+        order: 90,
+        create({ entity }, world) {
+          log.push(`relay ${heightOf(world, entity.id) === null ? 'missing' : 'there'}`);
+          return {};
+        },
+      });
+      const subsystems = subsystemsOf(
+        inOrder([
+          ...registries.subsystems.values(),
+          logging(fixedId('subsystem', 'first'), log, said, { order: 5 }),
+          logging(fixedId('subsystem', 'between'), log, said, { order: 35, phases: { fixed: 1 } }),
+          logging(fixedId('subsystem', 'last'), log, said),
+        ]),
+      );
+      const rig = await worldRigOn({ ...registries, subsystems })([relayAt([0, 5, 0])]);
+      rig.world.frame(rig.world.fixedStep);
+      const { warnings } = rig.world;
+      rig.world.dispose();
+      return { ids: subsystems.values().map(({ id }) => id), log, warnings: [...warnings] };
+    };
+
+    const forward = await lived((all) => all);
+    const backward = await lived((all) => all.toReversed());
+
+    expect(backward).toEqual(forward);
+    expect(forward.log).toContain('relay there');
+    expect(forward.ids).toEqual([
+      'first', 'input', 'sample.relay', 'between', 'scripts', 'behaviours', 'last',
+    ]);
+  });
+
+  it('runs each phase by its keys, a tie by rank', async () => {
     const log: string[] = [];
-    const rig = await physicsRigOn(
+    const rig = await worldRigOn(
       registriesWith(
-        logging(fixedId('subsystem', 'a'), log, ['update', 'lateUpdate', 'renderPrep'], { update: 10, lateUpdate: -1 }),
-        logging(fixedId('subsystem', 'b'), log, ['update', 'renderPrep', 'lateUpdate'], { update: -5 }),
-        logging(fixedId('subsystem', 'c'), log, ['update', 'lateUpdate']),
+        logging(fixedId('subsystem', 'c'), log, ['update', 'lateUpdate'], { order: 120 }),
+        logging(fixedId('subsystem', 'b'), log, ['update', 'lateUpdate'], {
+          order: 110,
+          phases: { update: -5 },
+        }),
+        logging(fixedId('subsystem', 'a'), log, ['update', 'lateUpdate'], {
+          phases: { update: 10, lateUpdate: -1 },
+        }),
       ),
     )([]);
     log.length = 0;
@@ -135,14 +166,12 @@ describe('a world in Play', () => {
       'a.lateUpdate(0.5)',
       'b.lateUpdate(0.5)',
       'c.lateUpdate(0.5)',
-      'a.renderPrep(0.5)',
-      'b.renderPrep(0.5)',
     ]);
   });
 
   it('runs the fixed phase once per whole step, and not at all in a frame that holds none', async () => {
     const log: string[] = [];
-    const rig = await physicsRigOn(registriesWith(logging(fixedId('subsystem', 'ticker'), log, ['fixed'])))([]);
+    const rig = await worldRigOn(registriesWith(logging(fixedId('subsystem', 'ticker'), log, ['fixed'])))([]);
     log.length = 0;
     const step = rig.world.fixedStep;
 
@@ -154,14 +183,14 @@ describe('a world in Play', () => {
   });
 
   it('says what each subsystem finds wrong, among the world’s warnings', async () => {
-    const rig = await physicsRigOn(registriesWith(logging(fixedId('subsystem', 'fussy'), [], ['diagnose'])))([]);
+    const rig = await worldRigOn(registriesWith(logging(fixedId('subsystem', 'fussy'), [], ['diagnose'])))([]);
 
     expect(rig.world.warnings).toContain('fussy finds the scene wanting.');
   });
 
   it('takes its subsystems down last first', async () => {
     const log: string[] = [];
-    const rig = await physicsRigOn(
+    const rig = await worldRigOn(
       registriesWith(
         logging(fixedId('subsystem', 'a'), log, []),
         logging(fixedId('subsystem', 'b'), log, []),
@@ -177,9 +206,9 @@ describe('a world in Play', () => {
 
   it('refuses a second subsystem under an id already taken', () => {
     const registries = builtInRegistries();
-    const audio: SubsystemId = fixedId('subsystem', 'audio');
+    const input: SubsystemId = fixedId('subsystem', 'input');
 
-    expect(() => registries.subsystems.register({ id: audio, create: () => ({ dispose() {} }) })).toThrow(
+    expect(() => registries.subsystems.register({ id: input, order: 10, create: () => ({ dispose() {} }) })).toThrow(
       /already registered/,
     );
   });
@@ -188,13 +217,14 @@ describe('a world in Play', () => {
     const log: string[] = [];
     const broken: SubsystemDefinition = {
       id: fixedId('subsystem', 'broken'),
+      order: 100,
       create() {
         throw new Error('No device for this one.');
       },
     };
 
     await expect(
-      physicsRigOn(
+      worldRigOn(
         registriesWith(logging(fixedId('subsystem', 'a'), log, []), broken, logging(fixedId('subsystem', 'c'), log, [])),
       )([]),
     ).rejects.toThrow('No device for this one.');
@@ -202,71 +232,9 @@ describe('a world in Play', () => {
   });
 });
 
-describe('audio, the first subsystem', () => {
-  it('builds no engine for a world handed no audio context', async () => {
-    const rig = await physicsRig([]);
-
-    expect(audioOf(rig.world)).toBeNull();
-  });
-
-  it('places the ear on the camera the game is drawn through, when no entity carries a listener', async () => {
-    const context = new FakeContext();
-    const camera = createCameraEntity();
-    camera.entity.transform.position = [3, 4, 5];
-    const rig = await physicsRigOn(builtInRegistries(), { audioContext: context })([camera]);
-
-    rig.world.frame(0);
-
-    expect(audioOf(rig.world)).not.toBeNull();
-    const ear = context.listener;
-    if (!(ear instanceof FakeListener)) throw new Error('The fake context lent another listener.');
-    // `+ 0` reads −0 as 0: forward is the camera's own −Z, negated.
-    const triple = (...params: readonly FakeParam[]) => params.map((param) => param.target + 0);
-    expect(triple(ear.positionX, ear.positionY, ear.positionZ)).toEqual([3, 4, 5]);
-    expect(triple(ear.forwardX, ear.forwardY, ear.forwardZ)).toEqual([0, 0, -1]);
-    expect(triple(ear.upX, ear.upY, ear.upZ)).toEqual([0, 1, 0]);
-  });
-
-  it('says so when two entities carry a listener', async () => {
-    const rig = await physicsRigOn(builtInRegistries(), { audioContext: new FakeContext() })([
-      createAudioListenerEntity(),
-      createAudioListenerEntity(),
-    ]);
-
-    expect(rig.world.warnings).toContain(
-      '2 entities carry an Audio Listener; only one ear is placed and the others are ignored.',
-    );
-  });
-
-  it('gives the ear to a listener spawned, and back to the camera once the listener is destroyed', async () => {
-    const context = new FakeContext();
-    const camera = createCameraEntity();
-    camera.entity.transform.position = [3, 4, 5];
-    const rig = await physicsRigOn(builtInRegistries(), { audioContext: context })([camera]);
-    const ear = context.listener;
-    if (!(ear instanceof FakeListener)) throw new Error('The fake context lent another listener.');
-    const heardFrom = () => [ear.positionX, ear.positionY, ear.positionZ].map((param) => param.target + 0);
-    rig.world.frame(0);
-    expect(heardFrom()).toEqual([3, 4, 5]);
-
-    const listener = createAudioListenerEntity();
-    listener.entity.transform.position = [-1, 2, -3];
-    rig.world.spawn(listener);
-    // Mounted at the first frame's pass; the second is the first it runs in.
-    rig.world.frame(0);
-    rig.world.frame(0);
-    expect(heardFrom()).toEqual([-1, 2, -3]);
-
-    rig.world.destroy(listener.entity.id);
-    rig.world.frame(0);
-    rig.world.frame(0);
-    expect(heardFrom()).toEqual([3, 4, 5]);
-  });
-});
-
 describe('input, a subsystem', () => {
   it('is the world’s `Input`, hearing the element it was handed, and goes with the world', async () => {
-    const rig = await physicsRig([]);
+    const rig = await worldRig([]);
     const input = inputOf(rig.world);
 
     expect(input).toBeInstanceOf(Input);
@@ -280,20 +248,18 @@ describe('input, a subsystem', () => {
     expect(input?.isDown('KeyW')).toBe(false);
   });
 
-  it('is absent from a world handed no element, where a player controller drives nothing', async () => {
+  it('is absent from a world handed no element', async () => {
     const registries = builtInRegistries();
     const world = await World.play({
       time: new StudioTime(),
-      document: sceneWith([player([0, 1, 0])]),
-      registries: withoutPhysics(registries),
+      document: sceneWith([]),
+      registries,
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
     });
     onTestFinished(() => world.dispose());
 
     expect(inputOf(world)).toBeNull();
-    // No player was built to claim the view.
-    expect(world.warnings).toContain('No camera and no player controller; using a default view.');
   });
 
   it('hears nothing until its world’s first scene starts: the mouse moved over a building scene does not turn it', async () => {
@@ -308,7 +274,7 @@ describe('input, a subsystem', () => {
     const registries = builtInRegistries();
     const world = await World.play({
       time: new StudioTime(),
-      registries: withoutPhysics(registries),
+      registries,
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
       element,
@@ -338,7 +304,7 @@ function mouseMoved(movementX: number, movementY: number): Event {
 describe('the fixed step', () => {
   it('runs one tick per whole step, keeps the rest, and says how far into the next it is', async () => {
     const log: string[] = [];
-    const rig = await physicsRigOn(registriesWith(logging(fixedId('subsystem', 'ticker'), log, ['fixed'])))([]);
+    const rig = await worldRigOn(registriesWith(logging(fixedId('subsystem', 'ticker'), log, ['fixed'])))([]);
     log.length = 0;
     const step = rig.world.fixedStep;
 
@@ -353,7 +319,7 @@ describe('the fixed step', () => {
 
   it('runs no more ticks in a frame than the project’s substeps, and drops the rest', async () => {
     const log: string[] = [];
-    const rig = await physicsRigOn(registriesWith(logging(fixedId('subsystem', 'ticker'), log, ['fixed'])))([], settingsWith([physicsMaxSubsteps, 3]));
+    const rig = await worldRigOn(registriesWith(logging(fixedId('subsystem', 'ticker'), log, ['fixed'])))([], settingsWith([simulationMaxSubsteps, 3]));
     log.length = 0;
 
     rig.world.frame(rig.world.fixedStep * 10);
@@ -362,7 +328,7 @@ describe('the fixed step', () => {
     expect(rig.world.fixedAlpha).toBeLessThan(1);
   });
 
-  it('runs the behaviours’ fixed hooks in a world with no physics', async () => {
+  it('runs the behaviours’ fixed hooks where nothing else runs in the phase', async () => {
     const ticks: number[] = [];
     class Ticking extends Behaviour {
       override onFixedUpdate(step: number) {
@@ -370,12 +336,12 @@ describe('the fixed step', () => {
       }
     }
     const ticker = withScript(createEntity('Ticker'), Ticking);
-    const registries = builtInRegistries();
+    const registries = withRunner(builtInRegistries());
     const world = await World.play({
       time: new StudioTime(),
       document: sceneWith([ticker]),
-      registries: withoutPhysics(registries),
-      scripts: bundleOf([ticker]),
+      registries,
+      bundles: bundleOf([ticker]),
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
     });
@@ -383,7 +349,6 @@ describe('the fixed step', () => {
 
     world.frame(world.fixedStep);
 
-    expect(physicsOf(world)).toBeNull();
     expect(ticks).toEqual([world.fixedStep]);
   });
 });
@@ -436,23 +401,6 @@ describe('an entity channel', () => {
   });
 });
 
-describe('physics, a subsystem', () => {
-  it('publishes what a child’s collider touches to its entity, then to its body’s', async () => {
-    const cart = withBody('box', [0, 3, 0], { lockRotation: { x: true, y: true, z: true } });
-    const wheel = withCollider('sphere', [0, -1.5, 0]);
-    nest(cart, wheel);
-    const rig = await physicsRig([cart, wheel, ground()]);
-    const heard: string[] = [];
-    // Listened on body first: the order is physics', not the listeners'.
-    collisionsOf(rig.world)?.listen(cart.entity.id, (touch) => heard.push(`cart ${touch.kind}`));
-    collisionsOf(rig.world)?.listen(wheel.entity.id, (touch) => heard.push(`wheel ${touch.kind}`));
-
-    rig.run(2);
-
-    expect(heard).toEqual(['wheel collisionEnter', 'cart collisionEnter']);
-  });
-});
-
 describe('camera claims', () => {
   it('give the view to the highest priority, the first to claim among equals, else a default view', () => {
     const claims = new CameraClaims();
@@ -480,6 +428,56 @@ describe('camera claims', () => {
     expect(claims.active).toBe(fallback);
   });
 
+  it('say which will be drawn through once a scene that is built is up, in place of another or beside it', () => {
+    const claims = new CameraClaims();
+    const [hall, attic, yard] = [new SceneRoot('Hall'), new SceneRoot('Attic'), new SceneRoot('Yard')];
+    const [inHall, inAttic] = [new PerspectiveCamera(), new OrthographicCamera()];
+    hall.add(inHall);
+    attic.add(inAttic);
+    hall.visible = true;
+    claims.claim(inHall, CAMERA_PRIORITY.main);
+    claims.claim(inAttic, CAMERA_PRIORITY.main);
+    expect(claims.active).toBe(inHall);
+
+    expect(claims.drawnIn(attic, hall)).toBe(inAttic);
+    expect(claims.drawnIn(attic, null)).toBe(inHall);
+    // Neither has one of its own.
+    expect(claims.drawnIn(yard, hall)).not.toBe(inHall);
+    expect(claims.drawnIn(yard, hall)).not.toBe(inAttic);
+    expect(claims.active).toBe(inHall);
+  });
+
+  it('are walked when the view is asked for, once for all that came or went since', () => {
+    const claims = new CameraClaims();
+    let walked = 0;
+    let scene: SceneRoot | null = null;
+    // Whether a scene above hides it is asked of each claim as they are walked.
+    const cameras = Array.from({ length: 10 }, () =>
+      Object.defineProperty(new PerspectiveCamera(), 'parent', {
+        get: () => {
+          walked += 1;
+          return scene;
+        },
+      }),
+    );
+
+    const held = cameras.map((camera) => claims.claim(camera, CAMERA_PRIORITY.driven));
+    expect(claims.active).toBe(cameras[0]);
+    expect(claims.active).toBe(cameras[0]);
+    expect(walked).toBe(10);
+
+    for (const claim of held.slice(0, 6)) claim.dispose();
+    expect(claims.active).toBe(cameras[6]);
+    expect(walked).toBe(14);
+
+    // None counts, which is an answer too.
+    scene = new SceneRoot('Attic');
+    claims.refresh();
+    expect(cameras).not.toContain(claims.active);
+    expect(cameras).not.toContain(claims.active);
+    expect(walked).toBe(18);
+  });
+
   it('fit a perspective camera by its aspect and an orthographic one by its width, then each that claims later', () => {
     const claims = new CameraClaims();
     const perspective = new PerspectiveCamera(60, 1);
@@ -495,110 +493,10 @@ describe('camera claims', () => {
 
   it('say there is no camera only when nothing claims the view', () => {
     const claims = new CameraClaims();
-    expect(claims.diagnose()).toEqual(['No camera and no player controller; using a default view.']);
+    expect(claims.diagnose()).toEqual(['No camera; using a default view.']);
 
     claims.claim(new PerspectiveCamera(), CAMERA_PRIORITY.authored);
     expect(claims.diagnose()).toEqual([]);
-  });
-
-  it('are made in Play by the scene’s cameras, its main one drawn through and two of them said', async () => {
-    const first = createCameraEntity();
-    const second = createCameraEntity();
-    const plain = createCameraEntity();
-    for (const camera of [first, second]) {
-      const component = camera.components[0];
-      if (component?.type !== 'camera') throw new Error('A camera entity holds a camera.');
-      component.isMain = true;
-    }
-    const rig = await physicsRig([plain, first, second, createLightEntity('directional')]);
-
-    expect(rig.world.cameras.active).toBe(rig.world.binder.getObject(first.entity.id)?.children[0]);
-    expect(rig.world.warnings).toContain('2 cameras are marked main; the first one is used.');
-    expect(rig.world.warnings.filter((line) => line.includes('No camera'))).toEqual([]);
-  });
-
-  it('say a scene with no light renders black, from the light system, and nothing of one lit', async () => {
-    const dark = await physicsRig([createCameraEntity()]);
-    const lit = await physicsRig([createCameraEntity(), createLightEntity('point')]);
-
-    expect(dark.world.warnings).toContain(
-      'This scene has no lights, so it renders black. While you edit, the Viewport lights it with a default light that Play and a build do not have.',
-    );
-    expect(lit.world.warnings.filter((line) => line.includes('no lights'))).toEqual([]);
-  });
-});
-
-describe('the sun', () => {
-  it('is what the sky and each light provide, until they stop', () => {
-    const sun = new SunService();
-    const lamp = fixedId('entity', 'lamp');
-    expect(sun.of(null)).toBeNull();
-
-    const sky = sun.provide(null, { sun: () => ({ direction: [0, 1, 0], color: '#ffffff' }) });
-    const light = sun.provide(lamp, { sun: () => ({ direction: [1, 0, 0], color: '#ff0000' }) });
-    expect(sun.of(null)?.direction).toEqual([0, 1, 0]);
-    expect(sun.of(lamp)?.color).toBe('#ff0000');
-
-    light.dispose();
-    light.dispose();
-    sky.dispose();
-    expect(sun.of(lamp)).toBeNull();
-    expect(sun.of(null)).toBeNull();
-  });
-
-  it('follows a light that turns and changes colour, and lights the water linked to it or to the sky', () => {
-    const registries = builtInRegistries();
-    const sun = new SunService();
-    const lamp = createLightEntity('directional');
-    lamp.entity.transform.rotation = [0, Math.PI / 2, 0];
-    const lit = createWaterEntity();
-    const skyLit = createWaterEntity();
-    for (const component of [...lamp.components, ...lit.components]) {
-      if (component.type === 'light') component.color = '#ff8800';
-      if (component.type === 'water') component.sun = { kind: 'light', entity: lamp.entity.id };
-    }
-    const document = sceneWith([lamp, lit, skyLit]);
-    const binder = bindScene(new Scene(), document, {
-      time: new StudioTime(),
-      registries,
-      assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-      settings: settingsWith([renderingBatching, false]),
-      cameras: new CameraClaims(),
-      sun,
-    });
-    onTestFinished(() => binder.dispose());
-    const surfaceOf = (entityId: EntityId) => {
-      const surface = binder.getObject(entityId)?.children.find((child) => child instanceof WaterSurface);
-      if (!(surface instanceof WaterSurface)) throw new Error('The water drew no surface.');
-      return surface;
-    };
-
-    const turned = sun.of(lamp.entity.id);
-    expect(turned?.direction.map((value) => Math.round(value * 1e6) / 1e6 + 0)).toEqual([1, 0, 0]);
-    expect(turned?.color).toBe('#ff8800');
-    expect(surfaceOf(lit.entity.id).sunDirection.value.x).toBeCloseTo(1);
-    expect(surfaceOf(lit.entity.id).sunColor.value.getHexString()).toBe('ff8800');
-    // Mounted before the environment was synced, and still lit by the sky.
-    const [x, y, z] = skySunDirection(document.environment.sky);
-    expect(surfaceOf(skyLit.entity.id).sunDirection.value.toArray().map((value) => +value.toFixed(6))).toEqual(
-      [x, y, z].map((value) => +value.toFixed(6)),
-    );
-
-    // New objects, as an edit makes them: the binder patches what changed by reference.
-    const rotation: Vec3 = [0, -Math.PI / 2, 0];
-    const turnedBack = {
-      entity: { ...lamp.entity, transform: { ...lamp.entity.transform, rotation } },
-      components: lamp.components.map((component) =>
-        component.type === 'light' ? { ...component, color: '#00ff00' } : component,
-      ),
-    };
-    binder.sync(sceneWith([turnedBack, lit, skyLit]));
-    const moved = sun.of(lamp.entity.id);
-    expect(moved?.direction.map((value) => Math.round(value * 1e6) / 1e6 + 0)).toEqual([-1, 0, 0]);
-    expect(moved?.color).toBe('#00ff00');
-
-    binder.sync(sceneWith([lit, skyLit]));
-    expect(sun.of(lamp.entity.id)).toBeNull();
   });
 });
 
@@ -610,7 +508,7 @@ describe('the window’s clock', () => {
       [0, 1].map(() =>
         World.play({
           document: sceneWith([]),
-          registries: withoutPhysics(registries),
+          registries,
           assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
           settings: noOverrides(),
           time,

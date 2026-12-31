@@ -1,16 +1,7 @@
 /*
- * The vocabulary a component pane is written in, below the panes themselves.
- *
- * These lived in `schema.ts` beside `COMPONENT_SCHEMAS` until a component type
- * moved into a folder of its own. That is what put them here: a slice is
- * written in this vocabulary, and the index that assembles the panes imports
- * the slices, so the two cannot share a module without every slice becoming an
- * import cycle — one the architecture test would name, and one that would be
- * twelve files wide by the end. The same split, for the same reason, as
- * `core`'s `scene/primitives.ts`.
- *
- * `schema.ts` re-exports all of it, so nothing that builds a pane has to know
- * this file exists.
+ * The vocabulary a pane is written in, below the panes themselves: a type's
+ * extension of its pane is written in it, and what assembles the panes imports
+ * them.
  */
 import {
   isComponentOfType,
@@ -35,7 +26,7 @@ import type { EditorServices } from '../services/services';
  * `FieldSpec` became a union the day the control was declared rather than
  * handed to Tweakpane as a bag of parameters.
  */
-export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 /**
  * What the control is, when the value alone cannot say it.
@@ -94,7 +85,7 @@ export interface AssetSlotParams {
  * its undo coalescing and its refresh loop are all generic over this table.
  *
  * @typeParam Subject What `path` is read from and what `visibleWhen` is handed:
- *   a component for the entity panes, the whole `SceneDoc` for the scene one.
+ *   a component, or an asset's settings.
  */
 export type FieldSpec<Subject = ComponentDoc> = EachWith<Declared, FieldPlacement<Subject>>;
 

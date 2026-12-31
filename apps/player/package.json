@@ -1,0 +1,20 @@
+{
+  "name": "@three-studio/player",
+  "version": "0.6.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "The player a web build ships, which runs a scene document with no editor.",
+  "scripts": {
+    "build": "vite build",
+    "build:web": "npm run build"
+  },
+  "dependencies": {
+    "@three-studio/core": "0.6.0",
+    "@three-studio/runtime": "0.6.0",
+    "three": "0.185.1"
+  },
+  "devDependencies": {
+    "vite": "7.3.6"
+  }
+}

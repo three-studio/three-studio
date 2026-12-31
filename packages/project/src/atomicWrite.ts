@@ -13,7 +13,7 @@ import { createId } from '@three-studio/core';
  *
  * The failure that motivated it was not a crash. A half-written sidecar failed
  * to parse, and the asset was adopted **with a fresh id** — so a scene that
- * referenced it then referenced nothing, and an export shipped a level with a
+ * referenced it then referenced nothing, and a build shipped a level with a
  * texture missing. Today such a sidecar is refused, its asset left out. It first showed up as a test
  * that passed four runs out of six.
  *

@@ -39,6 +39,25 @@ jobs:
 
       - run: npm test
 
+  packages:
+    name: Packages, from outside
+    # Beside the suite, which cannot see what this looks for: in the repository
+    # an alias answers for a package with its sources, and one `node_modules`
+    # lends each what another asked for. All but the pages drawn in Chrome,
+    # which the check leaves to a Mac.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run check:packages
+
   smoke:
     name: Headless boot
     # Its own job rather than more steps on the one above: it wants a display, a

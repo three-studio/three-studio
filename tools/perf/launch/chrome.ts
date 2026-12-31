@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { CdpSession, browserEndpoint, collectErrors, freePort, listTargets } from './cdp';
 
 /*
- * Chrome, for exported builds: a fresh profile per launch, which is a first
+ * Chrome, for builds: a fresh profile per launch, which is a first
  * visit, opened behind the person's work.
  *
  * Through `open -g -n`, which starts a new instance without bringing it

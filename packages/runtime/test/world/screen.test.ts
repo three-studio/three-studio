@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ScreenLayers, type ScreenLayer } from '../../src/world/screen';
-import { standInCanvas } from '../physics/rig';
+import { standInCanvas, standInForTheBrowser, takeTheBrowserBack } from '../worldRig';
+
+beforeAll(standInForTheBrowser);
+afterAll(takeTheBrowserBack);
 
 function layer(order: number): ScreenLayer {
   return { element: standInCanvas().element, order };

@@ -1,4 +1,5 @@
 import { isRecord } from '../conform';
+import type { AssetSettings } from '../assets/kind';
 import { invalid, shown, type DecodePath, type Decoded, type Diagnostic } from '../decoded';
 import { planFields, type Infer, type LinkedObject, type Schema } from '../fieldSchema';
 import { createComponentId, isComponentId, type AssetId, type EntityId } from '../ids';
@@ -25,7 +26,7 @@ import type { ComponentDoc, ComponentTypeId, ComponentTypes, SceneDoc } from '..
  * a behaviour per type in `packages/runtime/src/behaviour`.
  *
  * **It describes a type; it does not live in the data.** `EntityDoc` stays plain
- * JSON, which is what makes the play-mode snapshot, the save and the web export
+ * JSON, which is what makes the play-mode snapshot, the save and the web build
  * work.
  */
 
@@ -76,6 +77,13 @@ export interface ComponentDefinition<C extends Component<string, object> = Compo
   /** What the type is called wherever the editor names it: a pane's heading, the Add Component menu, a message. */
   readonly label: string;
   /**
+   * Where it stands among the types, lowest first, in tens, so that one fits
+   * between two: in the Inspector, in the Add Component menu, in whatever reads
+   * an entity's components. Its own to say, a module's as the kernel's: see
+   * `Registry`.
+   */
+  readonly order: number;
+  /**
    * The version of the type's fields, for a type written as a schema: moved
    * whenever they change, so that data written with other fields is refused
    * by name rather than read as if it were this type's.
@@ -105,6 +113,12 @@ export interface ComponentDefinition<C extends Component<string, object> = Compo
   /** Whether an entity may hold several: a body's colliders, an entity's scripts. Else one at most. */
   readonly multiple: boolean;
   /**
+   * Whether a scene draws one of them, however many it holds: the first in the
+   * Hierarchy that is shown (`firstShown`), which is what the type's system
+   * claims a slot by. The Inspector then says which, with nothing selected.
+   */
+  readonly onePerScene: boolean;
+  /**
    * Whether this component goes with the drawing when its entity's drawing
    * passes to other entities — Unpack Model's pieces — a copy to each piece
    * that draws, rather than staying with the entity. A fact about the
@@ -112,6 +126,13 @@ export interface ComponentDefinition<C extends Component<string, object> = Compo
    * type it moves.
    */
   followsDrawing(component: C): boolean;
+  /**
+   * Whether one of these comes with an asset of these settings when it is
+   * placed in the scene, shaped from what the asset places: a model whose
+   * settings say *Generate colliders* brings its Collider. Asked of every type,
+   * so that what places an asset names none.
+   */
+  comesWith(settings: AssetSettings): boolean;
   /** The type's fields: what its type, its decoder, its references and its pane are derived from. */
   readonly schema: Schema;
   /** The objects an asset fills, as the schema declares them (`linkedBy`): what the Inspector shows and edits as the asset. */
@@ -135,9 +156,14 @@ export interface ComponentDefinition<C extends Component<string, object> = Compo
   /**
    * The component with each entity it names replaced by `rename`'s answer,
    * where there is one: what a copy needs, for the references inside the copied
-   * set to name the copies. The component itself when its type names none.
+   * set to name the copies. `null` takes the entity out of what names it. The
+   * component itself where none is renamed.
    */
-  renameEntities(component: C, rename: (id: EntityId) => EntityId | undefined): C;
+  renameEntities(component: C, rename: (id: EntityId) => EntityId | null | undefined): C;
+  /** What `after` changes of `before`, by the path of each field: what an instance of a prefab records of an edit. */
+  changes(before: C, after: C): Readonly<Record<string, unknown>>;
+  /** The component with these fields in place of its own, or itself where they no longer fit the type. */
+  withChanges(component: C, changes: Readonly<Record<string, unknown>>): C;
   /**
    * Whether anything builds this type at runtime.
    *
@@ -204,6 +230,8 @@ export function defineComponent<const Id extends string, const S extends Schema>
    */
   readonly id: Id & Component<Id, Infer<S>>['type'];
   readonly label: string;
+  /** See `ComponentDefinition.order`. */
+  readonly order: number;
   /** See `ComponentDefinition.version`. A type starts at 1. */
   readonly version: number;
   readonly schema: S;
@@ -219,18 +247,38 @@ export function defineComponent<const Id extends string, const S extends Schema>
   readonly excludes?: readonly ComponentTypeId[];
   /** Left out, an entity holds one at most. */
   readonly multiple?: boolean;
+  /** Left out, a scene draws every one it holds. */
+  readonly onePerScene?: boolean;
   /** Left out, a component of the type stays with its entity. */
   readonly followsDrawing?: (component: Component<Id, Infer<S>>) => boolean;
+  /** Left out, it comes with no asset. */
+  readonly comesWith?: (settings: AssetSettings) => boolean;
 }): ComponentDefinition<Component<Id, Infer<S>>> {
-  const { id: type, label, version, schema, runtime, addable } = description;
+  const { id: type, label, order, version, schema, runtime, addable } = description;
   const plan = planFields(schema);
   // A copy of the defaults each time: a vector is an array, and two
   // components sharing one would be edited together.
   const create = (): Component<Id, Infer<S>> => ({ ...structuredClone(plan.defaults), id: createComponentId(), type });
+  const decode = (value: unknown, path: DecodePath): Decoded<Component<Id, Infer<S>>> => {
+    if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, 'a component', value)] };
+    // What every component carries is checked here, and the rest is the
+    // schema's: `id` and `type` are no fields of it.
+    const { id, type: storedType, ...fields } = value;
+    const decoded = plan.decode(fields, path);
+    if (isComponentId(id) && storedType === type && decoded.ok) {
+      return { ok: true, value: { ...decoded.value, id, type } };
+    }
+    const diagnostics: Diagnostic[] = [];
+    if (!isComponentId(id)) diagnostics.push(invalid([...path, 'id'], 'a component id', id));
+    if (storedType !== type) diagnostics.push(invalid([...path, 'type'], shown(type), storedType));
+    if (!decoded.ok) diagnostics.push(...decoded.diagnostics);
+    return { ok: false, diagnostics };
+  };
 
   return {
     id: type,
     label,
+    order,
     version,
     schema,
     runtime,
@@ -241,28 +289,22 @@ export function defineComponent<const Id extends string, const S extends Schema>
     requires: description.requires ?? [],
     excludes: description.excludes ?? [],
     multiple: description.multiple ?? false,
+    onePerScene: description.onePerScene ?? false,
     followsDrawing: description.followsDrawing ?? (() => false),
-    decode: (value, path) => {
-      if (!isRecord(value)) return { ok: false, diagnostics: [invalid(path, 'a component', value)] };
-      // What every component carries is checked here, and the rest is the
-      // schema's: `id` and `type` are no fields of it.
-      const { id, type: storedType, ...fields } = value;
-      const decoded = plan.decode(fields, path);
-      if (isComponentId(id) && storedType === type && decoded.ok) {
-        return { ok: true, value: { ...decoded.value, id, type } };
-      }
-      const diagnostics: Diagnostic[] = [];
-      if (!isComponentId(id)) diagnostics.push(invalid([...path, 'id'], 'a component id', id));
-      if (storedType !== type) diagnostics.push(invalid([...path, 'type'], shown(type), storedType));
-      if (!decoded.ok) diagnostics.push(...decoded.diagnostics);
-      return { ok: false, diagnostics };
-    },
+    comesWith: description.comesWith ?? (() => false),
+    decode,
     assets: (component) => plan.assets(component),
     entities: (component) => plan.entities(component),
     candidates: (component) => plan.candidates(component),
     renameEntities: (component, rename) => {
       const renamed = plan.renameEntities(component, rename);
       return renamed === component ? component : { ...renamed, id: component.id, type };
+    },
+    changes: (before, after) => plan.changes(before, after),
+    withChanges: (component, changes) => {
+      // The id is never one of them: it is what an override is looked up by.
+      const decoded = decode({ ...plan.withChanges(component, changes), id: component.id }, []);
+      return decoded.ok ? decoded.value : component;
     },
     placeable: description.placeable ?? (() => true),
   };

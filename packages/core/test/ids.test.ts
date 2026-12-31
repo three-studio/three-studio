@@ -15,7 +15,7 @@ import {
   type ComponentId,
   type EntityId,
   type SceneId,
-} from '@three-studio/core';
+} from '../src/ids';
 
 interface Kind {
   readonly name: string;

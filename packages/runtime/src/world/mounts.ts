@@ -18,13 +18,18 @@ export interface MountHooks {
   /**
    * It changed: `next` replaced `previous` under its id. `previous === next`:
    * it did not, but what it was built with outside itself did — an asset's
-   * values, its entity's drawing — and is to be read again.
+   * values, an entity it names — and is to be read again.
    */
   patch?(entityId: EntityId, previous: ComponentDoc, next: ComponentDoc): void;
   /** It left — deleted, or its entity destroyed — while the drawing side still holds the entity's objects. */
   unmount?(entityId: EntityId, component: ComponentDoc): void;
-  /** A pass is over: everything mounted, patched or unmounted in it is in place. */
-  settle?(): void;
+  /**
+   * A pass is over: everything mounted, patched or unmounted in it is in place.
+   * `entities` are those it went over. All that changed of one may be what it
+   * draws — a primitive given another size, a model landed late —, and what a
+   * subsystem built from its objects, a mesh collider, is its own to compare.
+   */
+  settle?(entities: ReadonlySet<EntityId>): void;
 }
 
 /** One component handed out by a pass: mounted when there was none before it, patched otherwise. */
@@ -46,9 +51,9 @@ interface Departure {
  * pairing carries objects, batches and late arrivals, and this one none of it.
  */
 export class SubsystemMounts {
-  /** By type, the subsystems handed its components, in the order they were registered. */
+  /** By type, the subsystems handed its components, by rank. */
   private readonly routes = new Map<ComponentTypeId, MountHooks[]>();
-  /** Every subsystem, in the order they were registered. */
+  /** Every subsystem, by rank. */
   private readonly subsystems: MountHooks[] = [];
   /** What each entity's components were when last handed out, by component id: the subsystems' view of it. */
   private readonly handed = new Map<EntityId, Map<ComponentId, ComponentDoc>>();
@@ -63,6 +68,11 @@ export class SubsystemMounts {
     }
   }
 
+  /** Hands `subsystem` nothing more: one that could not start. */
+  leaveOut(subsystem: MountHooks): void {
+    for (const [type, routed] of this.routes) this.routes.set(type, routed.filter((each) => each !== subsystem));
+  }
+
   /** The types some subsystem mounts. */
   types(): MapIterator<ComponentTypeId> {
     return this.routes.keys();
@@ -72,12 +82,12 @@ export class SubsystemMounts {
    * Brings every subsystem and the drawing side in line with `document` for
    * the entities in `dirty`, `reread`'s components handed back as they are.
    *
-   * In an order each step relies on: every unmount, the last registered
-   * subsystem first, so that a behaviour's `onDestroy` still finds its body,
+   * In an order each step relies on: every unmount, the subsystem of the
+   * highest rank first, so that a behaviour's `onDestroy` still finds its body,
    * and while the drawing side still holds the entity's objects; then the
-   * drawing side; then every mount and patch, the first registered first, so
+   * drawing side; then every mount and patch, the lowest rank first, so
    * that a body is built from objects already placed and a behaviour after the
-   * body it reads; then each subsystem's `settle`, in registration order.
+   * body it reads; then each subsystem's `settle`, by rank.
    */
   pass(
     document: SceneDoc,
@@ -107,7 +117,7 @@ export class SubsystemMounts {
       }
     }
 
-    for (const subsystem of this.subsystems) subsystem.settle?.();
+    for (const subsystem of this.subsystems) subsystem.settle?.(dirty);
   }
 
   /**

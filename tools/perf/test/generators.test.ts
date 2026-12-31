@@ -3,12 +3,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   CACHE_DIR,
-  buildActiveProfile,
-  buildProfiles,
   componentAssets,
   componentsOf,
   findComponent,
-  decodeProjectSettings,
   decodeScene,
   documentsOf,
   fixedId,
@@ -21,14 +18,16 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readLibraries } from '../../../packages/project/src/assets/assetLibraries';
 import { readAssetMeta } from '../../../packages/project/src/assets/assetScan';
-import { readGlb } from '../../../packages/project/src/copies/glb';
 import { scanAssets } from '../../../packages/project/test/scan';
 import { openProject } from '@three-studio/project';
+import { writeGlb } from '../../../test/samples/glb';
 import {
   GEOMETRY,
   TEXTURES,
   geometryCounts,
+  geometryGlb,
   texturesCounts,
+  texturesGlb,
   type GeometryRecipe,
   type TexturesRecipe,
 } from '../generate/glb';
@@ -42,11 +41,13 @@ import {
   repaintAssetTexture,
   writeAssetTexture,
   ballastPaths,
+  bodyScene,
   dynamicsScene,
   largeScene,
   renderScene,
   writeAssetsProject,
   writeBigTexture,
+  writeBodyProject,
   writeDynamicsProject,
   writeGeometryProject,
   writeLargeProject,
@@ -99,7 +100,7 @@ async function startScene(projectPath: string): Promise<SceneDoc> {
 function bodyOf(components: readonly ComponentDoc[]): string {
   return components
     .map((component) => {
-      if (component.type === 'rigidbody') return `rigidbody ${component.bodyType}`;
+      if (component.type === 'rigidBody') return `rigidBody ${component.bodyType}`;
       if (component.type === 'collider') return `collider ${component.shape.kind}`;
       return component.type;
     })
@@ -108,8 +109,15 @@ function bodyOf(components: readonly ComponentDoc[]): string {
 }
 
 describe('the full-size recipes, counted without encoding a byte', () => {
-  it('render has 3 004 entities', () => {
-    expect(entityCount(renderScene(RENDER))).toBe(3004);
+  it('render has 3 005 entities', () => {
+    expect(entityCount(renderScene(RENDER))).toBe(3005);
+  });
+
+  it('body is render and one more entity, the only one with a body', () => {
+    const scene = bodyScene(RENDER);
+    expect(entityCount(scene)).toBe(3006);
+    const held = [...scene.entities.values()].map((entity) => bodyOf(componentsOf(registries, scene, entity.id)));
+    expect(held.filter((types) => /rigidBody|collider/.test(types))).toEqual(['collider box, mesh, rigidBody dynamic']);
   });
 
   it('large has 10 003 entities', () => {
@@ -141,7 +149,7 @@ describe('the full-size recipes, counted without encoding a byte', () => {
     const boxes = [...scene.entities.values()].filter((entity) => entity.name.startsWith('Box '));
     expect(boxes).toHaveLength(1000);
     expect(new Set(boxes.map((box) => bodyOf(componentsOf(registries, scene, box.id))))).toEqual(
-      new Set(['collider box, mesh, rigidbody dynamic, script']),
+      new Set(['collider box, mesh, rigidBody dynamic, script']),
     );
     const spawner = [...scene.entities.values()].find((entity) => entity.name === 'Spawner');
     const script = spawner && findComponent(scene, spawner.id, 'script');
@@ -161,8 +169,13 @@ describe('each recipe at a reduced size, opened by the app', () => {
   it('render', async () => {
     const path = await writeRenderProject(parent, { props: 60, columns: 10 });
     const scene = await startScene(path);
-    expect(entityCount(scene)).toBe(64);
+    expect(entityCount(scene)).toBe(65);
     expect(await references(path, [scene])).toEqual({ resolved: 0, unresolved: [] });
+  });
+
+  it('body', async () => {
+    const path = await writeBodyProject(parent, { props: 60, columns: 10 });
+    expect(entityCount(await startScene(path))).toBe(66);
   });
 
   it('large', async () => {
@@ -180,13 +193,11 @@ describe('each recipe at a reduced size, opened by the app', () => {
     const manifest = await scanAssets(registries, path);
     expect(manifest.assets.filter((asset) => asset.kind === 'texture')).toHaveLength(30);
     expect(manifest.folders).toEqual(expect.arrayContaining(['textures/pack-00', 'textures/pack-01', 'textures/pack-02']));
-    // An export of it carries every asset, not the starter scene's none.
+    // A build of it carries every asset, not the starter scene's none.
     const { project, scenes } = await (await openProject(projectHost(), path)).load(null);
     // Shown in a second window: a window of its own shows a scene of its own.
     expect(scenes.map((scene) => scene.name)).toContain(SECOND_SCENE);
-    const settings = unwrap(decodeProjectSettings(registries, project.settings), 'settings');
-    const active = settings.get(buildProfiles).find((profile) => profile.id === settings.get(buildActiveProfile));
-    expect(active?.includeAllAssets).toBe(true);
+    expect(project.settings['project-build.profiles']).toMatchObject([{ includeAllAssets: true }]);
 
     // Repainted, then put back as it was: the next launch finds the project as this one did.
     const [, texture] = assetTextures(recipe);
@@ -234,14 +245,12 @@ describe('each recipe at a reduced size, opened by the app', () => {
         expect.stringMatching(/\.glb\.none$/),
       ]);
 
-      const glb = readGlb(await readFile(join(path, model.path)));
-      if (!glb) throw new Error('readGlb could not read the model back');
+      const glb = geometryGlb(recipe);
+      expect((await readFile(join(path, model.path))).equals(writeGlb(glb))).toBe(true);
       expect(glb.json.meshes).toHaveLength(geometryCounts(recipe).meshes);
       expect(glb.bin.length).toBe(geometryCounts(recipe).binBytes);
-      const indices = (glb.json.meshes ?? []).map((mesh) => mesh.primitives?.[0]?.indices);
-      expect(indices.map((at) => (at === undefined ? undefined : glb.json.accessors?.[at]?.componentType))).toEqual(
-        indices.map(() => UNSIGNED_SHORT),
-      );
+      const indices = glb.json.meshes.flatMap(({ primitives }) => primitives.map((primitive) => primitive.indices));
+      expect(indices.map((at) => glb.json.accessors[at]?.componentType)).toEqual(indices.map(() => UNSIGNED_SHORT));
     },
     30_000,
   );
@@ -254,16 +263,14 @@ describe('each recipe at a reduced size, opened by the app', () => {
 
     const model = (await scanAssets(registries, path)).assets.find((asset) => asset.kind === 'model');
     if (!model) throw new Error('the model is not in the manifest');
-    const glb = readGlb(await readFile(join(path, model.path)));
-    if (!glb) throw new Error('readGlb could not read the model back');
-    const images = glb.json.images ?? [];
-    expect(images).toHaveLength(texturesCounts(recipe).images);
-    for (const image of images) {
-      const view = image.bufferView === undefined ? undefined : glb.json.bufferViews?.[image.bufferView];
+    const glb = texturesGlb(recipe);
+    expect((await readFile(join(path, model.path))).equals(writeGlb(glb))).toBe(true);
+    expect(glb.json.images).toHaveLength(texturesCounts(recipe).images);
+    for (const image of glb.json.images) {
+      const view = glb.json.bufferViews[image.bufferView];
       if (!view) throw new Error('an image without its view');
-      const at = view.byteOffset ?? 0;
       expect(image.mimeType).toBe('image/png');
-      expect(glb.bin.subarray(at, at + PNG_SIGNATURE.length)).toEqual(PNG_SIGNATURE);
+      expect(glb.bin.subarray(view.byteOffset, view.byteOffset + PNG_SIGNATURE.length)).toEqual(PNG_SIGNATURE);
     }
   });
 
@@ -290,7 +297,7 @@ describe('each recipe at a reduced size, opened by the app', () => {
     // A: the props, a sun, a camera, the Director and one entity per ballast
     // script; B the same without the ballast; Loading a cube, a sun and a camera;
     // Heavy the field and its model; Persistent its Keeper.
-    expect(counts).toEqual({ A: 16, B: 13, Loading: 3, Heavy: 25, Persistent: 1 });
+    expect(counts).toEqual({ A: 16, B: 13, Loading: 3, Heavy: 26, Persistent: 1 });
 
     const manifest = await scanAssets(registries, path);
     expect(manifest.assets.filter((asset) => asset.kind === 'script')).toHaveLength(3 + recipe.ballast);
@@ -325,6 +332,6 @@ describe('each recipe at a reduced size, opened by the app', () => {
     if (!crate) throw new Error('the Crate prefab is not the one the project lists');
     expect(crate.name).toBe('Crate');
     expect(crate.entities.size).toBe(1);
-    expect(bodyOf(componentsOf(registries, crate, crate.root))).toBe('collider box, mesh, rigidbody dynamic');
+    expect(bodyOf(componentsOf(registries, crate, crate.root))).toBe('collider box, mesh, rigidBody dynamic');
   });
 });

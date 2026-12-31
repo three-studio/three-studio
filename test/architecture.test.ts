@@ -1,10 +1,20 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, matchesGlob, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from '@babel/parser';
 import { getBindingIdentifiers, traverseFast } from '@babel/types';
-import { activateCore, assertDefined, createCoreRegistries, isRecord } from '@three-studio/core';
+import {
+  activateCore,
+  assertDefined,
+  createCoreRegistries,
+  isRecord,
+  type CoreRegistries,
+  type Schema,
+  type SchemaField,
+} from '@three-studio/core';
+import { createBackendRegistries } from '@three-studio/project';
 import { describe, expect, it } from 'vitest';
+import { inOrder, manifestOf, manifestsIn, type Manifest } from '../tools/packages/manifests.ts';
 import {
   KERNEL_TSCONFIG_PATHS,
   MODULES,
@@ -12,13 +22,13 @@ import {
   WORKSPACE_PACKAGE_NAMES,
   workspaceAliases,
 } from '../workspace-aliases';
-import { specifiersIn } from './specifiers';
+import { packageOf, specifiersIn } from './specifiers';
 
 /*
  * The layering, asserted rather than documented.
  *
  * These rules are cheap to keep and expensive to restore once broken: they are
- * what makes "export to web" a plain bundle of @three-studio/runtime rather than
+ * what makes a build for the web a plain bundle of @three-studio/runtime rather than
  * a refactor, and what lets `packages/core` be published on its own.
  *
  * This replaces a regex scan that looked at `packages/{core,runtime}/src` and
@@ -39,16 +49,16 @@ const repoRoot = fileURLToPath(new URL('..', import.meta.url));
  * rather than the day someone remembers this file. A tool has no `src/` and
  * `test/` split — the performance harness is code throughout — so its whole
  * folder is read. It falls in the app layer: it may import everything below.
- * A module is read like a package, and each of its parts falls in its layer.
+ * A module is read like a package, and each of its parts falls in its layer; so
+ * do the samples the packages' tests share.
  */
 function scannedRoots(): string[] {
   const packages = WORKSPACE_PACKAGE_NAMES.map((name) => join(repoRoot, 'packages', name));
   const modules = MODULES.map(({ id }) => join(repoRoot, 'modules', id));
   const apps = readdirSync(join(repoRoot, 'apps')).map((name) => join(repoRoot, 'apps', name));
   const tools = readdirSync(join(repoRoot, 'tools')).map((name) => join(repoRoot, 'tools', name));
-  return [...[...packages, ...modules, ...apps].flatMap((base) => [join(base, 'src'), join(base, 'test')]), ...tools].filter(
-    (dir) => existsSync(dir) && statSync(dir).isDirectory(),
-  );
+  const code = [...packages, ...modules, ...apps].flatMap((base) => [join(base, 'src'), join(base, 'test')]);
+  return [...code, ...tools, join(repoRoot, 'test/samples')].filter((dir) => existsSync(dir) && statSync(dir).isDirectory());
 }
 
 function sourceFiles(dir: string): string[] {
@@ -155,8 +165,8 @@ const imported = files.flatMap((file) => specifiers(file).map((spec) => [show(fi
 /*
  * The kernel order: which kernel packages each layer may import, besides its
  * own. That single table is every layer rule at once: core reaches nothing,
- * host-api and runtime reach core and nothing else — runtime is what an
- * exported game ships, and the desktop app's windows are none of its business
+ * host-api and runtime reach core and nothing else — runtime is what a
+ * built game ships, and the desktop app's windows are none of its business
  * —, project reaches core and host-api, whose payloads it answers with, the kit
  * reaches no kernel package — it draws what it is handed, and knows no
  * document, no world and no host —, the editor reaches what it builds on, and
@@ -167,14 +177,16 @@ const imported = files.flatMap((file) => specifiers(file).map((spec) => [show(fi
  * may the editor or the runtime reach project: it is files on a disk, and a
  * window has none, nor has a game.
  *
- * `backend` is no package: it is a module's part, the one that runs in the
- * main process, over the open project. Only an app reaches one.
+ * `backend` and `player` are no packages, but parts of a module: the first runs
+ * in the main process, over the open project, and only an app reaches one; the
+ * second is a script the player's page runs beside the game, which its module
+ * builds by itself and nothing imports.
  *
  * Nothing is said about one app reaching another, because nothing has ever
  * needed to say it. A rule with no violation to prevent is a rule that gets
  * deleted the first time it is inconvenient.
  */
-const LAYERS = ['core', 'host-api', 'project', 'runtime', 'ui', 'editor', 'backend', 'app'] as const;
+const LAYERS = ['core', 'host-api', 'project', 'runtime', 'ui', 'editor', 'backend', 'player', 'app'] as const;
 type Layer = (typeof LAYERS)[number];
 
 const MAY_IMPORT: Readonly<Record<Layer, readonly Layer[]>> = {
@@ -185,7 +197,9 @@ const MAY_IMPORT: Readonly<Record<Layer, readonly Layer[]>> = {
   ui: [],
   editor: ['core', 'host-api', 'runtime', 'ui'],
   backend: ['core', 'host-api', 'project'],
-  app: ['core', 'host-api', 'project', 'runtime', 'ui', 'editor', 'backend'],
+  player: ['core', 'runtime'],
+  // A test is of this layer, and may read any part it checks.
+  app: ['core', 'host-api', 'project', 'runtime', 'ui', 'editor', 'backend', 'player'],
 };
 
 /** Whether a file of the layer named `from` may import one of `to`'s. A name that is no layer may import nothing. */
@@ -203,7 +217,9 @@ function layerOf(path: string): Layer {
   // holds a module's core off the runtime exactly as it holds the kernel's.
   // Its tests, like any test, may reach everything.
   const part = /^modules\/[^/]+\/src\/([^/]+)\//.exec(path)?.[1];
-  return LAYERS.find((layer) => layer === part) ?? 'app';
+  // So does a sample, named after the package whose tests take it.
+  const sample = /^test\/samples\/([^/]+)\.ts$/.exec(path)?.[1];
+  return LAYERS.find((layer) => layer === part || layer === sample) ?? 'app';
 }
 
 /** The imports that break the kernel order, a line each. Paths are from the repository's root. */
@@ -222,43 +238,67 @@ function strayImports(folder: string, allowed: RegExp, imports: readonly (readon
   return imports.filter(([file, spec]) => file.startsWith(folder) && !allowed.test(spec)).map(([file, spec]) => `${file} -> ${spec}`);
 }
 
-/**
- * The third-party packages packages/project uses, and the one folder of its
- * sources each is imported from.
- *
- * Each brings a native binary or a WASM module, and what it is good for is one
- * thing the project does: behind one folder, replacing it rewrites that folder,
- * and nobody else in the package comes to lean on a second of its features.
- */
-const PROJECT_TOOLS: readonly (readonly [spec: RegExp, folder: string])[] = [
-  [/^sharp(\/|$)/, 'packages/project/src/images/'],
-  [/^esbuild(\/|$)/, 'packages/project/src/scripts/'],
-  [/^meshoptimizer(\/|$)/, 'packages/project/src/copies/'],
-];
-
-/** What packages/project's sources import beyond Node, core, host-api and their own folder's tool, a line each. */
-function projectProblems(imports: readonly (readonly [file: string, spec: string])[]): string[] {
-  const untooled = imports.filter(
-    ([file, spec]) => !PROJECT_TOOLS.some(([tool, folder]) => tool.test(spec) && file.startsWith(folder)),
+/** The imports that take no name, and so are made for what the file does, a line each. */
+function effectImports(sources: readonly (readonly [file: string, source: string])[]): string[] {
+  return sources.flatMap(([file, source]) =>
+    parse(source, { sourceType: 'module', plugins: ['typescript'] }).program.body.flatMap((statement) =>
+      statement.type === 'ImportDeclaration' && statement.specifiers.length === 0 && statement.importKind !== 'type'
+        ? [`${file} -> ${statement.source.value}`]
+        : [],
+    ),
   );
-  return strayImports('packages/project/src/', /^(\.|node:|@three-studio\/(core|host-api)$)/, untooled);
 }
 
-/** Every name a module's source exports, types included, in the order it does. */
-function exportedNames(source: string): string[] {
+/** The values an entry exports: its types are not among them, a class given as a type included. */
+function exportedValues(source: string): string[] {
   return parse(source, { sourceType: 'module', plugins: ['typescript'] }).program.body.flatMap((statement) => {
     if (statement.type === 'ExportAllDeclaration') throw new Error(`exports everything ${statement.source.value} does`);
-    if (statement.type !== 'ExportNamedDeclaration') return [];
+    if (statement.type !== 'ExportNamedDeclaration' || statement.exportKind === 'type') return [];
     const declared = statement.declaration == null ? [] : Object.keys(getBindingIdentifiers(statement.declaration, false, true));
-    return [...declared, ...statement.specifiers.map(({ exported }) => (exported.type === 'Identifier' ? exported.name : exported.value))];
+    const named = statement.specifiers.flatMap((specifier) =>
+      specifier.type !== 'ExportSpecifier' || specifier.exportKind === 'type'
+        ? []
+        : [specifier.exported.type === 'Identifier' ? specifier.exported.name : specifier.exported.value],
+    );
+    return [...declared, ...named];
   });
 }
 
-/** Who imports Electron outside the desktop app, a line each. */
-function electronProblems(imports: readonly (readonly [file: string, spec: string])[]): string[] {
-  return imports
-    .filter(([file, spec]) => /^electron(\/|$)/.test(spec) && !file.startsWith('apps/desktop/'))
-    .map(([file, spec]) => `${file} -> ${spec}`);
+/** The values a source imports or passes on, each with the specifier it names: `package#name`. */
+function importedValues(file: string, source: string): string[] {
+  const { body } = parse(source, { sourceType: 'module', plugins: file.endsWith('x') ? ['typescript', 'jsx'] : ['typescript'] }).program;
+  return body.flatMap((statement) => {
+    if (statement.type === 'ImportDeclaration' && statement.importKind !== 'type') {
+      return statement.specifiers.flatMap((specifier) =>
+        specifier.type !== 'ImportSpecifier' || specifier.importKind === 'type'
+          ? []
+          : [`${statement.source.value}#${specifier.imported.type === 'Identifier' ? specifier.imported.name : specifier.imported.value}`],
+      );
+    }
+    if (statement.type === 'ExportNamedDeclaration' && statement.source != null && statement.exportKind !== 'type') {
+      const from = statement.source.value;
+      return statement.specifiers.flatMap((specifier) =>
+        specifier.type !== 'ExportSpecifier' || specifier.exportKind === 'type' ? [] : [`${from}#${specifier.local.name}`],
+      );
+    }
+    return [];
+  });
+}
+
+/** The values a package's entry exports that no source outside its folder imports by the package's name, a line each. */
+function unimportedValues(
+  entries: readonly { readonly name: string; readonly folder: string; readonly source: string }[],
+  sources: readonly (readonly [file: string, source: string])[],
+): string[] {
+  const importers = new Map<string, string[]>();
+  for (const [file, source] of sources) {
+    for (const value of importedValues(file, source)) importers.set(value, [...(importers.get(value) ?? []), file]);
+  }
+  return entries.flatMap(({ name, folder, source }) =>
+    exportedValues(source)
+      .map((value) => `${name}#${value}`)
+      .filter((value) => !(importers.get(value) ?? []).some((file) => !file.startsWith(folder))),
+  );
 }
 
 describe('the layers keep the kernel order', () => {
@@ -275,6 +315,7 @@ describe('the layers keep the kernel order', () => {
         ['packages/editor/src/App.tsx', 'packages/project/src/index.ts'],
         ['modules/sparks/src/backend/index.ts', 'packages/runtime/src/index.ts'],
         ['modules/sparks/src/host-api/index.ts', 'packages/project/src/index.ts'],
+        ['packages/core/test/prefab.test.ts', 'test/samples/runtime.ts'],
       ]),
     ).toEqual([
       'host-api: packages/host-api/src/channels.ts -> runtime: packages/runtime/src/index.ts',
@@ -287,6 +328,7 @@ describe('the layers keep the kernel order', () => {
       'editor: packages/editor/src/App.tsx -> project: packages/project/src/index.ts',
       'backend: modules/sparks/src/backend/index.ts -> runtime: packages/runtime/src/index.ts',
       'host-api: modules/sparks/src/host-api/index.ts -> project: packages/project/src/index.ts',
+      'core: packages/core/test/prefab.test.ts -> runtime: test/samples/runtime.ts',
     ]);
   });
 
@@ -305,6 +347,7 @@ describe('the layers keep the kernel order', () => {
         ['modules/sparks/src/backend/index.ts', 'packages/project/src/index.ts'],
         ['modules/sparks/src/host-api/index.ts', 'packages/host-api/src/index.ts'],
         ['apps/desktop/src/main/index.ts', 'modules/sparks/src/backend/index.ts'],
+        ['packages/runtime/test/world.test.ts', 'test/samples/core.ts'],
       ]),
     ).toEqual([]);
   });
@@ -321,125 +364,281 @@ describe('the layers keep the kernel order', () => {
     expect(strayImports('packages/core/src/', /^(\.|node:)/, imported)).toEqual([]);
   });
 
+  it('reports an import made for its effect, however it is written', () => {
+    expect(
+      effectImports([
+        ['packages/core/src/a.ts', "import './register';"],
+        ['packages/core/src/b.ts', "import {} from './register';"],
+        ['packages/core/src/c.ts', "import { register } from './register';\nimport type {} from './types';\n// import './told';"],
+      ]),
+    ).toEqual(["packages/core/src/a.ts -> ./register", "packages/core/src/b.ts -> ./register"]);
+  });
+
+  it('makes no import for its effect in core, which says it has none', () => {
+    // `sideEffects: false` lets a bundler drop what a script does not use of
+    // core: a file imported for what it does would be dropped with it, unsaid.
+    const manifest: unknown = JSON.parse(readFileSync(join(repoRoot, 'packages/core/package.json'), 'utf8'));
+    expect(manifest).toMatchObject({ sideEffects: false });
+    const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const).filter(([file]) => file.startsWith('packages/core/src/'));
+    expect(effectImports(sources)).toEqual([]);
+  });
+
   it('keeps host-api to core: its sources import nothing else', () => {
     // The same reason as core's: the main process, the preload and the editor
     // all install it, and the preload bundles it whole into every window.
     expect(strayImports('packages/host-api/src/', /^(\.|@three-studio\/core$)/, imported)).toEqual([]);
   });
 
-  it('keeps project to Node, core, host-api, and each third-party package to the one folder that uses it', () => {
-    expect(
-      projectProblems([
-        ['packages/project/src/project.ts', 'node:path'],
-        ['packages/project/src/project.ts', 'chokidar'],
-        ['packages/project/src/scenes.ts', '@three-studio/core/ids'],
-        ['packages/project/src/scenes.ts', '@three-studio/host-api'],
-        ['packages/project/src/assets/x.ts', 'sharp'],
-        ['packages/project/src/images/x.ts', 'sharp'],
-        ['packages/project/src/build/x.ts', 'esbuild'],
-        ['packages/project/src/scripts/x.ts', 'esbuild'],
-        ['packages/project/src/import/x.ts', 'meshoptimizer/encoder'],
-        ['packages/project/src/copies/x.ts', 'meshoptimizer/encoder'],
-        ['packages/project/src/images/x.ts', 'esbuild'],
-      ]),
-    ).toEqual([
-      'packages/project/src/project.ts -> chokidar',
+  it('lets a package reach another by its entry point alone, which is all npm gives who installs it', () => {
+    const sources = imported.filter(([file]) => /^packages\/[^/]+\/src\//.test(file));
+
+    expect(strayImports('packages/project/', /^(?!@three-studio\/[^/]+\/)/, [['packages/project/src/scenes.ts', '@three-studio/core/ids']])).toEqual([
       'packages/project/src/scenes.ts -> @three-studio/core/ids',
-      'packages/project/src/assets/x.ts -> sharp',
-      'packages/project/src/build/x.ts -> esbuild',
-      'packages/project/src/import/x.ts -> meshoptimizer/encoder',
-      'packages/project/src/images/x.ts -> esbuild',
     ]);
-
-    expect(projectProblems(imported)).toEqual([]);
+    expect(strayImports('packages/', /^(?!@three-studio\/[^/]+\/)/, sources)).toEqual([]);
   });
 
-  it('hands out of project the open project, and the helpers that hold nothing of one', () => {
-    // An entry that also exported the functions behind `Project` would be a
-    // second way to write a project's files: past its queue, on a path nobody
-    // opened, with registries that are not the ones it was opened with. Adding a
-    // name here is deciding that an app needs it and the project cannot answer
-    // for it.
-    expect(exportedNames('export { a, type B } from "./x"; export type { C } from "./y"; export const d = 1;')).toEqual([
-      'a',
-      'B',
-      'C',
-      'd',
-    ]);
-    expect(() => exportedNames('export * from "./x";')).toThrow('exports everything');
+  it('reports a value an entry exports that nothing outside its package imports', () => {
+    const entry = (source: string) => [{ name: '@three-studio/core', folder: 'packages/core/', source }];
+    const said = (source: string, ...sources: [string, string][]) => unimportedValues(entry(source), sources);
+    const user = 'modules/sparks/src/core/index.ts';
 
-    expect(exportedNames(readFileSync(join(repoRoot, 'packages/project/src/index.ts'), 'utf8')).sort()).toEqual(
-      [
-        ...['Project', 'ProjectError', 'ProjectHost', 'createProject', 'openProject'],
-        // What the app's features register on the project's side, and what their handlers work with.
-        ...['BackendRegistries', 'ServedChannel', 'activateBackend', 'createBackendRegistries', 'serveChannel'],
-        ...['AppData', 'AppDataFile', 'AskingWindow', 'BackendCall', 'BackendHost'],
-        // What an asset kind adds where projects are opened.
-        ...['AssetKindBackend', 'CopySource', 'KindBundle', 'ProjectRegistries'],
-        // The app's own files, and the paths a window names.
-        ...['MissingFileError', 'PathEscapeError', 'atomicWrite', 'isNotFound', 'resolveInside'],
-        // Whether a folder still holds the build an export wrote there: of a build, with no project at hand.
-        ...['BuildVerification', 'verifyBuild'],
-        // What the device server serves a launch from.
-        ...['Launch', 'companionsOf', 'escapeAttribute', 'findDeviceClient', 'findTemplate', 'insertIntoHead', 'launchAssetPath'],
-        // Where a packaged app keeps esbuild's binary.
-        'esbuildBinaryPath',
-      ].sort(),
-    );
+    expect(said('export { a } from "./a"; export const b = 1;')).toEqual(['@three-studio/core#a', '@three-studio/core#b']);
+    expect(said('export { a } from "./a";', [user, "import { a as mine } from '@three-studio/core';"])).toEqual([]);
+    // Its own test reads the file, and a name in another package is another's.
+    expect(said('export { a } from "./a";', ['packages/core/test/a.test.ts', "import { a } from '@three-studio/core';"])).toHaveLength(1);
+    expect(said('export { a } from "./a";', [user, "import { a } from '@three-studio/runtime';"])).toHaveLength(1);
+    // A type stays, imported or not: a published declaration names it. A class
+    // only ever named as one is exported as one.
+    expect(said('export { type A } from "./a"; export type { B } from "./b"; export interface C {}')).toEqual([]);
+    expect(said('export { A } from "./a";', [user, "import { type A } from '@three-studio/core';"])).toHaveLength(1);
+    expect(() => said('export * from "./a";')).toThrow('exports everything');
   });
 
-  it('keeps Electron to the desktop app', () => {
-    // What everything else does runs wherever Node or a browser does, and its
-    // tests with nothing standing in for Electron: a build made on a machine
-    // with no screen is the same code as the editor's.
-    expect(
-      electronProblems([
-        ['packages/project/src/x.ts', 'electron'],
-        ['tools/x.ts', 'electron/main'],
-        ['apps/desktop/src/main/windows.ts', 'electron'],
-        ['apps/desktop/electron.vite.config.ts', 'electron-vite'],
-      ]),
-    ).toEqual(['packages/project/src/x.ts -> electron', 'tools/x.ts -> electron/main']);
+  it('exports of a kernel package the values something outside it imports, and no other', () => {
+    // A name of an entry is a promise to who installed the package, and a
+    // second door to what it opens: `project` once gave the functions behind
+    // `Project`, a way to write a project's files past its queue. What nothing
+    // outside asks for is neither.
+    const entries = LAYERS.filter((layer) => existsSync(join(repoRoot, 'packages', layer))).map((layer) => ({
+      name: `@three-studio/${layer}`,
+      folder: `packages/${layer}/`,
+      source: readFileSync(join(repoRoot, `packages/${layer}/src/index.ts`), 'utf8'),
+    }));
+    const sources = [...new Set([...files, ...sourceFiles(join(repoRoot, 'test'))])]
+      .map((file) => [show(file), readFileSync(file, 'utf8')] as const)
+      .filter(([, source]) => source.includes('@three-studio/'));
 
-    expect(electronProblems(imported)).toEqual([]);
-  });
-
-  it('keeps the kit to what its package.json declares: react, react-dom, lucide-react and qr', () => {
-    // It imports no workspace package, so any window — the launcher as well as
-    // the editor's — can be drawn with it, and its npm users install no more
-    // than it says.
-    expect(strayImports('packages/ui/src/', /^(\.|react$|react-dom$|lucide-react$|qr$)/, imported)).toEqual([]);
-  });
-
-  it('lets only packages/runtime/src/physics/ import Rapier', () => {
-    // One folder knows the engine, so changing engines one day rewrites that
-    // folder and nothing else. A second importer is a second place to rewrite,
-    // and a way around the module: a behaviour holding a Rapier body can move it
-    // behind the back of whatever the world says drives it. Tests included, so
-    // a test reads the solver as a behaviour does, through the module's API.
-    const offenders: string[] = [];
-    for (const file of files) {
-      if (show(file).startsWith('packages/runtime/src/physics/')) continue;
-      for (const spec of specifiers(file)) {
-        if (spec.startsWith('@dimforge/')) offenders.push(`${show(file)} -> ${spec}`);
-      }
-    }
-    expect(offenders).toEqual([]);
+    expect(unimportedValues(entries, sources)).toEqual([]);
   });
 
   it('resolves every import it claims to have read', () => {
     // The graph is only worth its assertions if it is complete. A specifier that
     // looks internal and resolves to nothing is either a broken import or a hole
-    // in the resolver above, and both are worth failing over.
+    // in the resolver above, and both are worth failing over. All but what
+    // `tools/packages/outside.ts` puts in the project outside, where these run:
+    // the lists of the modules' parts its roots loop over, and a README's page.
+    const written = (path: string, spec: string): boolean =>
+      path.startsWith('tools/packages/outside/') && /^(\.\.?\/modules\/\w+\.ts|\.\/main\.js)$/.test(spec);
     const offenders: string[] = [];
     for (const file of files) {
       for (const spec of specifiers(file)) {
-        if (resolveSpecifier(file, spec).kind === 'unresolved') {
+        if (resolveSpecifier(file, spec).kind === 'unresolved' && !written(show(file), spec)) {
           offenders.push(`${show(file)} -> ${spec}`);
         }
       }
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------- the outside libraries
+
+const RENDERER = 'apps/desktop/src/renderer/**';
+const PLAYER = 'apps/player/src/**';
+const EDITOR_PARTS = 'modules/*/src/editor/**';
+/** The one folder that knows the physics engine: see *The solver's folder*. */
+const SOLVER = 'modules/physics/src/runtime/rapier/';
+
+/**
+ * Every outside library, and the sources that import it.
+ *
+ * One table, which refuses what it does not list: a library is chosen once, for
+ * every package and every module, and stays behind the folders written here.
+ * Replacing it rewrites those folders and nothing else, and nobody comes to lean
+ * on a second of its features. A module that moves one takes its line along.
+ *
+ * Node is in it, since neither a window nor a game has any: a source of theirs
+ * that imports it compiles, is bundled as an empty module, and throws in use.
+ */
+const LIBRARIES: ReadonlyMap<string, readonly string[]> = new Map([
+  ['node:', ['packages/core/src/**', 'packages/project/src/**', 'modules/*/src/backend/**', 'apps/desktop/src/main/**', 'apps/cli/src/**']],
+  ['three', ['packages/runtime/src/**', 'packages/editor/src/**', 'modules/*/src/runtime/**', EDITOR_PARTS, RENDERER, PLAYER]],
+  ['react', ['packages/ui/src/**', 'packages/editor/src/**', EDITOR_PARTS, RENDERER]],
+  ['lucide-react', ['packages/ui/src/**', 'packages/editor/src/**', EDITOR_PARTS, RENDERER]],
+  ['react-dom', ['packages/ui/src/**', RENDERER]],
+  ['zustand', ['packages/editor/src/**', EDITOR_PARTS]],
+  ['immer', ['packages/editor/src/**']],
+  ['tweakpane', ['packages/editor/src/inspector/**']],
+  ['@tweakpane/core', ['packages/editor/src/inspector/**']],
+  // Its types reach what a saved layout is, which the layout service reads.
+  ['dockview-react', ['packages/editor/src/shell/**', 'packages/editor/src/services/layout.ts']],
+  ['qr', ['modules/devices/src/editor/**']],
+  ['@dimforge/rapier3d-compat', [`${SOLVER}**`]],
+  ['nipplejs', ['modules/player-controller/src/runtime/**']],
+  // Each brings a native binary or a WASM module, for one thing the project does.
+  ['sharp', ['packages/project/src/images/**']],
+  ['esbuild', ['modules/scripting/src/backend/**']],
+  ['meshoptimizer', ['modules/render3d/src/backend/**']],
+  ['electron', ['apps/desktop/**']],
+  ['@fontsource-variable/inter', [RENDERER]],
+]);
+
+/**
+ * The two whose folders hold for tests and tools as well, which import any other
+ * as they need. A test reads the solver as a behaviour does, through the physics'
+ * API: whoever holds a Rapier body can move it behind the back of what the world
+ * says drives it. And what is no window runs wherever Node does, with nothing
+ * standing in for Electron: a build made on a machine with no screen is the
+ * editor's own code.
+ */
+const HELD_IN_TESTS: readonly string[] = ['@dimforge/rapier3d-compat', 'electron'];
+
+/** The library a specifier names; `null` for a file of the repository's, whose rules are the layers' and the modules'. */
+function libraryOf(spec: string): string | null {
+  if (/^(\.|@\/|@three-studio\/)/.test(spec)) return null;
+  return spec.startsWith('node:') ? 'node:' : packageOf(spec);
+}
+
+/** What is imported that the table does not give to that file, a line each. */
+function libraryProblems(imports: readonly (readonly [file: string, spec: string])[]): string[] {
+  return imports.flatMap(([file, spec]) => {
+    const library = libraryOf(spec);
+    if (library === null || (!file.includes('/src/') && !HELD_IN_TESTS.includes(library))) return [];
+    const folders = LIBRARIES.get(library);
+    if (folders === undefined) return [`${file} -> ${spec}: ${library} is not in the table of libraries`];
+    return folders.some((folder) => matchesGlob(file, folder)) ? [] : [`${file} -> ${spec}: ${library} is for ${folders.join(', ')}`];
+  });
+}
+
+describe('the outside libraries', () => {
+  it('reports one the table does not list, and one imported from outside its folders', () => {
+    expect(
+      libraryProblems([
+        ['packages/project/src/project.ts', 'chokidar'],
+        ['packages/project/src/assets/x.ts', 'sharp'],
+        ['packages/project/src/import/x.ts', 'meshoptimizer/encoder'],
+        ['packages/editor/src/panels/x.tsx', 'dockview-react'],
+        ['packages/editor/src/services/scene.ts', 'dockview-react'],
+        ['packages/runtime/src/input/x.ts', 'nipplejs'],
+        ['modules/sparks/src/core/index.ts', 'three/webgpu'],
+        ['packages/ui/src/Menu.tsx', 'node:path'],
+      ]),
+    ).toEqual([
+      'packages/project/src/project.ts -> chokidar: chokidar is not in the table of libraries',
+      'packages/project/src/assets/x.ts -> sharp: sharp is for packages/project/src/images/**',
+      'packages/project/src/import/x.ts -> meshoptimizer/encoder: meshoptimizer is for modules/render3d/src/backend/**',
+      'packages/editor/src/panels/x.tsx -> dockview-react: dockview-react is for packages/editor/src/shell/**, packages/editor/src/services/layout.ts',
+      'packages/editor/src/services/scene.ts -> dockview-react: dockview-react is for packages/editor/src/shell/**, packages/editor/src/services/layout.ts',
+      'packages/runtime/src/input/x.ts -> nipplejs: nipplejs is for modules/player-controller/src/runtime/**',
+      `modules/sparks/src/core/index.ts -> three/webgpu: three is for ${LIBRARIES.get('three')?.join(', ')}`,
+      `packages/ui/src/Menu.tsx -> node:path: node: is for ${LIBRARIES.get('node:')?.join(', ')}`,
+    ]);
+  });
+
+  it('lets each into its folders, a test import what it checks with, and a file of the repository be', () => {
+    expect(
+      libraryProblems([
+        ['packages/project/src/images/deep/x.ts', 'sharp'],
+        ['packages/editor/src/services/layout.ts', 'dockview-react'],
+        ['modules/sparks/src/runtime/system.ts', 'three/tsl'],
+        ['modules/sparks/src/backend/index.ts', 'node:fs/promises'],
+        ['packages/project/test/images.test.ts', 'sharp'],
+        ['tools/perf/run.ts', 'vitest'],
+        ['apps/desktop/src/renderer/src/main.tsx', '@/launcher'],
+        ['packages/editor/src/App.tsx', '@three-studio/ui'],
+      ]),
+    ).toEqual([]);
+  });
+
+  it('holds Rapier and Electron to their folders in tests and tools too', () => {
+    expect(
+      libraryProblems([
+        ['modules/physics/test/x.test.ts', '@dimforge/rapier3d-compat'],
+        ['tools/x.ts', 'electron/main'],
+        ['apps/desktop/test/windows.test.ts', 'electron'],
+      ]),
+    ).toEqual([
+      `modules/physics/test/x.test.ts -> @dimforge/rapier3d-compat: @dimforge/rapier3d-compat is for ${SOLVER}**`,
+      'tools/x.ts -> electron/main: electron is for apps/desktop/**',
+    ]);
+  });
+
+  it('finds none in the tree, and lists none that nothing imports', () => {
+    expect(libraryProblems(imported)).toEqual([]);
+
+    const used = new Set(imported.flatMap(([file, spec]) => (file.includes('/src/') ? [libraryOf(spec)] : [])));
+    expect([...LIBRARIES.keys()].filter((library) => !used.has(library))).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------- the solver's folder
+
+/*
+ * One folder imports the physics engine, and takes and gives plain values: the
+ * day another engine does better, that folder is rewritten and nothing else is
+ * read again. Which holds only while the rest knows nothing of the engine, and
+ * a comment is where that knowledge comes back first: twenty of them, in four
+ * packages, explained our own code by what Rapier does. So a source outside
+ * says "the solver", and what is true of one engine is written in its folder.
+ */
+
+/**
+ * The sources outside the folder that reach past its `index.ts`, or name the
+ * engine, a line each. The folder's path in an import is no mention: that is
+ * how its index is reached.
+ */
+function solverProblems(sources: readonly (readonly [path: string, source: string])[]): string[] {
+  return sources.flatMap(([path, source]) => {
+    if (!path.includes('/src/') || path.startsWith(SOLVER)) return [];
+    const inside = specifiersIn(source).filter((spec) => /(^|\/)rapier(\/|$)/.test(spec));
+    const past = inside.filter((spec) => !/(^|\/)rapier$/.test(spec)).map((spec) => `${path} -> ${spec}: only ${SOLVER}index.ts is imported`);
+    const said = inside.reduce((text, spec) => text.replaceAll(`'${spec}'`, "''"), source);
+    const named = said.split('\n').flatMap((line, i) => (/rapier/i.test(line) ? [`${path}:${i + 1}: names the engine`] : []));
+    return [...past, ...named];
+  });
+}
+
+describe("the solver's folder", () => {
+  const found = (path: string, source: string) => solverProblems([[path, source]]);
+
+  it('reports a source that reaches past its index', () => {
+    expect(found('modules/physics/src/runtime/body.ts', "import { SolverBody } from './rapier/body';")).toEqual([
+      `modules/physics/src/runtime/body.ts -> ./rapier/body: only ${SOLVER}index.ts is imported`,
+    ]);
+    expect(found('modules/physics/src/editor/outline.ts', "import type { Solver } from '../runtime/rapier/solver';")).toEqual([
+      `modules/physics/src/editor/outline.ts -> ../runtime/rapier/solver: only ${SOLVER}index.ts is imported`,
+    ]);
+  });
+
+  it('reports a source that names the engine: in a comment, in a name, in what it says', () => {
+    expect(found('packages/runtime/src/world/World.ts', 'const a = 1;\n// Once: Rapier answers a world freed twice by throwing.')).toEqual([
+      'packages/runtime/src/world/World.ts:2: names the engine',
+    ]);
+    expect(found('modules/physics/src/runtime/body.ts', 'const { rapierOf } = body;\nwarn("RAPIER");')).toEqual([
+      'modules/physics/src/runtime/body.ts:1: names the engine',
+      'modules/physics/src/runtime/body.ts:2: names the engine',
+    ]);
+  });
+
+  it('lets its own files be, a test, and whoever imports its index', () => {
+    expect(found(`${SOLVER}body.ts`, "import RAPIER from '@dimforge/rapier3d-compat';")).toEqual([]);
+    expect(found('modules/physics/test/layers.test.ts', "// Rapier's\nimport { layerBits } from '../src/runtime/rapier/layers';")).toEqual([]);
+    expect(found('modules/physics/src/runtime/body.ts', "import { SolverBody } from './rapier';")).toEqual([]);
+  });
+
+  it('finds none in the tree', () => {
+    expect(solverProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]))).toEqual([]);
   });
 });
 
@@ -540,57 +739,40 @@ describe('import cycles', () => {
  *  - a part reaches the kernel through its packages' entry points, at or below
  *    its own layer, never a file inside one — an entry point is what the kernel
  *    undertakes to keep, and a deep path is whatever happened to be there;
- *  - a part reaches its own lower parts, and the parts of a module its
- *    `package.json` declares, by their package paths; a relative import stays
- *    inside the part;
- *  - a third-party package is one its `package.json` declares;
- *  - nothing outside the modules imports one, but the roots;
- *  - and no file outside a module names it, or a component type it defines,
- *    but the roots: a kernel that named one would need an edit the day the
- *    module goes.
+ *  - a part reaches its own lower parts, and the parts of another module at its
+ *    layer or below, by their package paths; a relative import stays inside the
+ *    part;
+ *  - nothing outside the modules imports one, but the roots, and no root a
+ *    `player` part, which is a script and no part of an app;
+ *  - no file outside a module names it, or a component type or an asset kind it
+ *    defines, but the roots and what measures the app: a kernel that named one
+ *    would need an edit the day the module goes; and another module does only if
+ *    it declares it;
+ *  - and a part that runs in a game comes with what weighs it, `test/bench.ts`,
+ *    since what each module costs is measured alone.
  *
- * Read from each module's own `package.json`, which is its manifest: its id
- * from its name, the modules and the packages it depends on from its
- * dependencies. There is no second list to keep in step.
+ * Read from each module's own `package.json`, which `packages.test.ts` holds to
+ * what the module imports: the other modules it needs are the ones it names.
  */
 
-interface ModuleManifest {
+interface Module extends Manifest {
+  /** Its folder's name, and its package's. */
   readonly id: string;
   /** The parts it has, as folders of its `src/`. */
   readonly parts: readonly string[];
-  /** The ids of the modules its `package.json` declares. */
-  readonly modules: readonly string[];
-  /** The third-party packages its `package.json` declares. */
-  readonly packages: readonly string[];
+  /** What its core and backend parts register that some root may want, asked of them. */
+  readonly brings: readonly Brought[];
 }
+
+/** What a module may bring a root that is no editor window: see `WANTED`. */
+type Brought = 'a component type' | 'an asset kind' | 'a project setting' | "an asset kind's backend part";
 
 const SCOPE = '@three-studio/';
 const KERNEL_PACKAGES: readonly string[] = WORKSPACE_PACKAGE_NAMES;
 
-/** A module's manifest, decoded from its `package.json`; what the file gets wrong is reported instead. */
-function manifestOf(id: string, parts: readonly string[], json: unknown): ModuleManifest | string {
-  if (!isRecord(json)) return `modules/${id}/package.json: is not an object`;
-  if (json['name'] !== `${SCOPE}${id}`) return `modules/${id}/package.json: is not named ${SCOPE}${id}`;
-  const declared = [json['dependencies'], json['peerDependencies']].flatMap((block) =>
-    isRecord(block) ? Object.keys(block) : [],
-  );
-  return {
-    id,
-    parts,
-    modules: declared.filter((name) => name.startsWith(SCOPE)).map((name) => name.slice(SCOPE.length)),
-    packages: declared.filter((name) => !name.startsWith(SCOPE)),
-  };
-}
-
-/** The package a bare specifier names: `three/webgpu` is `three`, `@scope/name/deep` is `@scope/name`. */
-function packageOf(spec: string): string {
-  const segments = spec.split('/');
-  return (spec.startsWith('@') ? segments.slice(0, 2) : segments.slice(0, 1)).join('/');
-}
-
 /** What the import rules of the modules find wrong in these files, a line each. */
 function moduleImportProblems(
-  modules: readonly ModuleManifest[],
+  modules: readonly Module[],
   roots: ReadonlySet<string>,
   sources: readonly (readonly [path: string, source: string])[],
 ): string[] {
@@ -609,6 +791,7 @@ function moduleImportProblems(
       // Outside the modules, only a root imports one.
       if (!inModule) {
         if (namesModule && !roots.has(path)) problems.push(`${path}: imports the module ${scoped}, and is no composition root`);
+        else if (namesModule && rest === 'player') problems.push(`${path}: imports ${spec}, a script its module builds by itself`);
         continue;
       }
       // A module's tests are tests: they may reach what they check.
@@ -624,13 +807,9 @@ function moduleImportProblems(
         const lower = rest !== undefined && MODULE_PARTS.some((known) => known === rest) && mayImport(part, rest);
         if (scoped === owner.id) {
           if (rest === part || !lower) problems.push(`${path}: ${spec} is not one of its own lower parts`);
-        } else if (!owner.modules.includes(scoped ?? '')) {
-          problems.push(`${path}: ${spec} is a module its package.json does not declare`);
         } else if (!lower) {
           problems.push(`${path}: ${spec} is above its layer`);
         }
-      } else if (!spec.startsWith('node:') && !owner.packages.includes(packageOf(spec))) {
-        problems.push(`${path}: ${spec} is a package its package.json does not declare`);
       }
     }
   }
@@ -638,163 +817,174 @@ function moduleImportProblems(
 }
 
 /**
- * The files that name what belongs to a module, a line each.
+ * What measures the app names what it measures, by its id, to the registries it
+ * is handed: the performance harness generates scenes of what the app ships, and
+ * each module is weighed on one base scene, a box, a sun and a camera. Neither
+ * is an exception to the imports: both activate the modules they find on disk.
+ */
+const MEASURES: readonly string[] = ['tools/perf/', 'test/bench/'];
+
+/**
+ * The files that name what belongs to a module, a line each: its id, or that of
+ * a component type or an asset kind it defines, held as a value.
  *
- * `names` are the module ids and the ids of the component types they define.
- * Read as syntax, not as text: an identifier or a string equal to one. A
- * comment may say "particles", and a word that merely contains one is another
- * word.
+ * A module names its own, and what the modules it declares define. Another's
+ * type compiles here, where every module is in one program, and no longer in
+ * the package it is built into; its tests may name any. The words of its own
+ * schemas are its own, another's type bearing one or not.
  */
 function moduleNameProblems(
-  names: ReadonlySet<string>,
+  { owners, words }: Names,
+  modules: readonly Module[],
   roots: ReadonlySet<string>,
   sources: readonly (readonly [path: string, source: string])[],
 ): string[] {
   const problems: string[] = [];
   for (const [path, source] of sources) {
-    if (path.startsWith('modules/') || roots.has(path)) continue;
-    const named = new Set<string>();
-    const ast = parse(source, { sourceType: 'module', plugins: path.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'] });
-    traverseFast(ast, (node) => {
-      if ((node.type === 'Identifier' || node.type === 'JSXIdentifier') && names.has(node.name)) named.add(node.name);
-      if (node.type === 'StringLiteral' && names.has(node.value)) named.add(node.value);
-      if (node.type === 'TemplateElement' && names.has(node.value.raw)) named.add(node.value.raw);
-    });
-    for (const name of [...named].sort()) problems.push(`${path}: names ${name}, which belongs to a module`);
+    const [, id, folder] = /^modules\/([^/]+)\/([^/]+)/.exec(path) ?? [];
+    if ((id !== undefined && folder !== 'src') || MEASURES.some((measures) => path.startsWith(measures)) || roots.has(path)) continue;
+    const module = modules.find((it) => it.id === id);
+    for (const name of [...valuesIn(path, source)].sort()) {
+      const owner = owners.get(name);
+      if (owner === undefined || owner === id || module?.needs.has(`${SCOPE}${owner}`)) continue;
+      if (id !== undefined && words.get(id)?.has(name)) continue;
+      problems.push(`${path}: names ${name}, which belongs to ${module === undefined ? 'a module' : `${owner}, which it does not declare`}`);
+    }
   }
   return problems;
 }
 
-// ---------------------------------------- the frameworks that read the types
-
-/*
- * The kernel's frameworks name no component type. What a type requires,
- * excludes or stacks, what goes with its entity's drawing, which of its fields
- * tune the running game and which of its objects an asset fills are each
- * type's to declare, and these files read them through the registries. A type
- * named here would be a rule kept on its behalf: the next type, or a module's,
- * could not have one without an edit of the kernel.
- *
- * What counts is what holds a name as a value — a string, an object's key —
- * and not an identifier: a variable called `model` names no type, and a comment
- * may say "collider".
- */
-
-/** The files besides the Inspector's own folder that read the types' rules, and name none. */
-const TYPE_BLIND: ReadonlySet<string> = new Set([
-  'packages/editor/src/panels/InspectorPanel.tsx',
-  'packages/editor/src/commands/sceneCommands.ts',
-  'packages/editor/src/state/tuning.ts',
-  'packages/core/src/scene/componentRules.ts',
-]);
-
-/** Unpack Model's files: the model's own operation, which names the model and moves the rest as each type declares. */
-const UNPACK_MODEL: ReadonlySet<string> = new Set([
-  'packages/core/src/scene/modelUnpack.ts',
-  'packages/editor/src/commands/modelCommands.ts',
-]);
-
-/** A prefab instance is the kernel's own, as prefabs are, and any of these files may name it. */
-const KERNEL_OWN_TYPE = 'prefabInstance';
-
-/** The types a file that reads the types' rules may still name; `null` for a file the rule leaves alone. */
-function typesItMayName(path: string): readonly string[] | null {
-  if (path.startsWith('packages/editor/src/inspector/') || TYPE_BLIND.has(path)) return [];
-  // The world runs what is registered — systems, subsystems — and its loop
-  // names none of it: a feature it named would be one a module could not add.
-  if (path.startsWith('packages/runtime/src/world/')) return [];
-  // The game moves its world between scenes, whatever they hold.
-  if (path.startsWith('packages/runtime/src/game/')) return [];
-  // Input hears the keyboard, the mouse and virtual axes and keys, whoever sets them.
-  if (path.startsWith('packages/runtime/src/input/')) return [];
-  if (UNPACK_MODEL.has(path)) return ['model'];
-  return null;
+/** The modules with a runtime part and nothing to weigh it by, a line each. */
+function benchProblems(modules: readonly Module[], paths: ReadonlySet<string>): string[] {
+  return modules
+    .filter(({ id, parts }) => parts.includes('runtime') && !paths.has(`modules/${id}/test/bench.ts`))
+    .map(({ id }) => `modules/${id}: has a runtime part, and no test/bench.ts that weighs it`);
 }
 
-/** What a source holds as a value — its strings, its templates' text, its objects' keys — and no identifier, no comment. */
+/*
+ * What counts is what holds a name as a value — a string, an object's key — and
+ * not an identifier: a variable called `model` names no type, nor does the
+ * shorthand that passes it on, and a comment may say "light". Nor do the options
+ * a class is made with, whose names are the class's: a material of three's takes
+ * a `fog`.
+ */
+
+/** What a source holds as a value — its strings, its templates' text, its objects' keys written out — and no identifier, no comment. */
 function valuesIn(path: string, source: string): ReadonlySet<string> {
   const values = new Set<string>();
+  /** Reached after the `new` they are handed to. */
+  const options = new Set<object>();
   const ast = parse(source, { sourceType: 'module', plugins: path.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'] });
   traverseFast(ast, (node) => {
     if (node.type === 'StringLiteral') values.add(node.value);
     else if (node.type === 'TemplateElement') values.add(node.value.raw);
-    else if ((node.type === 'ObjectProperty' || node.type === 'ObjectMethod') && !node.computed && node.key.type === 'Identifier') {
-      values.add(node.key.name);
+    else if (node.type === 'NewExpression') {
+      for (const given of node.arguments) if (given.type === 'ObjectExpression') for (const option of given.properties) options.add(option);
+    } else if (node.type === 'ObjectProperty' || node.type === 'ObjectMethod') {
+      const written = !node.computed && !(node.type === 'ObjectProperty' && node.shorthand) && !options.has(node);
+      if (written && node.key.type === 'Identifier') values.add(node.key.name);
     }
   });
   return values;
 }
 
-/** The files that name a component type whose rules are its own, a line each. */
-function typeNameProblems(
-  names: ReadonlySet<string>,
-  sources: readonly (readonly [path: string, source: string])[],
-): string[] {
-  const problems: string[] = [];
-  for (const [path, source] of sources) {
-    const allowed = typesItMayName(path);
-    if (allowed === null) continue;
-    const named = [...valuesIn(path, source)].filter(
-      (value) => value !== KERNEL_OWN_TYPE && names.has(value) && !allowed.includes(value),
-    );
-    for (const name of named.sort()) problems.push(`${path}: names the component type ${name}, whose rules are its own`);
-  }
-  return problems;
-}
-
-// --------------------------------------- the project, which knows no asset kind
+// ----------------------------- the project and the runtime, which know no kind
 
 /*
  * What the backend knows of an asset kind beyond its definition — what its
  * files' bytes say, the copy one is loaded through, the one file it ships as —
  * is the kind's part, registered beside the channels. The scan, the copies and
  * the build held it in switches on the kind, and a module's kind had no way
- * into any of them. A document the export reads of a kind, it reads by the
+ * into any of them. A document the build reads of a kind, it reads by the
  * kind's handle, which an import shows.
+ *
+ * Likewise in the runtime: how a kind's files become what is drawn, what that
+ * weighs and how it is freed are its loader's to say, and what draws a document
+ * or holds its files names none. The kernel's own kinds are held to it, as the
+ * rule above holds what is a module's.
  */
 
-/** The files of the project package that name an asset kind and are no kind's part, a line each. */
+/** The files of the two packages that may name a kernel's kind: its parts. */
+const KIND_PARTS: readonly string[] = ['packages/project/src/kinds/**', 'packages/runtime/src/assets/{holdTexture,imageLoader}.ts'];
+
+/** The files of the project and of the runtime that name an asset kind and are no kind's part, a line each. */
 function kindNameProblems(
   kinds: ReadonlySet<string>,
   sources: readonly (readonly [path: string, source: string])[],
 ): string[] {
   const problems: string[] = [];
   for (const [path, source] of sources) {
-    if (!path.startsWith('packages/project/src/') || path.startsWith('packages/project/src/kinds/')) continue;
+    if (!/^packages\/(project|runtime)\/src\//.test(path) || KIND_PARTS.some((part) => matchesGlob(path, part))) continue;
     const named = [...valuesIn(path, source)].filter((value) => kinds.has(value));
-    for (const name of named.sort()) problems.push(`${path}: names the asset kind ${name}, whose backend part is in kinds/`);
+    for (const name of named.sort()) problems.push(`${path}: names the asset kind ${name}, which is its own parts' to name`);
   }
   return problems;
 }
 
-/** The modules on disk, each read from its `package.json`, with what a manifest gets wrong. */
-function modulesOnDisk(): { modules: ModuleManifest[]; problems: string[] } {
-  const modules: ModuleManifest[] = [];
-  const problems: string[] = [];
-  for (const { id, parts } of MODULES) {
-    const json: unknown = JSON.parse(readFileSync(join(repoRoot, 'modules', id, 'package.json'), 'utf8'));
-    const manifest = manifestOf(id, parts, json);
-    if (typeof manifest === 'string') problems.push(manifest);
-    else modules.push(manifest);
-  }
-  return { modules, problems };
+/** The modules on disk, each with what its `package.json` says and what its parts register. */
+async function modulesOnDisk(): Promise<Module[]> {
+  const manifests = new Map(manifestsIn(repoRoot, 'modules').map((manifest) => [manifest.folder, manifest]));
+  return Promise.all(
+    MODULES.map(async ({ id, parts }) => ({
+      ...assertDefined(manifests.get(`modules/${id}`), `the manifest of ${id}`),
+      id,
+      parts,
+      brings: await broughtBy(id, parts),
+    })),
+  );
 }
 
-/**
- * The ids of the component types a module defines: what its core part
- * registers, into registries the kernel has already filled. Asked of the module
- * itself, so that no list here has to know them.
- */
-async function typeIdsOf(module: ModuleManifest): Promise<string[]> {
-  if (!module.parts.includes('core')) return [];
-  const part: unknown = await import(join(repoRoot, 'modules', module.id, 'src/core/index.ts'));
-  const activate = isRecord(part) ? part['activate'] : undefined;
-  if (typeof activate !== 'function') return [];
-  const registries = createCoreRegistries();
-  activateCore(registries);
-  const kernel = new Set<string>(registries.components.values().map(({ id }) => id));
-  activate(registries);
-  return registries.components.values().map(({ id }) => id).filter((id) => !kernel.has(id));
+/** Registers what one of a module's parts gives, asked of the module itself. */
+async function activatePart(id: string, part: 'core' | 'backend', registries: CoreRegistries): Promise<void> {
+  const loaded: unknown = await import(join(repoRoot, 'modules', id, `src/${part}/index.ts`));
+  const activate = isRecord(loaded) ? loaded['activate'] : undefined;
+  if (typeof activate === 'function') activate(registries);
+}
+
+async function broughtBy(id: string, parts: readonly string[]): Promise<Brought[]> {
+  const registries = createBackendRegistries();
+  if (parts.includes('core')) await activatePart(id, 'core', registries);
+  if (parts.includes('backend')) await activatePart(id, 'backend', registries);
+  const { components, assetKinds, settings, assetKindBackends } = registries;
+  return [
+    ...(components.values().length > 0 ? (['a component type'] as const) : []),
+    ...(assetKinds.values().length > 0 ? (['an asset kind'] as const) : []),
+    ...(settings.values().some(({ scope }) => scope === 'project') ? (['a project setting'] as const) : []),
+    ...(assetKindBackends.values().length > 0 ? (["an asset kind's backend part"] as const) : []),
+  ];
+}
+
+/** What the modules are written in, asked of them, so that no list here has to know it. */
+interface Names {
+  /** Every name that belongs to a module, with the module: its id, and those of the component types and the asset kinds it registers. */
+  readonly owners: ReadonlyMap<string, string>;
+  /** By module, the names its schemas give their fields and their variants. */
+  readonly words: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+async function namesOf(modules: readonly Module[]): Promise<Names> {
+  const owners = new Map(modules.map(({ id }) => [id, id]));
+  const words = new Map<string, ReadonlySet<string>>();
+  for (const { id } of modules.filter(({ parts }) => parts.includes('core'))) {
+    const registries = createCoreRegistries();
+    await activatePart(id, 'core', registries);
+    const [types, kinds] = [registries.components.values(), registries.assetKinds.values()];
+    for (const defined of [...types, ...kinds]) owners.set(defined.id, id);
+    words.set(id, new Set([...types.map(({ schema }) => schema), ...kinds.map(({ settings }) => settings)].flatMap(wordsIn)));
+  }
+  return { owners, words };
+}
+
+/** The names a schema gives, however deep. */
+function wordsIn(schema: Schema): readonly string[] {
+  return Object.entries(schema).flatMap(([name, field]) => [name, ...wordsOf(field)]);
+}
+
+function wordsOf(field: SchemaField): readonly string[] {
+  if (field.type === 'list') return wordsOf(field.item);
+  if (field.type === 'object') return wordsIn(field.fields);
+  if (field.type === 'union') return Object.entries(field.variants).flatMap(([kind, { fields }]) => [kind, ...wordsIn(fields)]);
+  return [];
 }
 
 // ------------------------------------------------------- the composition roots
@@ -814,10 +1004,20 @@ async function typeIdsOf(module: ModuleManifest): Promise<string[]> {
  */
 const ROOTS: ReadonlyMap<string, readonly ('Core' | 'Runtime' | 'Editor' | 'Backend')[]> = new Map([
   ['apps/desktop/src/renderer/src/main.tsx', ['Core', 'Runtime', 'Editor']],
-  ['apps/web-template/src/main.ts', ['Core', 'Runtime']],
+  ['apps/player/src/main.ts', ['Core', 'Runtime']],
   ['apps/desktop/src/main/index.ts', ['Core', 'Backend']],
   ['apps/cli/src/main.ts', ['Core', 'Backend']],
 ]);
+
+/**
+ * Where a root that activates only some of the modules holds them: the player,
+ * which loads the ones its game uses. It names none itself, and activates what
+ * its table loads.
+ */
+const TABLES: ReadonlyMap<string, string> = new Map([['apps/player/src/main.ts', 'apps/player/src/modules.ts']]);
+
+/** The files that import a module: each root, or its table. */
+const IMPORTERS: ReadonlySet<string> = new Set([...ROOTS.keys()].map((root) => TABLES.get(root) ?? root));
 
 /** Where else registries may be made: the four files that declare them, the tools, and the tests. */
 function mayMakeRegistries(path: string): boolean {
@@ -832,6 +1032,25 @@ function mayMakeRegistries(path: string): boolean {
   );
 }
 
+/**
+ * What a module has to bring for the two roots that are no editor's to activate
+ * it. The editor's own, its window and its main process, take every module; a
+ * game and a build take what they would not run or read right without, and pass
+ * over the rest: settings of the application's nobody reads there, a server
+ * nobody starts, in each game and in the command line's one file.
+ */
+const WANTED: ReadonlyMap<string, readonly Brought[]> = new Map([
+  ['apps/player/src/main.ts', ['a component type', 'an asset kind']],
+  ['apps/cli/src/main.ts', ['a component type', 'an asset kind', 'a project setting', "an asset kind's backend part"]],
+]);
+
+/** Whether a root has to activate a module. One that runs in a game is always the player's. */
+function takes(root: string, { parts, brings }: Module): boolean {
+  const wanted = WANTED.get(root);
+  if (wanted === undefined || brings.some((brought) => wanted.includes(brought))) return true;
+  return TABLES.has(root) && parts.includes('runtime');
+}
+
 const MAKES_REGISTRIES = /\bcreate(?:Core|Runtime|Editor|Backend)Registries\(/;
 
 /**
@@ -841,36 +1060,97 @@ const MAKES_REGISTRIES = /\bcreate(?:Core|Runtime|Editor|Backend)Registries\(/;
  * root builds, imported whole (`import * as sparksCore from …`) and activated
  * after the kernel's own activation of that layer, since a module registers
  * into what the kernel has filled. A module no root activates would be a folder
- * that does nothing, with no error anywhere.
+ * that does nothing, with no error anywhere. But one that brings a root nothing
+ * (`WANTED`) is not to be there.
+ *
+ * And every root activates them in one order, layer by layer, dependencies
+ * first. What must not hang on it says so itself — where a type sits in the
+ * Inspector, when a subsystem steps —, but two orders would be two apps to
+ * think of each time something registers twice or too early. A table is in that
+ * order too, which is the order its root activates what it loads in.
  */
 function rootProblems(
   sources: readonly (readonly [path: string, source: string])[],
-  modules: readonly ModuleManifest[] = [],
+  modules: readonly Module[] = [],
 ): string[] {
   const problems: string[] = [];
   for (const [path, source] of sources) {
     if (!mayMakeRegistries(path) && MAKES_REGISTRIES.test(source)) {
       problems.push(`${path}: makes registries, and is no composition root`);
     }
+    if ([...TABLES.values()].includes(path)) {
+      const root = [...TABLES].find(([, table]) => table === path)?.[0] ?? path;
+      problems.push(...tableProblems(path, source, modules.filter((module) => takes(root, module))));
+    }
     const layers = ROOTS.get(path);
     if (layers === undefined) continue;
     for (const layer of layers) {
       if (!source.includes(`activate${layer}(`)) problems.push(`${path}: never calls activate${layer}`);
+      if (TABLES.has(path)) continue;
       const part = layer.toLowerCase();
-      for (const module of modules.filter((candidate) => candidate.parts.includes(part))) {
+      let last = { spec: '', at: -1 };
+      for (const module of inOrder(modules).filter((candidate) => candidate.parts.includes(part))) {
         const spec = `${SCOPE}${module.id}/${part}`;
+        if (!takes(path, module)) {
+          if (source.includes(`'${spec}'`)) problems.push(`${path}: activates ${spec}, which brings it nothing`);
+          continue;
+        }
         const name = new RegExp(`import \\* as (\\w+) from '${spec}'`).exec(source)?.[1];
         const activated = name === undefined ? -1 : source.indexOf(`${name}.activate(`);
         if (activated === -1) problems.push(`${path}: never activates ${spec}`);
         else if (activated < source.indexOf(`activate${layer}(`)) {
           problems.push(`${path}: activates ${spec} before the kernel's own ${part}`);
-        }
+        } else if (activated < last.at) problems.push(`${path}: activates ${spec} before ${last.spec}, which comes first`);
+        else last = { spec, at: activated };
       }
     }
     if (source.includes('import.meta.hot')) problems.push(`${path}: reads import.meta.hot`);
   }
   return problems;
 }
+
+/**
+ * What is wrong with a table of modules, a line each, given those its root
+ * takes. It has a line for each and no other, which imports its core and runtime
+ * parts once, by an `import()`: a part imported otherwise is in every game.
+ */
+function tableProblems(path: string, source: string, modules: readonly Module[]): string[] {
+  const problems: string[] = [];
+  const lines = new Map(source.split(/\bid: '/).slice(1).map((line) => [line.slice(0, line.indexOf("'")), line]));
+  let last = { id: '', at: -1 };
+  for (const { id, parts } of inOrder(modules)) {
+    const specs = ['core', 'runtime'].filter((part) => parts.includes(part)).map((part) => `${SCOPE}${id}/${part}`);
+    const line = lines.get(id);
+    if (line === undefined) {
+      problems.push(`${path}: has no line for ${id}`);
+      continue;
+    }
+    for (const spec of specs) {
+      if (line.split(`import('${spec}')`).length !== 2) problems.push(`${path}: the line of ${id} does not import ${spec} once`);
+    }
+    const others = specifiersIn(line).filter((spec) => !specs.includes(spec));
+    for (const spec of others) problems.push(`${path}: the line of ${id} imports ${spec}`);
+    const at = [...lines.keys()].indexOf(id);
+    if (at < last.at) problems.push(`${path}: has ${id} before ${last.id}, which comes first`);
+    else last = { id, at };
+  }
+  for (const id of lines.keys()) {
+    if (!modules.some((module) => module.id === id)) problems.push(`${path}: has a line for ${id}, which brings a game nothing`);
+  }
+  return problems;
+}
+
+/** A module made up, which defines a component type: its parts, and the modules it needs. */
+const moduleOf = (id: string, parts: readonly string[], ...needs: readonly string[]): Module => ({
+  ...manifestOf(`modules/${id}`, {
+    name: `${SCOPE}${id}`,
+    version: '1.2.0',
+    dependencies: Object.fromEntries(needs.map((need) => [`${SCOPE}${need}`, '1.2.0'])),
+  }),
+  id,
+  parts,
+  brings: ['a component type'],
+});
 
 describe('the composition roots', () => {
   it('reports a library file that makes registries', () => {
@@ -884,8 +1164,8 @@ describe('the composition roots', () => {
 
   it('reports a root that leaves a layer it builds unactivated', () => {
     const root = 'const registries = createRuntimeRegistries();\nactivateCore(registries);\n';
-    expect(rootProblems([['apps/web-template/src/main.ts', root]])).toEqual([
-      'apps/web-template/src/main.ts: never calls activateRuntime',
+    expect(rootProblems([['apps/player/src/main.ts', root]])).toEqual([
+      'apps/player/src/main.ts: never calls activateRuntime',
     ]);
   });
 
@@ -903,32 +1183,109 @@ describe('the composition roots', () => {
     ]);
   });
 
-  it('finds none in the tree: only the roots, the tools and the tests make registries', () => {
+  it('finds none in the tree: only the roots, the tools and the tests make registries', async () => {
     // A root that moved would match nothing and pass every rule: it is looked
     // for first.
     const scanned = files.map(show);
-    for (const root of ROOTS.keys()) expect(scanned).toContain(root);
+    for (const root of [...ROOTS.keys(), ...TABLES.values()]) expect(scanned).toContain(root);
 
-    expect(rootProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]), modulesOnDisk().modules)).toEqual([]);
+    expect(rootProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]), await modulesOnDisk())).toEqual([]);
   });
 
   it('reports a root that leaves a module\'s part unactivated, or activates it before the kernel\'s', () => {
-    const sparks: ModuleManifest = { id: 'sparks', parts: ['core', 'runtime'], modules: [], packages: [] };
-    const root = (body: string): string[] => rootProblems([['apps/web-template/src/main.ts', body]], [sparks]);
+    const sparks = moduleOf('sparks', ['core', 'backend']);
+    const root = (body: string): string[] => rootProblems([['apps/cli/src/main.ts', body]], [sparks]);
     const imports =
-      "import * as sparksCore from '@three-studio/sparks/core';\nimport * as sparksRuntime from '@three-studio/sparks/runtime';\n";
+      "import * as sparksCore from '@three-studio/sparks/core';\nimport * as sparksBackend from '@three-studio/sparks/backend';\n";
 
-    expect(root(`${imports}activateCore(r);\nsparksCore.activate(r);\nactivateRuntime(r);\nsparksRuntime.activate(r);\n`)).toEqual([]);
-    expect(root(`${imports}activateCore(r);\nsparksCore.activate(r);\nactivateRuntime(r);\n`)).toEqual([
-      'apps/web-template/src/main.ts: never activates @three-studio/sparks/runtime',
+    expect(root(`${imports}activateCore(r);\nsparksCore.activate(r);\nactivateBackend(r);\nsparksBackend.activate(r);\n`)).toEqual([]);
+    expect(root(`${imports}activateCore(r);\nsparksCore.activate(r);\nactivateBackend(r);\n`)).toEqual([
+      'apps/cli/src/main.ts: never activates @three-studio/sparks/backend',
     ]);
-    expect(root(`${imports}sparksCore.activate(r);\nactivateCore(r);\nactivateRuntime(r);\nsparksRuntime.activate(r);\n`)).toEqual([
-      "apps/web-template/src/main.ts: activates @three-studio/sparks/core before the kernel's own core",
+    expect(root(`${imports}sparksCore.activate(r);\nactivateCore(r);\nactivateBackend(r);\nsparksBackend.activate(r);\n`)).toEqual([
+      "apps/cli/src/main.ts: activates @three-studio/sparks/core before the kernel's own core",
     ]);
   });
 
+  it("reports a player's table that leaves a part out, imports one twice or on another's line, or has an order of its own", () => {
+    const all = [moduleOf('trails', ['core', 'runtime']), moduleOf('sparks', ['core', 'runtime', 'editor'], 'trails'), { ...moduleOf('ambience', ['editor']), brings: [] }];
+    const line = (id: string, ...specs: string[]): string => `  { id: '${id}', ${specs.map((spec) => `x: () => import('@three-studio/${spec}')`).join(', ')} },\n`;
+    const table = (...lines: string[]): string[] => rootProblems([['apps/player/src/modules.ts', lines.join('')]], all);
+    const trails = line('trails', 'trails/core', 'trails/runtime');
+    const sparks = line('sparks', 'sparks/core', 'sparks/runtime');
+
+    // A module that brings a game nothing has no line.
+    expect(table(trails, sparks)).toEqual([]);
+    expect(table(trails)).toEqual(['apps/player/src/modules.ts: has no line for sparks']);
+    expect(table(trails, line('sparks', 'sparks/core'))).toEqual([
+      'apps/player/src/modules.ts: the line of sparks does not import @three-studio/sparks/runtime once',
+    ]);
+    expect(table(trails, line('sparks', 'sparks/core', 'sparks/runtime', 'sparks/core'))).toEqual([
+      'apps/player/src/modules.ts: the line of sparks does not import @three-studio/sparks/core once',
+    ]);
+    expect(table(trails, line('sparks', 'sparks/core', 'sparks/runtime', 'trails/core'))).toEqual([
+      'apps/player/src/modules.ts: the line of sparks imports @three-studio/trails/core',
+    ]);
+    expect(table(sparks, trails)).toEqual(['apps/player/src/modules.ts: has sparks before trails, which comes first']);
+  });
+
+  it('reports a root that activates the modules in an order of its own: dependencies come first, then by id', () => {
+    const all = [moduleOf('trails', ['core']), moduleOf('sparks', ['core'], 'trails'), moduleOf('flares', ['core'])];
+    const root = (...ids: string[]): string[] => {
+      const imports = ids.map((id) => `import * as ${id}Core from '@three-studio/${id}/core';\n`).join('');
+      const activations = ids.map((id) => `${id}Core.activate(r);\n`).join('');
+      return rootProblems([['apps/cli/src/main.ts', `${imports}activateCore(r);\n${activations}activateBackend(r);\n`]], all);
+    };
+
+    expect(root('flares', 'trails', 'sparks')).toEqual([]);
+    expect(root('flares', 'sparks', 'trails')).toEqual([
+      'apps/cli/src/main.ts: activates @three-studio/sparks/core before @three-studio/trails/core, which comes first',
+    ]);
+    expect(root('trails', 'flares', 'sparks')).toEqual([
+      'apps/cli/src/main.ts: activates @three-studio/trails/core before @three-studio/flares/core, which comes first',
+    ]);
+  });
+
+  it('passes over a module that brings the player or the command line nothing, and reports one of its lines there', () => {
+    const lanterns: Module = { ...moduleOf('lanterns', ['core', 'editor', 'backend', 'player']), brings: [] };
+    const kernel = 'activateCore(r);\nactivateBackend(r);\n';
+    const imported = "import * as lanternsCore from '@three-studio/lanterns/core';\n";
+    const cli = (source: string, module: Module): string[] => rootProblems([['apps/cli/src/main.ts', source]], [module]);
+    const table = (source: string, module: Module): string[] => rootProblems([['apps/player/src/modules.ts', source]], [module]);
+
+    expect(cli(kernel, lanterns)).toEqual([]);
+    expect(table('', lanterns)).toEqual([]);
+    expect(cli(`${imported}activateCore(r);\nlanternsCore.activate(r);\nactivateBackend(r);\n`, lanterns)).toEqual([
+      'apps/cli/src/main.ts: activates @three-studio/lanterns/core, which brings it nothing',
+    ]);
+    expect(table("  { id: 'lanterns', core: () => import('@three-studio/lanterns/core') },\n", lanterns)).toEqual([
+      'apps/player/src/modules.ts: has a line for lanterns, which brings a game nothing',
+    ]);
+    // The editor's window takes it all the same.
+    expect(rootProblems([['apps/desktop/src/main/index.ts', kernel]], [lanterns])).toEqual([
+      'apps/desktop/src/main/index.ts: never activates @three-studio/lanterns/core',
+      'apps/desktop/src/main/index.ts: never activates @three-studio/lanterns/backend',
+    ]);
+  });
+
+  it('reports a module that brings a type and is missing from the player or the command line, and a project setting from the second alone', () => {
+    const lanterns = moduleOf('lanterns', ['core', 'editor']);
+    const cli = (module: Module): string[] =>
+      rootProblems([['apps/cli/src/main.ts', 'activateCore(r);\nactivateBackend(r);\n']], [module]);
+    const table = (module: Module): string[] => rootProblems([['apps/player/src/modules.ts', '']], [module]);
+
+    expect(cli(lanterns)).toEqual(['apps/cli/src/main.ts: never activates @three-studio/lanterns/core']);
+    expect(table(lanterns)).toEqual(['apps/player/src/modules.ts: has no line for lanterns']);
+    // A project that sets it would be refused by a command line that does not know it; a game is handed the values it reads.
+    const setting: Module = { ...lanterns, brings: ['a project setting'] };
+    expect(cli(setting)).toEqual(['apps/cli/src/main.ts: never activates @three-studio/lanterns/core']);
+    expect(table(setting)).toEqual([]);
+    // What runs in a game is the game's, a type or not.
+    expect(table({ ...lanterns, parts: ['runtime'], brings: [] })).toEqual(['apps/player/src/modules.ts: has no line for lanterns']);
+  });
+
   it("reports the main's root when it leaves a module's backend part unactivated", () => {
-    const sparks: ModuleManifest = { id: 'sparks', parts: ['core', 'host-api', 'editor', 'backend'], modules: [], packages: [] };
+    const sparks = moduleOf('sparks', ['core', 'host-api', 'editor', 'backend']);
     const root = (body: string): string[] => rootProblems([['apps/desktop/src/main/index.ts', body]], [sparks]);
     const core = "import * as sparksCore from '@three-studio/sparks/core';\nactivateCore(r);\nsparksCore.activate(r);\nactivateBackend(r);\n";
 
@@ -940,12 +1297,12 @@ describe('the composition roots', () => {
 
 describe('the modules', () => {
   // Two made-up modules, so that each rule is shown to bite whatever the tree holds.
-  const sparks: ModuleManifest = { id: 'sparks', parts: ['core', 'runtime', 'editor'], modules: ['trails'], packages: ['three'] };
-  const trails: ModuleManifest = { id: 'trails', parts: ['core', 'runtime'], modules: [], packages: [] };
-  const roots: ReadonlySet<string> = new Set(['apps/player/src/main.ts']);
+  const sparks = moduleOf('sparks', ['core', 'runtime', 'editor'], 'trails');
+  const trails = moduleOf('trails', ['core', 'runtime']);
+  const roots: ReadonlySet<string> = new Set(['apps/player/src/modules.ts']);
   const found = (path: string, source: string): string[] => moduleImportProblems([sparks, trails], roots, [[path, source]]);
 
-  it('lets a part import the kernel by its entry points, its own lower parts, a declared module and a declared package', () => {
+  it('lets a part import the kernel by its entry points, its own lower parts, those of another module, and a package', () => {
     const part = [
       "import { defineSystem } from '@three-studio/runtime';",
       "import type { EntityId } from '@three-studio/core';",
@@ -977,7 +1334,7 @@ describe('the modules', () => {
   });
 
   it("lets the editor and backend parts reach the module's host-api part, and neither reach the other", () => {
-    const flares: ModuleManifest = { id: 'flares', parts: ['core', 'host-api', 'runtime', 'editor', 'backend'], modules: [], packages: [] };
+    const flares = moduleOf('flares', ['core', 'host-api', 'runtime', 'editor', 'backend']);
     const problems = (path: string, source: string): string[] => moduleImportProblems([flares], roots, [[path, source]]);
     const channels = "import { FLARE_CHANNELS } from '@three-studio/flares/host-api';";
 
@@ -994,18 +1351,31 @@ describe('the modules', () => {
     ]);
   });
 
-  it('reports a relative import that leaves its part', () => {
-    expect(found('modules/sparks/src/runtime/system.ts', "import { sparkType } from '../core/index';")).toEqual([
-      'modules/sparks/src/runtime/system.ts: ../core/index leaves its part',
+  it('holds a player part to core and the runtime, and reports whatever imports one', () => {
+    const lanterns = moduleOf('lanterns', ['core', 'host-api', 'editor', 'backend', 'player']);
+    const problems = (path: string, source: string): string[] => moduleImportProblems([lanterns], roots, [[path, source]]);
+
+    expect(
+      problems(
+        'modules/lanterns/src/player/index.ts',
+        "import { PLAYER } from '@three-studio/lanterns/core';\nimport type { PlayerAnnouncement } from '@three-studio/runtime';",
+      ),
+    ).toEqual([]);
+    expect(problems('modules/lanterns/src/player/index.ts', "import { Root } from '@three-studio/editor';")).toEqual([
+      'modules/lanterns/src/player/index.ts: @three-studio/editor is above its layer',
+    ]);
+    const imports = "import '@three-studio/lanterns/player';";
+    expect(problems('modules/lanterns/src/backend/index.ts', imports)).toEqual([
+      'modules/lanterns/src/backend/index.ts: @three-studio/lanterns/player is not one of its own lower parts',
+    ]);
+    expect(problems('apps/player/src/modules.ts', imports)).toEqual([
+      'apps/player/src/modules.ts: imports @three-studio/lanterns/player, a script its module builds by itself',
     ]);
   });
 
-  it('reports a module, and a package, its package.json does not declare', () => {
-    expect(found('modules/trails/src/core/index.ts', "import { sparkType } from '@three-studio/sparks/core';")).toEqual([
-      'modules/trails/src/core/index.ts: @three-studio/sparks/core is a module its package.json does not declare',
-    ]);
-    expect(found('modules/trails/src/runtime/index.ts', "import { Mesh } from 'three/webgpu';")).toEqual([
-      'modules/trails/src/runtime/index.ts: three/webgpu is a package its package.json does not declare',
+  it('reports a relative import that leaves its part', () => {
+    expect(found('modules/sparks/src/runtime/system.ts', "import { sparkType } from '../core/index';")).toEqual([
+      'modules/sparks/src/runtime/system.ts: ../core/index leaves its part',
     ]);
   });
 
@@ -1018,106 +1388,78 @@ describe('the modules', () => {
     expect(found('apps/player/src/loading.ts', importing)).toEqual([
       'apps/player/src/loading.ts: imports the module sparks, and is no composition root',
     ]);
-    expect(found('apps/player/src/main.ts', importing)).toEqual([]);
+    expect(found('apps/player/src/modules.ts', importing)).toEqual([]);
   });
 
-  it('reports a manifest that is not named after its folder', () => {
-    expect(manifestOf('sparks', ['core'], { name: '@three-studio/sparkles' })).toBe(
-      'modules/sparks/package.json: is not named @three-studio/sparks',
-    );
-    expect(manifestOf('sparks', ['core'], { name: '@three-studio/sparks', dependencies: { '@three-studio/trails': '*' }, peerDependencies: { three: '^0.185.0' } })).toEqual({
-      id: 'sparks',
-      parts: ['core'],
-      modules: ['trails'],
-      packages: ['three'],
-    });
-  });
-
-  it('reports a file that names a module or one of its types, and is neither the module nor a root', () => {
-    const names: ReadonlySet<string> = new Set(['sparks', 'sparkEmitter']);
-    const named = (path: string, source: string): string[] => moduleNameProblems(names, roots, [[path, source]]);
+  it('reports a file that names a module, or what one defines, as a value, and is neither the module nor a root', () => {
+    const names: Names = {
+      owners: new Map([['sparks', 'sparks'], ['sparkEmitter', 'sparks'], ['trail', 'trails']]),
+      words: new Map([['trails', new Set(wordsIn({ shape: { type: 'union', label: 'Shape', default: 'sparks', variants: { sparks: { label: 'Sparks', fields: {} } } } }))]]),
+    };
+    const named = (path: string, source: string): string[] => moduleNameProblems(names, [sparks, trails], roots, [[path, source]]);
 
     expect(named('packages/editor/src/icons.ts', "const ICONS = { sparkEmitter: Sparkles };\nrank('sparks');")).toEqual([
       'packages/editor/src/icons.ts: names sparkEmitter, which belongs to a module',
       'packages/editor/src/icons.ts: names sparks, which belongs to a module',
     ]);
-    // A comment may say it, and a longer word is another word.
-    expect(named('packages/runtime/src/world/World.ts', '// GPU culling, sparks and trails\nconst sparksPerFrame = 3;')).toEqual([]);
-    expect(named('modules/sparks/src/core/index.ts', "const id = 'sparkEmitter';")).toEqual([]);
-    expect(named('apps/player/src/main.ts', 'sparks.activate(registries);')).toEqual([]);
+    // A variable of that name couples nothing, nor does handing it on; a
+    // comment may say it, and a longer word is another word.
+    expect(
+      named('packages/runtime/src/world/World.ts', '// GPU culling, sparks and trails\nconst sparks = 3;\ndraw({ sparks, sparksPerFrame: sparks });'),
+    ).toEqual([]);
+    // Nor do the options a class is made with, but what is written of one.
+    expect(named('packages/editor/src/lines.ts', 'new Lines({ sparks: false, trail() {} });')).toEqual([]);
+    expect(named('packages/editor/src/lines.ts', "new Lines({ of: 'sparks', at: { trail: 1 } });\nlines({ sparkEmitter: 1 });")).toEqual([
+      'packages/editor/src/lines.ts: names sparkEmitter, which belongs to a module',
+      'packages/editor/src/lines.ts: names sparks, which belongs to a module',
+      'packages/editor/src/lines.ts: names trail, which belongs to a module',
+    ]);
+    // Its own, and what a module it declares defines; not the other way round, but in a test.
+    expect(named('modules/sparks/src/core/index.ts', "const ids = ['sparkEmitter', 'trail'];")).toEqual([]);
+    expect(named('modules/trails/src/core/index.ts', "const ids = ['sparkEmitter', 'trail'];")).toEqual([
+      'modules/trails/src/core/index.ts: names sparkEmitter, which belongs to sparks, which it does not declare',
+    ]);
+    // A word of its own schemas is its own.
+    expect(named('modules/trails/src/editor/pane.ts', "const SPARKS = 'sparks';")).toEqual([]);
+    expect(named('modules/trails/test/trail.test.ts', "const id = 'sparkEmitter';")).toEqual([]);
+    expect(named('apps/player/src/modules.ts', "const line = { id: 'sparks' };")).toEqual([]);
+    expect(named('tools/perf/generate/projects.ts', "create(registries, 'sparkEmitter');")).toEqual([]);
+    expect(named('test/bench/moduleBench.ts', "componentOf(registries, 'sparkEmitter');")).toEqual([]);
+  });
+
+  it('reports a module that runs in a game and says nothing of what it weighs', () => {
+    const ambience = moduleOf('ambience', ['core', 'editor']);
+
+    expect(benchProblems([sparks, trails, ambience], new Set(['modules/trails/test/bench.ts']))).toEqual([
+      'modules/sparks: has a runtime part, and no test/bench.ts that weighs it',
+    ]);
   });
 
   it('finds none in the tree: every module keeps to its parts, and nothing but the roots knows one', async () => {
-    const { modules, problems } = modulesOnDisk();
-    const roots: ReadonlySet<string> = new Set(ROOTS.keys());
+    const modules = await modulesOnDisk();
     const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const);
     // The repository's own tests are read for names too: a rule that listed a
     // module's type would be an edit the day the module goes.
     const rootTests = sourceFiles(join(repoRoot, 'test')).map((file) => [show(file), readFileSync(file, 'utf8')] as const);
-    const names = new Set(modules.map((module) => module.id));
-    for (const module of modules) for (const id of await typeIdsOf(module)) names.add(id);
 
-    expect(problems).toEqual([]);
-    expect(moduleImportProblems(modules, roots, sources)).toEqual([]);
-    expect(moduleNameProblems(names, roots, [...sources, ...rootTests])).toEqual([]);
+    expect(moduleImportProblems(modules, IMPORTERS, sources)).toEqual([]);
+    expect(moduleNameProblems(await namesOf(modules), modules, IMPORTERS, [...sources, ...rootTests])).toEqual([]);
+    expect(benchProblems(modules, new Set(files.map(show)))).toEqual([]);
   });
 });
 
-describe('the frameworks that read the types', () => {
-  const names: ReadonlySet<string> = new Set(['model', 'collider', 'prefabInstance']);
-  const named = (path: string, source: string): string[] => typeNameProblems(names, [[path, source]]);
-
-  it('reports a type named as a value — a string, an object\'s key — where the types\' rules are read', () => {
-    expect(named('packages/editor/src/commands/sceneCommands.ts', "if (component.type === 'collider') fit();")).toEqual([
-      'packages/editor/src/commands/sceneCommands.ts: names the component type collider, whose rules are its own',
-    ]);
-    expect(named('packages/editor/src/inspector/rows.ts', 'const SPECIAL = { collider: true };')).toEqual([
-      'packages/editor/src/inspector/rows.ts: names the component type collider, whose rules are its own',
-    ]);
-  });
-
-  it('reads no identifier and no comment, lets the kernel\'s prefab instance be named, and leaves a type\'s own part alone', () => {
-    expect(named('packages/editor/src/state/tuning.ts', "const model = load(); // a collider's rows\nfind('prefabInstance');")).toEqual([]);
-    expect(named('packages/editor/src/components/collider/pane.ts', "extendPane('collider', {});")).toEqual([]);
-  });
-
-  it('reports a type named in the world\'s files, whose loop runs what is registered and names none of it', () => {
-    expect(named('packages/runtime/src/world/World.ts', "if (entitiesWith(document, 'collider').length === 0) warn();")).toEqual([
-      'packages/runtime/src/world/World.ts: names the component type collider, whose rules are its own',
-    ]);
-  });
-
-  it("reports a type named in the game's files, which moves its world between scenes whatever they hold", () => {
-    expect(named('packages/runtime/src/game/Game.ts', "if (entitiesWith(scene, 'model').length > 0) hold();")).toEqual([
-      'packages/runtime/src/game/Game.ts: names the component type model, whose rules are its own',
-    ]);
-  });
-
-  it('lets Unpack Model name the model it unpacks, and no other type', () => {
-    expect(named('packages/core/src/scene/modelUnpack.ts', "findComponent(scene, id, 'model'); keep('collider');")).toEqual([
-      'packages/core/src/scene/modelUnpack.ts: names the component type collider, whose rules are its own',
-    ]);
-  });
-
-  it('finds none in the tree: the Inspector, the scene commands, the tuning state, the rules and the world read the types', () => {
-    const registries = createCoreRegistries();
-    activateCore(registries);
-    const kernelTypes = new Set<string>(registries.components.values().map(({ id }) => id));
-    const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const);
-
-    expect(typeNameProblems(kernelTypes, sources)).toEqual([]);
-  });
-});
-
-describe('the project, which knows no asset kind', () => {
+describe('the project and the runtime, which know no asset kind', () => {
   const kinds: ReadonlySet<string> = new Set(['texture', 'prefab']);
 
-  it('reports a kind named as a value where projects are scanned, copied and built', () => {
-    expect(kindNameProblems(kinds, [['packages/project/src/build/exportBuild.ts', "if (asset.kind === 'prefab') skip();"]])).toEqual([
-      'packages/project/src/build/exportBuild.ts: names the asset kind prefab, whose backend part is in kinds/',
+  it('reports a kind named as a value where projects are scanned, copied and built, and where a document is drawn and its files are held', () => {
+    expect(kindNameProblems(kinds, [['packages/project/src/game/fromFiles.ts', "if (asset.kind === 'prefab') skip();"]])).toEqual([
+      'packages/project/src/game/fromFiles.ts: names the asset kind prefab, which is its own parts\' to name',
     ]);
     expect(kindNameProblems(kinds, [['packages/project/src/assets/assetScan.ts', 'const VARIANTS = { texture: capOf };']])).toEqual([
-      'packages/project/src/assets/assetScan.ts: names the asset kind texture, whose backend part is in kinds/',
+      'packages/project/src/assets/assetScan.ts: names the asset kind texture, which is its own parts\' to name',
+    ]);
+    expect(kindNameProblems(kinds, [['packages/runtime/src/assets/AssetCache.ts', 'const COSTS = { texture: bytesOf };']])).toEqual([
+      'packages/runtime/src/assets/AssetCache.ts: names the asset kind texture, which is its own parts\' to name',
     ]);
   });
 
@@ -1125,7 +1467,8 @@ describe('the project, which knows no asset kind', () => {
     expect(
       kindNameProblems(kinds, [
         ['packages/project/src/kinds/texture.ts', "export const textureBackend = { id: 'texture' };"],
-        ['packages/project/src/build/exportBuild.ts', 'const prefabs = documentsOf(libraries, prefabKind); // a prefab'],
+        ['packages/runtime/src/assets/imageLoader.ts', "defineAssetLoader({ id: 'texture', load });"],
+        ['packages/project/src/game/fromFiles.ts', 'const prefabs = documentsOf(libraries, prefabKind); // a prefab'],
         ['packages/editor/src/panels/project/face.tsx', "if (asset.kind === 'prefab') draw();"],
       ]),
     ).toEqual([]);
@@ -1137,100 +1480,90 @@ describe('the project, which knows no asset kind', () => {
     const kernelKinds = new Set<string>(registries.assetKinds.values().map(({ id }) => id));
     const sources = files.map((file) => [show(file), readFileSync(file, 'utf8')] as const);
 
-    expect(kernelKinds.size).toBe(8);
+    expect(kernelKinds.size).toBe(2);
     expect(kindNameProblems(kernelKinds, sources)).toEqual([]);
   });
 });
 
-// ------------------------------------------------------------------ scripting
+// ------------------------------------------------- the names in a project's files
 
 /*
- * What a script is given by physics and audio — `this.body`, the collision
- * hooks, `this.audio` — is each one's contribution, registered by it and
- * installed by the script host, which names neither. The host used to: the
- * script API grew a member each time a feature did, and its reserved names and
- * its published typings were written out twice more, in the host and in the
- * main process, where they fell behind. And a host that named a feature would
- * need an edit the day that feature moves into a module of its own.
+ * A field that takes an asset or an entity holds its id, and its name says so.
+ * A light said `mapId` where the nine slots of a material did not, nor a joint
+ * for the body it is held to: whoever wrote a script read an id under a name
+ * that promised the image. From 1.0.0 a name in a file no longer changes, so a
+ * new one is right the first time or wrong for good.
  */
 
-/** The features scripting may not name: those that give scripts their members. */
-const CONTRIBUTORS = /^packages\/runtime\/src\/(physics|audio)\//;
-
-/** The scripting files that import physics or audio, a line each. */
-function scriptingImportProblems(sources: readonly (readonly [path: string, source: string])[]): string[] {
+/** Each field of a schema, however deep, that takes an asset or an entity and is not named for the id it holds. */
+function referenceNameProblems(owner: string, schema: Schema): string[] {
   const problems: string[] = [];
-  for (const [path, source] of sources) {
-    if (!path.startsWith('packages/runtime/src/scripting/')) continue;
-    for (const spec of specifiersIn(source)) {
-      const hit = resolveSpecifier(join(repoRoot, path), spec);
-      if (hit.kind === 'file' && CONTRIBUTORS.test(show(hit.path))) {
-        problems.push(`${path}: imports ${spec}, and scripting names no feature that gives scripts their members`);
-      }
+  const visit = (at: string, name: string, field: SchemaField): void => {
+    const [held, suffix] = field.type === 'list' ? [field.item, 'Ids'] : [field, 'Id'];
+    if ((held.type === 'asset' || held.type === 'entity') && !name.endsWith(suffix)) {
+      problems.push(`${owner}: ${at} holds ${held.type === 'asset' ? 'an asset' : 'an entity'}, and its name does not end in ${suffix}`);
     }
-  }
+    if (held.type === 'object') visitAll(at, held.fields);
+    if (held.type === 'union') {
+      for (const [kind, { fields }] of Object.entries(held.variants)) visitAll(`${at}.${kind}`, fields);
+    }
+  };
+  const visitAll = (at: string, fields: Schema): void => {
+    for (const [name, field] of Object.entries(fields)) visit(at === '' ? name : `${at}.${name}`, name, field);
+  };
+  visitAll('', schema);
   return problems;
 }
 
-describe('scripting', () => {
-  it('reports a file of the script host that imports physics or audio', () => {
-    const found = (source: string) => scriptingImportProblems([['packages/runtime/src/scripting/Probe.ts', source]]);
+describe("the names in a project's files", () => {
+  it('reports a field that takes an asset or an entity and is not named for its id, wherever it sits', () => {
+    const map = { type: 'asset', label: 'Map', kind: 'texture' } as const;
+    const target = { type: 'entity', label: 'Target' } as const;
 
-    expect(found("import type { Collision } from '../physics/PhysicsApi';")).toEqual([
-      'packages/runtime/src/scripting/Probe.ts: imports ../physics/PhysicsApi, and scripting names no feature that gives scripts their members',
+    expect(
+      referenceNameProblems('sparks', {
+        spriteId: map,
+        targetId: target,
+        stepIds: { type: 'list', label: 'Steps', item: target, default: [] },
+        sprite: map,
+        look: { type: 'object', label: 'Look', fields: { bump: map, size: { type: 'number', label: 'Size', default: 1 } } },
+        aim: { type: 'union', label: 'Aim', default: 'at', variants: { at: { label: 'At', fields: { target } } } },
+        steps: { type: 'list', label: 'Steps', item: target, default: [] },
+      }),
+    ).toEqual([
+      'sparks: sprite holds an asset, and its name does not end in Id',
+      'sparks: look.bump holds an asset, and its name does not end in Id',
+      'sparks: aim.at.target holds an entity, and its name does not end in Id',
+      'sparks: steps holds an entity, and its name does not end in Ids',
     ]);
-    expect(found("import { audioOf } from '@three-studio/runtime/audio/audioOf';")).toEqual([
-      'packages/runtime/src/scripting/Probe.ts: imports @three-studio/runtime/audio/audioOf, and scripting names no feature that gives scripts their members',
-    ]);
-    expect(found("import { inputOf } from '../input/inputOf';")).toEqual([]);
   });
 
-  it('finds none in the tree: physics and audio give scripts their members by contribution', () => {
-    expect(scriptingImportProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]))).toEqual([]);
+  it('finds none in what the kernel and the modules register', async () => {
+    const registries = createCoreRegistries();
+    activateCore(registries);
+    for (const { id } of inOrder((await modulesOnDisk()).filter(({ parts }) => parts.includes('core')))) await activatePart(id, 'core', registries);
+
+    expect(registries.components.values().length).toBeGreaterThan(5);
+    expect([
+      ...registries.components.values().flatMap(({ id, schema }) => referenceNameProblems(id, schema)),
+      ...registries.assetKinds.values().flatMap(({ id, settings }) => referenceNameProblems(id, settings)),
+      ...registries.settings.values().flatMap(({ id, field }) => referenceNameProblems('settings', { [id]: field })),
+    ]).toEqual([]);
   });
-});
 
-// ---------------------------------------------------------------------- input
-
-/*
- * `Input` hears the keyboard and the mouse, and keeps virtual axes and keys
- * for whatever sets them. The touch sticks used to live in it — nipplejs, the
- * summoning, the player controller's mode —, so the kernel's input carried one
- * controller's overlay. They are a screen layer of the player controllers now,
- * on their way to the `player-controller` module, and input names none of it.
- */
-
-/** The input files that import the controllers or nipplejs, a line each. */
-function inputImportProblems(sources: readonly (readonly [path: string, source: string])[]): string[] {
-  const problems: string[] = [];
-  for (const [path, source] of sources) {
-    if (!path.startsWith('packages/runtime/src/input/')) continue;
-    for (const spec of specifiersIn(source)) {
-      const hit = resolveSpecifier(join(repoRoot, path), spec);
-      const controller = hit.kind === 'file' && show(hit.path).startsWith('packages/runtime/src/controllers/');
-      if (controller || spec === 'nipplejs' || spec.startsWith('nipplejs/')) {
-        problems.push(`${path}: imports ${spec}, and input holds no player controller's controls`);
-      }
+  /*
+   * A setting is saved under its id, so its owner's name is in the project's
+   * file for good. One that changed hands kept the id of whoever had it first,
+   * and nothing in the file told which module to install.
+   */
+  it("finds a module's settings under its own name", async () => {
+    const strays: string[] = [];
+    for (const { id } of (await modulesOnDisk()).filter(({ parts }) => parts.includes('core'))) {
+      const registries = createCoreRegistries();
+      await activatePart(id, 'core', registries);
+      strays.push(...registries.settings.values().flatMap((setting) => (setting.id.startsWith(`${id}.`) ? [] : [`${id}: ${setting.id}`])));
     }
-  }
-  return problems;
-}
-
-describe('input', () => {
-  it('reports an input file that imports the controllers or nipplejs', () => {
-    const found = (source: string) => inputImportProblems([['packages/runtime/src/input/Probe.ts', source]]);
-
-    expect(found("import { holdTouchControls } from '../controllers/touch';")).toEqual([
-      "packages/runtime/src/input/Probe.ts: imports ../controllers/touch, and input holds no player controller's controls",
-    ]);
-    expect(found("const nipple = await import('nipplejs');")).toEqual([
-      "packages/runtime/src/input/Probe.ts: imports nipplejs, and input holds no player controller's controls",
-    ]);
-    expect(found("import { PressedKeys } from './PressedKeys';")).toEqual([]);
-  });
-
-  it('finds none in the tree: the sticks are a screen layer of the player controllers', () => {
-    expect(inputImportProblems(files.map((file) => [show(file), readFileSync(file, 'utf8')]))).toEqual([]);
+    expect(strays).toEqual([]);
   });
 });
 

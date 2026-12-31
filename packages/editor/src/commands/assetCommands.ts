@@ -1,5 +1,6 @@
 import {
   type AssetEntry,
+  type AssetUsage,
   type CoreRegistries,
   findAssetUsage,
   fixedId,
@@ -7,8 +8,6 @@ import {
   isUsed,
   type SceneDoc,
   totalUses,
-  materialKind,
-  prefabKind,
 } from '@three-studio/core';
 import { defineCommand, type Command, type EditorContext } from './command';
 import { ipcErrorMessage } from './ipcError';
@@ -29,15 +28,9 @@ import type { ViewportServices } from '../viewport/viewportServices';
 async function removeAsset(registries: CoreRegistries, services: ViewportServices, asset: AssetEntry): Promise<void> {
   const { assets, dialogs, notifications, documents } = services;
   const scene = documents.content();
-  const usage = findAssetUsage(
-    registries,
-    asset.id,
-    scene,
-    assets.library(materialKind).documents,
-    assets.library(prefabKind).documents,
-  );
+  const usage = findAssetUsage(registries, asset.id, scene, assets.store.getState().libraries);
 
-  const details = describe(assets, scene, usage);
+  const details = describe(registries, assets, scene, usage);
   const confirmed = await dialogs.askToConfirm({
     title: `Delete "${asset.name}"?`,
     message: isUsed(usage)
@@ -69,10 +62,8 @@ async function removeAsset(registries: CoreRegistries, services: ViewportService
  * has an edge, and this is where it is: **a gesture whose result a caller reads
  * is a function call, not a command**. A command is something a person asked
  * for, dispatched by a menu, a key or a palette — none of which is in a position
- * to do anything with a return value.
- *
- * The command palette would plausibly want "New Folder" one day, and that is
- * the day to reopen this.
+ * to do anything with a return value. Creating a folder is both: `newFolder`
+ * below is the command, which calls the function and drops its answer.
  */
 
 /** Everything under a folder, itself included. */
@@ -218,49 +209,31 @@ export async function showAssetFile(services: ViewportServices, path: string): P
   }
 }
 
-/** One readable line per user, capped: a wall of ids helps nobody decide. */
-function describe(assets: AssetsService, scene: SceneDoc, usage: ReturnType<typeof findAssetUsage>): string[] {
-  const prefabs = assets.library(prefabKind).documents;
-  const lines: string[] = [];
-
-  for (const id of usage.entities.slice(0, 12)) {
-    lines.push(`Object · ${scene.entities.get(id)?.name ?? id}`);
+/** One readable line per user, capped for the objects and for each kind of document: a wall of ids helps nobody decide. */
+function describe(registries: CoreRegistries, assets: AssetsService, scene: SceneDoc, usage: AssetUsage): string[] {
+  const lines = usage.entities.slice(0, 12).map((id) => `Object · ${scene.entities.get(id)?.name ?? id}`);
+  for (const { id: kind, label } of registries.assetKinds.values()) {
+    const ofKind = usage.documents.filter((document) => document.kind === kind);
+    lines.push(...ofKind.slice(0, 6).map(({ assetId }) => `${label} · ${assets.byId(assetId)?.name ?? assetId}`));
   }
-  for (const id of usage.materials.slice(0, 6)) {
-    lines.push(`Material · ${assets.byId(id)?.name ?? id}`);
-  }
-  for (const id of usage.prefabs.slice(0, 6)) {
-    lines.push(`Prefab · ${prefabs.get(id)?.name ?? id}`);
-  }
-  // Never truncated, because there is only ever one of it — and because it is
-  // the use nothing in the viewport points at: an entity that loses a texture
-  // looks wrong, a scene that loses its sky looks like a different scene.
-  if (usage.environment) lines.push(`Environment · ${scene.name}`);
-
-  const shown =
-    Math.min(usage.entities.length, 12) +
-    Math.min(usage.materials.length, 6) +
-    Math.min(usage.prefabs.length, 6) +
-    (usage.environment ? 1 : 0);
-  const hidden = totalUses(usage) - shown;
+  // A line each, so what the lines do not say is what was left out.
+  const hidden = totalUses(usage) - lines.length;
   if (hidden > 0) lines.push(`…and ${hidden} more`);
 
   return lines;
 }
 
 /*
- * The two asset gestures that are commands, declared beside the gestures
- * themselves rather than in a file of their own: this module is 219 lines and
- * the commands are forty, where `sceneFiles.ts` was big enough that its
- * commands earned a module.
+ * The asset gestures that are commands, declared beside the gestures themselves:
+ * the two an asset is the target of, then the three that make something in the
+ * folder the Project panel has open.
  *
- * **Neither removes a divergence, and that is worth saying plainly.** The Edit
- * and scene-file families each found callers guarding in their own words and
- * getting it wrong; here the three call sites already went through one function
- * and asked nothing. What a command buys is that a gesture with an id, a label
- * and a verdict is one the command palette can list and a script can name — and
- * the target-carrying context these two need is the same one the remaining
- * families will use.
+ * **The first two remove no divergence, and that is worth saying plainly.** The
+ * Edit and scene-file families each found callers guarding in their own words
+ * and getting it wrong; here the three call sites already went through one
+ * function and asked nothing. What a command buys is that a gesture with an id,
+ * a label and a verdict is one the command palette can list and a script can
+ * name.
  *
  * **`revealAsset` brings a panel forward, and that is not what Play once did.**
  * Play reached into the dock *as a side effect* of starting the game. Here,
@@ -311,7 +284,18 @@ export const deleteAsset = defineCommand({
   },
 });
 
+/** In the folder the Project panel has open. Writes no scene, so Play does not refuse it. */
+export const newFolder = defineCommand({
+  id: fixedId('command', 'newFolder'),
+  label: () => 'New Folder',
+  can: () => true,
+  run: async ({ services }) => {
+    await createFolder(services, services.assets.store.getState().folder);
+  },
+});
+
 export const ASSET_COMMANDS: readonly Command[] = [
   revealAsset,
   deleteAsset,
+  newFolder,
 ];

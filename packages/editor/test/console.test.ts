@@ -124,7 +124,7 @@ describe('the Console', () => {
       changes += 1;
     });
 
-    service.clearDeviceEntries();
+    service.clearSourced();
     stop();
 
     expect(read()).toEqual([
@@ -140,7 +140,7 @@ describe('the Console', () => {
     service.append('log', 'kept');
     const before = entries();
 
-    service.clearDeviceEntries();
+    service.clearSourced();
 
     expect(entries()).toBe(before);
   });

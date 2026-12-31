@@ -1,9 +1,10 @@
 import { EDITOR_CATEGORY, PROJECT_CATEGORY, fixedId } from '@three-studio/core';
+import { settingsDialog } from '../shell/SettingsDialog';
 import { defineCommand, type Command } from './command';
 
 /*
  * The gestures on the project as a whole: opening another, closing this one,
- * packaging it, its settings. Rows written in the File and Edit menus until
+ * its settings. Rows written in the File and Edit menus until
  * they became commands, so the palette offers them as the menus do.
  */
 
@@ -40,19 +41,12 @@ export const closeProject = defineCommand({
   run: () => window.close(),
 });
 
-export const packageProject = defineCommand({
-  id: fixedId('command', 'packageProject'),
-  label: () => 'Package…',
-  can: () => true,
-  run: (ctx) => ctx.services.ui.openDialog({ kind: 'package' }),
-});
-
 /** Under Edit, where both Unity and Unreal put it. */
 export const projectSettings = defineCommand({
   id: fixedId('command', 'projectSettings'),
   label: () => 'Project Settings…',
   can: () => true,
-  run: (ctx) => ctx.services.ui.openDialog({ kind: 'settings', category: PROJECT_CATEGORY }),
+  run: (ctx) => ctx.services.ui.openDialog(settingsDialog(PROJECT_CATEGORY)),
 });
 
 /**
@@ -65,13 +59,12 @@ export const studioSettings = defineCommand({
   label: () => 'Three Studio Settings…',
   keys: ['Mod+,'],
   can: () => true,
-  run: (ctx) => ctx.services.ui.openDialog({ kind: 'settings', category: EDITOR_CATEGORY }),
+  run: (ctx) => ctx.services.ui.openDialog(settingsDialog(EDITOR_CATEGORY)),
 });
 
 export const PROJECT_COMMANDS: readonly Command[] = [
   openProject,
   closeProject,
-  packageProject,
   projectSettings,
   studioSettings,
 ];

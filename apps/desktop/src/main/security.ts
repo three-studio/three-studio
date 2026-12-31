@@ -17,13 +17,13 @@ const SERVED_SCHEMES = `${ASSET_SCHEME}: ${IMPORT_SCHEME}:`;
  * reach once it is already executing.
  *
  * `blob:` is required in script-src and worker-src — three.js loaders spawn
- * blob workers (DRACO, KTX2) and compiled user scripts are imported as blobs.
+ * blob workers (DRACO, KTX2) and compiled user scripts are loaded as blobs.
  *
  * `'wasm-unsafe-eval'` lets WebAssembly compile, and nothing else: `eval` and
- * `new Function` stay refused. Rapier and meshopt's decoder are WebAssembly.
- * Without it a packaged build started no game, since every Play creates the
- * physics world, and loaded no compressed model — while development, whose
- * policy has `'unsafe-eval'` for Vite, showed nothing wrong.
+ * `new Function` stay refused. The physics solver and meshopt's decoder are
+ * WebAssembly. Without it a packaged build started no game, since every Play
+ * creates the physics world, and loaded no compressed model — while
+ * development, whose policy has `'unsafe-eval'` for Vite, showed nothing wrong.
  */
 const PRODUCTION_CSP = [
   "default-src 'self'",

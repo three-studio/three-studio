@@ -1,24 +1,14 @@
 import { setFlagsFromString } from 'node:v8';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import {
-  conditionHolds,
-  fixedId,
-  isRecord,
-  planFields,
-  type AssetId,
-  type DecodePath,
-  type Decoded,
-  type Diagnostic,
-  type EntityId,
-  type GeometryDef,
-  type Infer,
-  type MaterialDef,
-  type Schema,
-  type SchemaField,
-  type ShownWhen,
-  type Vec2,
-  type Vec3,
-} from '../src/index';
+import { assertDefined } from '../src/assert';
+import { isRecord } from '../src/conform';
+import { unwrap, type DecodePath, type Decoded, type Diagnostic } from '../src/decoded';
+import { conditionHolds, planFields, type Infer, type Schema, type SchemaField, type ShownWhen } from '../src/fieldSchema';
+import { fixedId, type AssetId, type EntityId } from '../src/ids';
+import { stableJson } from '../src/json';
+import type { ComponentDoc, Vec2, Vec3 } from '../src/scene/schema';
+import * as samples from '../../../test/samples/core';
+import { builtInRegistries } from './registries';
 
 /*
  * The schema kernel: a type's fields written once, and what is derived from
@@ -542,7 +532,7 @@ describe('the references of nested data', () => {
     expect(lampPlan.candidates(lampPlan.defaults)).toEqual([]);
   });
 
-  it('are renamed where they name an entity — its fields, and the candidates equal to an id — in a value of their own', () => {
+  it('are renamed where they name an entity — its fields, and the candidates equal to an id — in a value of their own, or the value itself where none is', () => {
     const given = {
       ...lampPlan.defaults,
       follow: target,
@@ -554,7 +544,24 @@ describe('the references of nested data', () => {
 
     expect(renamed).toEqual({ ...given, follow: copy, props: { aim: copy, label: 'hello', count: 2 } });
     expect(given.follow).toBe(target);
-    expect(lampPlan.renameEntities(given, () => undefined)).toEqual(given);
+    expect(lampPlan.renameEntities(given, () => undefined)).toBe(given);
+  });
+
+  it('are taken out where the answer is `null`: a field names none, and what is held by name goes', () => {
+    const byName = planFields({ ...lamp, props: { ...lamp.props, byName: true } });
+    const given = {
+      ...byName.defaults,
+      follow: target,
+      body: { kind: 'tether', to: target },
+      props: { aim: target, cover: other, label: 'hello', count: 2 },
+    } satisfies Infer<typeof lamp>;
+
+    expect(byName.renameEntities(given, (id) => (id === target ? null : undefined))).toEqual({
+      ...given,
+      follow: null,
+      body: { kind: 'tether', to: null },
+      props: { cover: other, label: 'hello', count: 2 },
+    });
   });
 });
 
@@ -589,180 +596,6 @@ describe('the types of nested data', () => {
     }>();
     expectTypeOf(lampPlan.createVariant('body', 'ball')).toEqualTypeOf<Lamp['body']>();
     expectTypeOf<Parameters<typeof lampPlan.createVariant<'body'>>[1]>().toEqualTypeOf<'box' | 'ball' | 'tether'>();
-  });
-
-  /*
-   * A schema the size of a mesh's — thirteen primitives, a 26-field material —
-   * inferring exactly the types the mesh is written with today. It pins the
-   * compiler's cost on the largest schema the kernel types are expected to
-   * describe: `npm run typecheck` is timed with it.
-   */
-  const radiusDetail = {
-    radius: { type: 'number', label: 'Radius', default: 0.5, min: 0, step: 0.05 },
-    detail: { type: 'number', label: 'Detail', default: 0, min: 0, max: 5, step: 1 },
-  } as const;
-  const map = (label: string) => ({ type: 'asset', label, kind: 'texture' }) as const;
-  const meshLike = {
-    geometry: {
-      type: 'union',
-      label: 'Primitive',
-      default: 'box',
-      shown: false,
-      variants: {
-        box: {
-          label: 'Cube',
-          fields: {
-            width: { type: 'number', label: 'Width', default: 1 },
-            height: { type: 'number', label: 'Height', default: 1 },
-            depth: { type: 'number', label: 'Depth', default: 1 },
-            widthSegments: { type: 'number', label: 'Width segments', default: 1 },
-            heightSegments: { type: 'number', label: 'Height segments', default: 1 },
-            depthSegments: { type: 'number', label: 'Depth segments', default: 1 },
-          },
-        },
-        sphere: {
-          label: 'Sphere',
-          fields: {
-            radius: { type: 'number', label: 'Radius', default: 0.5 },
-            widthSegments: { type: 'number', label: 'Width segments', default: 32 },
-            heightSegments: { type: 'number', label: 'Height segments', default: 16 },
-          },
-        },
-        plane: {
-          label: 'Plane',
-          fields: {
-            width: { type: 'number', label: 'Width', default: 10 },
-            height: { type: 'number', label: 'Height', default: 10 },
-            widthSegments: { type: 'number', label: 'Width segments', default: 1 },
-            heightSegments: { type: 'number', label: 'Height segments', default: 1 },
-          },
-        },
-        capsule: {
-          label: 'Capsule',
-          fields: {
-            radius: { type: 'number', label: 'Radius', default: 0.5 },
-            height: { type: 'number', label: 'Height', default: 1 },
-            capSegments: { type: 'number', label: 'Cap segments', default: 8 },
-            radialSegments: { type: 'number', label: 'Radial segments', default: 16 },
-          },
-        },
-        cylinder: {
-          label: 'Cylinder',
-          fields: {
-            radiusTop: { type: 'number', label: 'Radius top', default: 0.5 },
-            radiusBottom: { type: 'number', label: 'Radius bottom', default: 0.5 },
-            height: { type: 'number', label: 'Height', default: 1 },
-            radialSegments: { type: 'number', label: 'Radial segments', default: 24 },
-          },
-        },
-        circle: {
-          label: 'Circle',
-          fields: {
-            radius: { type: 'number', label: 'Radius', default: 0.5 },
-            segments: { type: 'number', label: 'Segments', default: 32 },
-          },
-        },
-        ring: {
-          label: 'Ring',
-          fields: {
-            innerRadius: { type: 'number', label: 'Inner radius', default: 0.25 },
-            outerRadius: { type: 'number', label: 'Outer radius', default: 0.5 },
-            thetaSegments: { type: 'number', label: 'Segments', default: 32 },
-          },
-        },
-        torus: {
-          label: 'Torus',
-          fields: {
-            radius: { type: 'number', label: 'Radius', default: 0.4 },
-            tube: { type: 'number', label: 'Tube', default: 0.15 },
-            radialSegments: { type: 'number', label: 'Radial segments', default: 16 },
-            tubularSegments: { type: 'number', label: 'Tubular segments', default: 48 },
-          },
-        },
-        torusKnot: {
-          label: 'Torus Knot',
-          fields: {
-            radius: { type: 'number', label: 'Radius', default: 0.4 },
-            tube: { type: 'number', label: 'Tube', default: 0.12 },
-            tubularSegments: { type: 'number', label: 'Tubular segments', default: 96 },
-            radialSegments: { type: 'number', label: 'Radial segments', default: 16 },
-            p: { type: 'number', label: 'P', default: 2 },
-            q: { type: 'number', label: 'Q', default: 3 },
-          },
-        },
-        tetrahedron: { label: 'Tetrahedron', fields: radiusDetail },
-        octahedron: { label: 'Octahedron', fields: radiusDetail },
-        dodecahedron: { label: 'Dodecahedron', fields: radiusDetail },
-        icosahedron: { label: 'Icosahedron', fields: radiusDetail },
-      },
-    },
-    material: {
-      type: 'object',
-      label: 'Material',
-      fields: {
-        color: { type: 'color', label: 'Color', default: '#b7b7b7' },
-        roughness: { type: 'number', label: 'Roughness', default: 0.75, min: 0, max: 1 },
-        metalness: { type: 'number', label: 'Metalness', default: 0, min: 0, max: 1 },
-        emissive: { type: 'color', label: 'Emissive', default: '#000000' },
-        emissiveIntensity: { type: 'number', label: 'Emissive intensity', default: 1 },
-        opacity: { type: 'number', label: 'Opacity', default: 1, min: 0, max: 1 },
-        transparent: { type: 'boolean', label: 'Transparent', default: false },
-        wireframe: { type: 'boolean', label: 'Wireframe', default: false },
-        side: {
-          type: 'enum',
-          label: 'Side',
-          default: 'front',
-          options: [
-            { value: 'front', label: 'Front' },
-            { value: 'back', label: 'Back' },
-            { value: 'double', label: 'Double' },
-          ],
-        },
-        colorMap: map('Color map'),
-        normalMap: map('Normal map'),
-        normalScale: { type: 'number', label: 'Normal scale', default: 1, shownWhen: { field: 'normalMap', notEquals: null } },
-        bumpMap: map('Bump map'),
-        bumpScale: { type: 'number', label: 'Bump scale', default: 1, shownWhen: { field: 'bumpMap', notEquals: null } },
-        roughnessMap: map('Roughness map'),
-        metalnessMap: map('Metalness map'),
-        emissiveMap: map('Emissive map'),
-        aoMap: map('AO map'),
-        aoIntensity: { type: 'number', label: 'AO intensity', default: 1, shownWhen: { field: 'aoMap', notEquals: null } },
-        alphaMap: map('Alpha map'),
-        displacementMap: map('Displacement map'),
-        displacementScale: { type: 'number', label: 'Displacement scale', default: 0.1 },
-        displacementBias: { type: 'number', label: 'Displacement bias', default: 0 },
-        tiling: { type: 'vec2', label: 'Tiling', default: [1, 1] },
-        offset: { type: 'vec2', label: 'Offset', default: [0, 0] },
-        wrap: {
-          type: 'enum',
-          label: 'Wrap',
-          default: 'repeat',
-          options: [
-            { value: 'repeat', label: 'Repeat' },
-            { value: 'clamp', label: 'Clamp' },
-            { value: 'mirror', label: 'Mirror' },
-          ],
-        },
-      },
-    },
-  } as const satisfies Schema;
-
-  it('infer, for a schema the size of a mesh\'s, the types written by hand today', () => {
-    const meshPlan = planFields(meshLike);
-
-    expectTypeOf<Infer<typeof meshLike>['geometry']>().toEqualTypeOf<GeometryDef>();
-    expectTypeOf<Infer<typeof meshLike>['material']>().toEqualTypeOf<MaterialDef>();
-    expect(meshPlan.createVariant('geometry', 'torusKnot')).toEqual({
-      kind: 'torusKnot',
-      radius: 0.4,
-      tube: 0.12,
-      tubularSegments: 96,
-      radialSegments: 16,
-      p: 2,
-      q: 3,
-    });
-    expect(Object.keys(meshPlan.defaults.material)).toHaveLength(26);
   });
 });
 
@@ -802,20 +635,20 @@ describe('a tunable field', () => {
 });
 
 describe('an object an asset fills', () => {
-  /** A material its material asset fills, and inside a trim a paint its physics material fills. */
+  /** A tone its signal fills, and inside a trim a paint its tuning fills. */
   const linked = {
-    materialId: { type: 'asset', label: 'Material asset', kind: 'material' },
-    material: {
+    toneId: { type: 'asset', label: 'Tone asset', kind: 'sample.signal' },
+    tone: {
       type: 'object',
-      label: 'Material',
-      linkedBy: 'materialId',
-      fields: { roughness: { type: 'number', label: 'Roughness', default: 1 } },
+      label: 'Tone',
+      linkedBy: 'toneId',
+      fields: { pitch: { type: 'number', label: 'Pitch', default: 1 } },
     },
     trim: {
       type: 'object',
       label: 'Trim',
       fields: {
-        paintId: { type: 'asset', label: 'Paint asset', kind: 'physicsMaterial' },
+        paintId: { type: 'asset', label: 'Paint asset', kind: 'sample.tuning' },
         paint: {
           type: 'object',
           label: 'Paint',
@@ -828,8 +661,8 @@ describe('an object an asset fills', () => {
 
   it('is planned: where it sits, where the asset that fills it sits, that asset\'s kind and the object\'s label', () => {
     expect(planFields(linked).links).toEqual([
-      { object: ['material'], by: ['materialId'], kind: 'material', label: 'Material' },
-      { object: ['trim', 'paint'], by: ['trim', 'paintId'], kind: 'physicsMaterial', label: 'Paint' },
+      { object: ['tone'], by: ['toneId'], kind: 'sample.signal', label: 'Tone' },
+      { object: ['trim', 'paint'], by: ['trim', 'paintId'], kind: 'sample.tuning', label: 'Paint' },
     ]);
     expect(plan.links).toEqual([]);
     expect(lampPlan.links).toEqual([]);
@@ -849,35 +682,163 @@ describe('an object an asset fills', () => {
     } as const satisfies Schema;
 
     expect(planFields(finish).links).toEqual([
-      { object: ['finish', 'paint'], by: ['finish', 'paintId'], kind: 'physicsMaterial', label: 'Paint' },
+      { object: ['finish', 'paint'], by: ['finish', 'paintId'], kind: 'sample.tuning', label: 'Paint' },
     ]);
   });
 
   it('keeps values of its own in the data, as any object does, for when no asset fills it', () => {
     expect(planFields(linked).defaults).toEqual({
-      materialId: null,
-      material: { roughness: 1 },
+      toneId: null,
+      tone: { pitch: 1 },
       trim: { paintId: null, paint: { friction: 0.5 } },
     });
-    expectTypeOf<Infer<typeof linked>['material']>().toEqualTypeOf<{ roughness: number }>();
+    expectTypeOf<Infer<typeof linked>['tone']>().toEqualTypeOf<{ pitch: number }>();
   });
 
   it.each([
-    ['names no field', { material: linked.material }, 'material: linked by "materialId", which is no field of its object'],
+    ['names no field', { tone: linked.tone }, 'tone: linked by "toneId", which is no field of its object'],
     [
       'names a field of an object around it, not of its own',
       {
-        materialId: linked.materialId,
-        trim: { ...linked.trim, fields: { paint: { ...linked.trim.fields.paint, linkedBy: 'materialId' } } },
+        toneId: linked.toneId,
+        trim: { ...linked.trim, fields: { paint: { ...linked.trim.fields.paint, linkedBy: 'toneId' } } },
       },
-      'trim.paint: linked by "materialId", which is no field of its object',
+      'trim.paint: linked by "toneId", which is no field of its object',
     ],
     [
       'names a field that is no asset',
-      { materialId: { type: 'string', label: 'Material asset', default: '' }, material: linked.material },
-      'material: linked by "materialId", which is no asset field',
+      { toneId: { type: 'string', label: 'Tone asset', default: '' }, tone: linked.tone },
+      'tone: linked by "toneId", which is no asset field',
     ],
   ] satisfies [string, Schema, string][])('is refused when its `linkedBy` %s', (_what, bad, message) => {
     expect(() => planFields(bad)).toThrow(message);
+  });
+});
+
+/*
+ * What an instance of a prefab records of an edit, and lays back each time it is
+ * drawn. A field missed, and the instance is not what its author made of it; a
+ * field too many, and what the prefab says of that one no longer reaches it.
+ */
+describe('what an edit changes', () => {
+  const edited = {
+    ...lamp,
+    marks: { type: 'list', label: 'Marks', item: { type: 'number', label: 'Mark', default: 0 }, default: [1, 2] },
+    tuned: { type: 'custom', label: 'Tuned', default: { speed: 3 }, decode: decodeProps, byName: true },
+  } as const satisfies Schema;
+  const editedPlan = planFields(edited);
+
+  it('is said by the path of each field: through objects and what is held by name, the rest one value each', () => {
+    const before = editedPlan.defaults;
+    const after = {
+      ...before,
+      tiling: [1, 2],
+      shadow: { ...before.shadow, bias: 0.5 },
+      body: { kind: 'box', size: [1, 2, 1] },
+      props: { speed: 3 },
+      marks: [1, 3],
+      // A name is whatever a script called it, a dot included.
+      tuned: { speed: 3, 'aim.at': target },
+    } satisfies Infer<typeof edited>;
+    const changes = editedPlan.changes(before, after);
+
+    expect(changes).toEqual({
+      tiling: [1, 2],
+      'shadow.bias': 0.5,
+      body: { kind: 'box', size: [1, 2, 1] },
+      props: { speed: 3 },
+      marks: [1, 3],
+      'tuned.aim.at': target,
+    });
+    expect(editedPlan.withChanges(before, changes)).toEqual(after);
+    expect(editedPlan.changes(before, structuredClone(before))).toEqual({});
+  });
+
+  /** Drawn from a seed: a failure is the same one at each run. */
+  function drawing(seed: number) {
+    let state = seed;
+    const draw = (below: number): number => {
+      state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return Math.floor((state / 2_147_483_648) * below);
+    };
+    const pick = <T>(from: readonly T[]): T => assertDefined(from[draw(from.length)], 'a choice');
+    const fieldsOf = (fields: Schema): Record<string, unknown> =>
+      Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, valueOf(field)]));
+    /** What a program is handed under a name, which may hold a dot. */
+    const named = (): Record<string, unknown> => ({ [pick(['aim', 'aim.at', 'speed'])]: pick([draw(99), target, [1, draw(9), 0]]) });
+    const valueOf = (field: SchemaField): unknown => {
+      switch (field.type) {
+        case 'number':
+          return draw(1000) / 8;
+        case 'boolean':
+          return draw(2) === 0;
+        case 'string':
+          return `text ${draw(100)}`;
+        case 'color':
+          return `#${draw(0x1000000).toString(16).padStart(6, '0')}`;
+        case 'vec2':
+          return [draw(9), draw(9)];
+        case 'vec3':
+          return [draw(9), draw(9), draw(9)];
+        case 'enum':
+          return pick(field.options).value;
+        case 'asset':
+        case 'entity':
+          return draw(3) === 0 ? null : pick([target, other]);
+        case 'object':
+          return fieldsOf(field.fields);
+        case 'union': {
+          const [kind, { fields }] = pick(Object.entries(field.variants));
+          return { kind, ...fieldsOf(fields) };
+        }
+        case 'list':
+          return Array.from({ length: draw(3) }, () => valueOf(field.item));
+        case 'custom':
+          // The two there are: what a program is handed, by name, and what an instance says of its entities.
+          return field.byName ? named() : { [target]: { name: `${draw(99)}` } };
+      }
+    };
+    /** `value` with a field in three drawn again, an object's one by one. A name is added or written over, never taken out. */
+    const edit = (fields: Schema, value: object): Record<string, unknown> =>
+      Object.fromEntries(
+        Object.entries(fields).map(([key, field]) => {
+          const held: unknown = Reflect.get(value, key);
+          if (field.type === 'object' && isRecord(held)) return [key, edit(field.fields, held)];
+          if (draw(3) > 0) return [key, held];
+          return [key, field.type === 'custom' && field.byName && isRecord(held) ? { ...held, ...named() } : valueOf(field)];
+        }),
+      );
+    return { fieldsOf, edit };
+  }
+
+  it('makes the same component again whatever its type, read back from a file too, and touches no other field of what its prefab became', () => {
+    const registries = builtInRegistries();
+    samples.activate(registries);
+    const { fieldsOf, edit } = drawing(20_261_225);
+
+    for (const definition of registries.components.values()) {
+      const made = (values: Record<string, unknown>): ComponentDoc =>
+        unwrap(definition.decode({ ...values, id: 'c1', type: definition.id }, []), definition.id);
+      for (let round = 0; round < 50; round += 1) {
+        const before = made(fieldsOf(definition.schema));
+        const after = made(edit(definition.schema, before));
+        const changes = definition.changes(before, after);
+        const read: unknown = JSON.parse(stableJson(changes));
+
+        expect(definition.withChanges(before, changes)).toEqual(after);
+        // A file sorts its keys.
+        expect(isRecord(read) && definition.withChanges(before, read)).toEqual(after);
+
+        const since = made(edit(definition.schema, before));
+        const drawn = definition.withChanges(since, changes);
+        expect(Object.keys(changes)).toEqual(expect.arrayContaining(Object.keys(definition.changes(since, drawn))));
+
+        // Each entity it names taken out, and said apart: together they are the component.
+        const nameless = definition.renameEntities(after, () => null);
+        expect(definition.entities(nameless).filter((id) => id !== null)).toEqual([]);
+        expect(definition.candidates(nameless)).not.toContain(target);
+        expect(definition.withChanges(nameless, definition.changes(nameless, after))).toEqual(after);
+      }
+    }
   });
 });

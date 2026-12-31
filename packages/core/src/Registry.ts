@@ -15,13 +15,21 @@ import type { Disposable } from './disposable';
 export class Registry<Id extends string, Entry extends { readonly id: Id }> {
   private readonly entries = new Map<Id, Entry>();
   /**
-   * The entries in registration order, as one array rebuilt on each change, so
-   * a caller listing them per render or per file allocates nothing.
+   * The entries in order, as one array rebuilt on each change, so a caller
+   * listing them per render or per file allocates nothing.
    */
   private listed: readonly Entry[] = [];
 
-  /** `kind` names what it holds, for the refusal: `'component type'`, `'importer'`. */
-  constructor(private readonly kind: string) {}
+  /**
+   * `kind` names what it holds, for the refusal: `'component type'`,
+   * `'importer'`. `orderOf` reads the rank its entries declare, where their
+   * order is seen or felt: left to registration, a module's would always come
+   * after the kernel's, and a built-in would move the day it became a module.
+   */
+  constructor(
+    private readonly kind: string,
+    private readonly orderOf?: (entry: Entry) => number,
+  ) {}
 
   /**
    * Files `entry` under its own id. Throws when the id is taken: two modules
@@ -36,7 +44,7 @@ export class Registry<Id extends string, Entry extends { readonly id: Id }> {
       throw new Error(`The ${this.kind} "${entry.id}" is already registered.`);
     }
     this.entries.set(entry.id, entry);
-    this.listed = [...this.entries.values()];
+    this.list();
 
     let registered = true;
     return {
@@ -44,7 +52,7 @@ export class Registry<Id extends string, Entry extends { readonly id: Id }> {
         if (!registered) return;
         registered = false;
         this.entries.delete(entry.id);
-        this.listed = [...this.entries.values()];
+        this.list();
       },
     };
   }
@@ -53,8 +61,15 @@ export class Registry<Id extends string, Entry extends { readonly id: Id }> {
     return this.entries.get(id);
   }
 
-  /** Registration order. The same array until the next registration or disposal. */
+  /** By the rank they declare, else in registration order. The same array until the next registration or disposal. */
   values(): readonly Entry[] {
     return this.listed;
+  }
+
+  private list(): void {
+    const { orderOf } = this;
+    const entries = [...this.entries.values()];
+    // Stable: two of one rank keep the order they registered in.
+    this.listed = orderOf === undefined ? entries : entries.sort((a, b) => orderOf(a) - orderOf(b));
   }
 }

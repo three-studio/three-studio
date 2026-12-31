@@ -1,20 +1,18 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  RecordReader,
   checks,
-  fixedId,
   formatDiagnostics,
   nullable,
   oneOf,
-  RecordReader,
   unwrap,
   versionRefusal,
-  type AssetId,
-  type Decoded,
   type DecodePath,
+  type Decoded,
   type Diagnostic,
-  type EntityId,
-  type Vec3,
-} from '../src/index';
+} from '../src/decoded';
+import { fixedId, type AssetId, type EntityId } from '../src/ids';
+import type { Vec3 } from '../src/scene/schema';
 
 /*
  * What every decoder shares: the leaf checks, the reader a decoder written by
@@ -156,8 +154,8 @@ describe('a record reader', () => {
     expect(decoded).toEqual({
       ok: false,
       diagnostics: [
-        { code: 'field.unexpected', message: 'is no field this build reads', path: ['lamp', 'extra'] },
-        { code: 'field.unexpected', message: 'is no field this build reads', path: ['lamp', 'inner', 'deeper'] },
+        { code: 'field.unexpected', message: 'is no field this version reads', path: ['lamp', 'extra'] },
+        { code: 'field.unexpected', message: 'is no field this version reads', path: ['lamp', 'inner', 'deeper'] },
       ],
     });
   });
@@ -214,7 +212,7 @@ describe('a version refusal', () => {
       diagnostics: [
         {
           code: 'format.version',
-          message: 'written in format 3; this build reads format 4 and does not convert it',
+          message: 'written in format 3; this version reads format 4 and does not convert it',
           path: ['version'],
         },
       ],
@@ -223,7 +221,7 @@ describe('a version refusal', () => {
 
   it('says so when the file states no version at all', () => {
     expect(versionRefusal(undefined, 4)).toMatchObject({
-      diagnostics: [{ message: 'written in no format this build knows (found undefined); this build reads format 4 and does not convert it' }],
+      diagnostics: [{ message: 'written in no format this version knows (found undefined); this version reads format 4 and does not convert it' }],
     });
   });
 });
@@ -267,7 +265,7 @@ describe('unwrap', () => {
 
   it('throws the refusal in words, for a caller that cannot go on without the file', () => {
     expect(() => unwrap(versionRefusal(3, 4), 'project.json')).toThrow(
-      'project.json\nversion: written in format 3; this build reads format 4 and does not convert it',
+      'project.json\nversion: written in format 3; this version reads format 4 and does not convert it',
     );
   });
 });

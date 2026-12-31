@@ -23,12 +23,10 @@ interface Change {
   readonly revision: number;
   /** `'*'` means everything: a document was loaded, or the table was replaced. */
   readonly entities: ReadonlySet<EntityId> | '*';
-  readonly environment: boolean;
 }
 
 export interface Changes {
   readonly entities: ReadonlySet<EntityId> | '*';
-  readonly environment: boolean;
   /** Pass this back as `since` next time. */
   readonly revision: number;
 }
@@ -86,21 +84,17 @@ function affectedEntities(patches: readonly Patch[]): {
   entities: Set<EntityId>;
   /** Set where no entity can be named: a table was replaced, or a segment is no id. */
   everything: boolean;
-  environment: boolean;
   structural: boolean;
   component: boolean;
 } {
   const entities = new Set<EntityId>();
   let everything = false;
-  let environment = false;
   let structural = false;
   let component = false;
 
   for (const patch of patches) {
     const [root, second, third] = patch.path;
-    if (root === 'environment') {
-      environment = true;
-    } else if (root === 'components' || root === 'unknownComponents') {
+    if (root === 'components' || root === 'unknownComponents') {
       /*
        * `['components', <type>, <entityId>, <componentId>, …]` — the entity is
        * at index **2**, not 1. Reading it from 1 would name a component type and
@@ -168,7 +162,7 @@ function affectedEntities(patches: readonly Patch[]): {
     }
   }
 
-  return { entities, everything, environment, structural, component };
+  return { entities, everything, structural, component };
 }
 
 export function createRevisionLog(): RevisionLog {
@@ -184,12 +178,12 @@ export function createRevisionLog(): RevisionLog {
   return {
     note(patches) {
       const touched = affectedEntities(patches);
-      append({ entities: touched.everything ? '*' : touched.entities, environment: touched.environment });
+      append({ entities: touched.everything ? '*' : touched.entities });
       return { structural: touched.structural, component: touched.component };
     },
 
     noteWholeDocument() {
-      append({ entities: '*', environment: true });
+      append({ entities: '*' });
     },
 
     since(revision) {
@@ -198,21 +192,17 @@ export function createRevisionLog(): RevisionLog {
 
       // Nothing kept from that far back — or nothing kept at all, in a window
       // that has just opened. Either way the honest answer is "re-read".
-      if (oldest === undefined) {
-        return { entities: revision === current ? new Set() : '*', environment: false, revision: current };
-      }
-      if (revision < oldest - 1) return { entities: '*', environment: true, revision: current };
+      if (oldest === undefined) return { entities: revision === current ? new Set() : '*', revision: current };
+      if (revision < oldest - 1) return { entities: '*', revision: current };
 
       const entities = new Set<EntityId>();
       let everything = false;
-      let environment = false;
       for (const entry of entries) {
         if (entry.revision <= revision) continue;
         if (entry.entities === '*') everything = true;
         else for (const id of entry.entities) entities.add(id);
-        environment ||= entry.environment;
       }
-      return { entities: everything ? '*' : entities, environment, revision: current };
+      return { entities: everything ? '*' : entities, revision: current };
     },
   };
 }

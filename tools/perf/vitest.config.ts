@@ -5,7 +5,7 @@ import { threeWebgpuAlias, workspaceAliases } from '../../workspace-aliases';
 /*
  * The harness itself, which `npm run perf` runs — not `npm test`, which runs
  * its unit tests in `test/` with everything else. A run launches the
- * production editor some thirty times, so it gets a worker of its own, one
+ * production editor some sixty times, so it gets a worker of its own, one
  * scenario after another, and timeouts in minutes.
  */
 export default defineConfig({

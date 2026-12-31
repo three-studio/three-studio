@@ -307,7 +307,7 @@ export async function revertCurrentScene(registries: CoreRegistries, services: V
     services.documents.load(saved, services.documents.store.getState().scene.selection);
     // Said again: the file can point at what the session had dealt with — an
     // entity removed since, whose asset is gone, comes back with it.
-    reportBrokenReferences(registries, services.documents, services.assets.store.getState().manifest);
+    void reportBrokenReferences(registries, services);
   } catch (cause) {
     report(services, cause, 'Could not revert the scene');
   }
@@ -317,10 +317,9 @@ export async function revertCurrentScene(registries: CoreRegistries, services: V
  * Shows the scene's own settings: the Inspector's pane with nothing selected.
  *
  * Out of Prefab Mode first, saving the open prefabs: with a prefab open that
- * pane belongs to the prefab's document, whose environment is scratch and
- * whose Name field is gone. The game keeps running — nothing here replaces the
- * document. The Inspector comes forward through `panelFocus`; this does not
- * reach into the dock.
+ * pane is empty. The game keeps running — nothing here replaces the document.
+ * The Inspector comes forward through `panelFocus`; this does not reach into the
+ * dock.
  */
 export async function showSceneSettings(services: ViewportServices): Promise<void> {
   try {

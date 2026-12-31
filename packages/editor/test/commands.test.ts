@@ -2,7 +2,6 @@ import {
   PROJECT_FORMAT_VERSION,
   createEmptyScene,
   createEntity,
-  createMeshEntity,
   createPrefabInstance,
   defaultSettings,
   emptyManifest,
@@ -19,23 +18,14 @@ import {
   prefabKind,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { addEntity, groupSelection } from '../src/commands/sceneCommands';
 import { contextFor, contextForAsset, contextForScene, currentContext, defineCommand } from '../src/commands/command';
 import { paletteEntries } from '../src/shell/palette';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { captureConsole, seed, testServices, seedDocuments } from './services';
 import { deleteAsset, revealAsset } from '../src/commands/assetCommands';
-import {
-  captureDevices,
-  copyDeviceLink,
-  launchOnDevices,
-  openDevicePage,
-  stopDeviceServer,
-  toggleDeviceStats,
-  toggleForceWebGL,
-  toggleLiveReload,
-} from '../src/commands/deviceCommands';
 import {
   addEmpty,
   deleteSelected,
@@ -46,7 +36,6 @@ import {
   toggleVisibility,
   undo,
 } from '../src/commands/editCommands';
-import { runExport } from '../src/commands/exportCommands';
 import { play, playFullScreen, stepFrame, stop, togglePause } from '../src/commands/playCommands';
 import {
   applyPrefabOverrides,
@@ -59,8 +48,8 @@ import {
   selectPrefabInstances,
   unpackPrefab,
 } from '../src/commands/prefabCommands';
-import { closeProject, openProject, packageProject, projectSettings } from '../src/commands/projectCommands';
-import { resetLayout, saveLayout, togglePhysicsDebug } from '../src/commands/viewCommands';
+import { closeProject, openProject, projectSettings } from '../src/commands/projectCommands';
+import { overlayToggle, resetLayout, saveLayout } from '../src/commands/viewCommands';
 import {
   deleteScene,
   duplicateScene,
@@ -75,7 +64,7 @@ import {
   setStartScene,
 } from '../src/commands/sceneFileCommands';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const services = testServices({ registries });
 
 /*
@@ -107,7 +96,7 @@ beforeEach(() => {
 
 /** A locked cube, selected. Everything below is a question about it. */
 function lockedAndSelected(): EntityId {
-  const cube = createMeshEntity('box');
+  const cube = samples.boxEntity();
   const id = addEntity(services.documents, cube);
   services.documents.mutate('Lock', (draft) => {
     const entity = draft.entities.get(id);
@@ -133,8 +122,8 @@ describe('one answer per gesture, whoever asks', () => {
   });
 
   it('groups an unlocked selection, so the refusal is about the lock', () => {
-    const first = addEntity(services.documents, createMeshEntity('box'));
-    const second = addEntity(services.documents, createMeshEntity('sphere'));
+    const first = addEntity(services.documents, samples.boxEntity());
+    const second = addEntity(services.documents, samples.boxEntity());
     services.documents.select([first, second]);
 
     expect(group.can(context())).toBe(true);
@@ -182,7 +171,7 @@ describe('the registry itself', () => {
     expect(undo.can(context())).toBe(false);
     expect(undo.label(context())).toBe('Undo');
 
-    addEntity(services.documents, createMeshEntity('box'));
+    addEntity(services.documents, samples.boxEntity());
     expect(undo.can(context())).toBe(true);
     // The label names the gesture it would take back, as every editor does.
     expect(undo.label(context())).toContain('Add');
@@ -232,13 +221,21 @@ describe('a command whose code throws', () => {
 
 describe("an overlay's toggle, made from the overlay", () => {
   it('is always able, checked once run, and unchecked again', () => {
-    expect(togglePhysicsDebug.can(context())).toBe(true);
-    expect(togglePhysicsDebug.label(context())).toBe('Physics');
-    expect(togglePhysicsDebug.checked?.(context())).toBe(false);
-    togglePhysicsDebug.run(context());
-    expect(togglePhysicsDebug.checked?.(context())).toBe(true);
-    togglePhysicsDebug.run(context());
-    expect(togglePhysicsDebug.checked?.(context())).toBe(false);
+    const undrawn = (): never => {
+      throw new Error('no game to draw it over');
+    };
+    const toggle = overlayToggle(
+      { id: fixedId('worldOverlay', 'sample.heat'), create: undrawn },
+      { id: fixedId('command', 'sample.toggleHeat'), label: 'Heat' },
+    );
+
+    expect(toggle.can(context())).toBe(true);
+    expect(toggle.label(context())).toBe('Heat');
+    expect(toggle.checked?.(context())).toBe(false);
+    toggle.run(context());
+    expect(toggle.checked?.(context())).toBe(true);
+    toggle.run(context());
+    expect(toggle.checked?.(context())).toBe(false);
   });
 });
 
@@ -307,7 +304,7 @@ describe('a gesture aimed at an asset', () => {
 describe('the two prefab menus ask one question', () => {
   /** A cube that is an instance of prefab `p1`, selected, with no overrides yet. */
   async function instanceOfAPrefab(): Promise<EntityId> {
-    const id = addEntity(services.documents, createMeshEntity('box'));
+    const id = addEntity(services.documents, samples.boxEntity());
     services.documents.mutate('Instance', (draft) => {
       putComponent(draft, id, createPrefabInstance(PREFAB));
     });
@@ -361,7 +358,7 @@ describe('the two prefab menus ask one question', () => {
   });
 
   it('offers nothing on an entity that is not an instance', () => {
-    services.documents.select([addEntity(services.documents, createMeshEntity('box'))]);
+    services.documents.select([addEntity(services.documents, samples.boxEntity())]);
 
     for (const command of [
       applyPrefabOverrides,
@@ -385,7 +382,7 @@ describe('hiding is a target and nothing else, which is what makes it a command'
     // is added, because `addEntity` selects what it creates.
     expect(toggleVisibility.can(context())).toBe(false);
 
-    const id = addEntity(services.documents, createMeshEntity('box'));
+    const id = addEntity(services.documents, samples.boxEntity());
     const ctx = contextFor(registries, services, [id]);
     expect(toggleVisibility.can(ctx)).toBe(true);
     expect(toggleVisibility.label(ctx)).toBe('Hide');
@@ -400,8 +397,8 @@ describe('hiding is a target and nothing else, which is what makes it a command'
   });
 
   it('refuses a selection of several, because the gesture is one row', () => {
-    const first = addEntity(services.documents, createMeshEntity('box'));
-    const second = addEntity(services.documents, createMeshEntity('sphere'));
+    const first = addEntity(services.documents, samples.boxEntity());
+    const second = addEntity(services.documents, samples.boxEntity());
 
     // Hiding a whole selection would need one `mutate` over all of it; looping
     // would write an undo entry per object. No caller asks for it yet.
@@ -518,8 +515,8 @@ describe('Set as Start Scene', () => {
 
 describe('rename is a command that finishes', () => {
   it('puts the entity into edit, and the one the context names', () => {
-    const selected = addEntity(services.documents, createMeshEntity('box'));
-    const clicked = addEntity(services.documents, createMeshEntity('sphere'));
+    const selected = addEntity(services.documents, samples.boxEntity());
+    const clicked = addEntity(services.documents, samples.boxEntity());
     services.documents.select([selected]);
 
     // The old `run` read the window's selection and ignored the context it was
@@ -534,8 +531,8 @@ describe('rename is a command that finishes', () => {
   });
 
   it('refuses a selection of several, because one field edits one name', () => {
-    const first = addEntity(services.documents, createMeshEntity('box'));
-    const second = addEntity(services.documents, createMeshEntity('sphere'));
+    const first = addEntity(services.documents, samples.boxEntity());
+    const second = addEntity(services.documents, samples.boxEntity());
 
     expect(rename.can(contextFor(registries, services, [first, second]))).toBe(false);
     expect(rename.can(contextFor(registries, services, [first]))).toBe(true);
@@ -571,11 +568,6 @@ describe('the palette is a view over the registry, not a feature', () => {
     // The palette itself always can, and it is the only one here that does not
     // need a document, a project or a selection.
     expect(offered).toContain('openCommandPalette');
-    // Live reload and the launch options are settings of Three Studio's,
-    // known before the server has said anything: each toggle always acts.
-    for (const command of [toggleLiveReload, toggleDeviceStats, toggleForceWebGL]) {
-      expect(offered, command.id).toContain(command.id);
-    }
     for (const command of [
       undo,
       deleteSelected,
@@ -584,16 +576,7 @@ describe('the palette is a view over the registry, not a feature', () => {
       revertScene,
       sceneSettings,
       revealScene,
-      runExport,
       deleteAsset,
-      // A launch serves the open project, and a server stops with it.
-      launchOnDevices,
-      stopDeviceServer,
-      // A link exists only while the server runs.
-      copyDeviceLink,
-      openDevicePage,
-      // A frame is a running device's, which only the server can name.
-      captureDevices,
     ]) {
       expect(offered, command.id).not.toContain(command.id);
     }
@@ -605,11 +588,10 @@ describe('the palette is a view over the registry, not a feature', () => {
   it('never lists two rows that read alike, so a row says which gesture it runs', () => {
     // A project open and an entity selected: the state where the most commands act.
     seed(services.project.store, { summary: { name: 'Palette', path: '/projects/palette', lastOpenedAt: 1 } });
-    services.documents.select([addEntity(services.documents, createMeshEntity('box'))]);
+    services.documents.select([addEntity(services.documents, samples.boxEntity())]);
 
     const labels = paletteEntries(registries, context()).map((entry) => entry.label);
-    expect(labels).toContain('Package…');
-    expect(labels).toContain('Package with Active Profile');
+    expect(labels).toContain('Project Settings…');
     expect(labels.filter((label, index) => labels.indexOf(label) !== index)).toEqual([]);
   });
 });
@@ -710,9 +692,9 @@ describe('transport', () => {
 describe('the gestures that were rows of the menus', () => {
   /** A cube, an instance of a prefab the project holds, and what the instance produces. */
   function placed(): { cube: EntityId; crate: EntityId; produced: EntityId } {
-    const inside = createMeshEntity('box');
+    const inside = samples.boxEntity();
     seedDocuments(services.assets, prefabKind, new Map([[PREFAB, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB }]]));
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const instance = createEntity('Crate', [createPrefabInstance(PREFAB)]);
     services.documents.load(sceneWith([cube, instance]));
     return { cube: cube.entity.id, crate: instance.entity.id, produced: instancedId(instance.entity.id, inside.entity.id) };
@@ -720,7 +702,7 @@ describe('the gestures that were rows of the menus', () => {
 
   it('offers the project’s and the view’s always, with nothing open', () => {
     seed(services.project.store, { summary: null, sceneId: null, scenes: [] });
-    for (const command of [openProject, closeProject, packageProject, projectSettings, resetLayout, saveLayout]) {
+    for (const command of [openProject, closeProject, projectSettings, resetLayout, saveLayout]) {
       expect(command.can(context()), command.id).toBe(true);
     }
   });

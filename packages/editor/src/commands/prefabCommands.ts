@@ -1,15 +1,15 @@
 import {
-  applyPrefabOverride,
-  assertDefined,
   type AssetId,
   collectDescendants,
   componentsOf,
+  copyUnknownComponentsOf,
   type CoreRegistries,
   createEntity,
   createEntityId,
   createPrefabInstance,
   deleteComponent,
   dropComponentsOf,
+  eachComponent,
   type EntityDoc,
   type EntityId,
   expandPrefabs,
@@ -22,10 +22,16 @@ import {
   instanceOwnerOf,
   isEntityId,
   PREFAB_ID_SEPARATOR,
+  type PrefabDoc,
   prefabFromEntities,
+  type PrefabInstanceComponent,
   prefabInstanceOf,
   prefabVariantOf,
+  putComponent,
+  renamedId,
   renameEntityReferences,
+  sameData,
+  type SceneDoc,
   setComponentsOf,
   splitInstancedId,
   prefabKind,
@@ -35,6 +41,29 @@ import type { NotificationsService } from '../services/notifications';
 import type { ViewportServices } from '../viewport/viewportServices';
 import { revealAsset } from './assetCommands';
 import { defineCommand, type Command, type EditorContext } from './command';
+import { foldIntoPrefab, keptOnInstance, mergeOverrides, recordRenamed } from './prefabOverrides';
+
+/**
+ * Has what `scene` names, and what is `drawn` from its prefabs, follow its
+ * entities to what they are called from now on. What names none of them is not
+ * written: it stays the very component it was, and nothing drawn from it is
+ * made again.
+ */
+function followRenamed(
+  registries: CoreRegistries,
+  scene: SceneDoc,
+  drawn: SceneDoc,
+  draft: SceneDoc,
+  renamed: ReadonlyMap<EntityId, EntityId>,
+): void {
+  for (const [entityId, component] of eachComponent(scene)) {
+    const definition = registries.components.get(component.type);
+    const followed = definition?.renameEntities(component, (id) => renamedId(renamed, id)) ?? component;
+    if (followed !== component) putComponent(draft, entityId, followed);
+  }
+  // Over the instances just written, which say it already where it was theirs.
+  recordRenamed(registries, drawn, draft, renamed);
+}
 
 /**
  * Turns a selected entity and its children into a prefab asset, and replaces
@@ -45,7 +74,11 @@ import { defineCommand, type Command, type EditorContext } from './command';
  * it. Leaving the original as loose entities would mean editing the prefab did
  * nothing to the thing you made it from, which nobody expects.
  */
-export async function createPrefabFromEntity(services: ViewportServices, entityId: EntityId): Promise<void> {
+export async function createPrefabFromEntity(
+  registries: CoreRegistries,
+  services: ViewportServices,
+  entityId: EntityId,
+): Promise<void> {
   const { assets, dialogs, notifications, documents } = services;
   const scene = documents.content();
   const entity = scene.entities.get(entityId);
@@ -61,10 +94,21 @@ export async function createPrefabFromEntity(services: ViewportServices, entityI
 
   try {
     const prefab = prefabFromEntities(name, scene, entityId);
+    const { scene: before } = documents.expanded();
+    // An instance it takes in may draw from its own prefab's file what names an
+    // entity taken in with it. Said here, each instance of this one names its own.
+    recordRenamed(registries, before, prefab, new Map([...prefab.entities.keys()].map((id) => [id, id])));
+    const overrides = keptOnInstance(registries, before, prefab);
     const assetId = await assets.createDocument(prefabKind, name, prefab, prefab.id);
     // The prefab as this window read its file back, which is what an undo
     // finds there unless something changed it since.
     const created = assets.library(prefabKind).documents.get(assetId) ?? prefab;
+    // What each of its entities is called once the instance draws it, the one it
+    // is made of included: the instance takes that one's id and none of what it
+    // carried, so a rope tied to a crate would be left holding no body.
+    const renamed = new Map([...prefab.entities.keys()].map((id) => [id, instancedId(entityId, id)]));
+    const content = documents.content();
+    const { scene: drawn } = documents.expanded();
 
     documents.mutate(
       'Create prefab',
@@ -72,6 +116,7 @@ export async function createPrefabFromEntity(services: ViewportServices, entityI
         const target = draft.entities.get(entityId);
         if (!target) return;
 
+        followRenamed(registries, content, drawn, draft, renamed);
         // The sub-tree lives in the asset now; the scene keeps one entity that
         // points at it, and the transform that says where it stands.
         for (const id of collectDescendants(draft, entityId)) {
@@ -82,7 +127,7 @@ export async function createPrefabFromEntity(services: ViewportServices, entityI
         // Dropped first, and not only replaced: what the entity carried of a
         // type this build does not define went into the prefab with the rest.
         dropComponentsOf(draft, entityId);
-        setComponentsOf(draft, entityId, [createPrefabInstance(assetId)]);
+        setComponentsOf(draft, entityId, [{ ...createPrefabInstance(assetId), overrides }]);
       },
       {
         // Undoing the creation has to take the file back too, or the project
@@ -94,7 +139,14 @@ export async function createPrefabFromEntity(services: ViewportServices, entityI
       },
     );
 
-    notifications.push({ kind: 'success', title: `Prefab "${name}" created`, description: entity.name });
+    notifications.push({
+      kind: 'success',
+      title: `Prefab "${name}" created`,
+      description:
+        Object.keys(overrides).length === 0
+          ? entity.name
+          : 'What it names of this scene stays on this instance: a new one starts without it.',
+    });
   } catch (cause) {
     notifications.push({
       kind: 'error',
@@ -230,62 +282,39 @@ export async function applyInstanceOverrides(
     return;
   }
 
-  const count = Object.keys(component.overrides).length;
-  if (count === 0) {
-    notifications.push({ kind: 'info', title: 'No overrides to apply' });
-    return;
-  }
-
-  const before = structuredClone(prefab);
-  const after = structuredClone(prefab);
-  for (const [localId, override] of idMapOf(component.overrides, isEntityId)) {
-    // A key with a path is about something a prefab *this* prefab places, so it
-    // belongs on that placement rather than on an entity here — pushed one
-    // level in, where the next expansion will read it.
-    const nested = splitInstancedId(localId);
-    if (nested !== null) {
-      const inner = after.entities.has(nested.owner) ? prefabInstanceOf(after, nested.owner) : undefined;
-      if (inner) inner.overrides[nested.local] = structuredClone(override);
-      continue;
-    }
-
-    const entity = after.entities.get(localId);
-    if (!entity) continue; // The prefab was restructured; drop the stale override.
-
-    setComponentsOf(
-      after,
-      localId,
-      applyPrefabOverride(registries, entity, componentsOf(registries, after, localId), override),
+  const { scene: drawn } = documents.expanded();
+  const { after, applied, kept, namesScene, refused } = foldIntoPrefab(registries, drawn, prefab, entityId, component);
+  if (!sameData(kept, component.overrides)) {
+    documents.mutate(
+      'Apply prefab overrides',
+      (draft) => {
+        const target = draft.entities.has(entityId) ? prefabInstanceOf(draft, entityId) : undefined;
+        // What the prefab took goes: it is the prefab's value now, and an
+        // override that repeats what it overrides is the thing that later looks
+        // like a change nobody made.
+        if (target) target.overrides = kept;
+      },
+      // One step. Writing the asset and clearing what it replaced is one action
+      // to the user, and two entries would need two Cmd+Z to undo cleanly.
+      { writes: [{ kind: prefabKind.id, asset: assetId, name: prefab.name, before: prefab, after }] },
     );
-    // Where the root sits is the placement, not the shape: applying it would
-    // move every instance of the prefab to wherever this one happens to stand.
-    // Unity draws the line in the same place, and on the same side of scale —
-    // how big the thing is belongs to the prefab.
-    if (localId === after.root) {
-      const original = assertDefined(before.entities.get(localId), 'the prefab root before its overrides').transform;
-      entity.transform = { ...entity.transform, position: original.position, rotation: original.rotation };
-    }
   }
-
-  documents.mutate(
-    'Apply prefab overrides',
-    (draft) => {
-      const target = draft.entities.has(entityId) ? prefabInstanceOf(draft, entityId) : undefined;
-      // Cleared, not kept: they are the prefab's values now, and an override
-      // that repeats what it overrides is the thing that later looks like a
-      // change nobody made.
-      if (target) target.overrides = {};
-    },
-    // One step. Writing the asset and clearing what it replaced is one action
-    // to the user, and two entries would need two Cmd+Z to undo cleanly.
-    { writes: [{ kind: prefabKind.id, asset: assetId, name: before.name, before, after }] },
-  );
 
   const instances = findPrefabInstances(assetId, scene).length;
+  const sent =
+    applied === 0 ? null : `${applied} override${applied === 1 ? '' : 's'}, now on ${instances} instance${instances === 1 ? '' : 's'}.`;
+  const types = [...refused].map((type) => {
+    const known = registries.components.get(type);
+    return known ? `${known.label} (no longer fits)` : `${type} (module not installed)`;
+  });
+  const left = types.length === 0 ? null : `What it changes of ${types.join(', ')} stays on this instance.`;
+  const named = namesScene ? 'What names this scene stays on this instance.' : null;
   notifications.push({
-    kind: 'success',
-    title: `Applied to "${prefab.name}"`,
-    description: `${count} override${count === 1 ? '' : 's'}, now on ${instances} instance${instances === 1 ? '' : 's'}.`,
+    kind: left ? 'warning' : sent ? 'success' : 'info',
+    title: sent ? `Applied to "${prefab.name}"` : `Nothing to apply to "${prefab.name}"`,
+    description:
+      [sent, left, named].filter((line) => line !== null).join(' ') ||
+      'The prefab already says the same, except where this instance stands.',
   });
 }
 
@@ -358,11 +387,31 @@ export function overridesOf(documents: DocumentsService, entityId: EntityId): Re
 }
 
 /**
+ * The types this editor lacks the module of whose components, held by `prefab`,
+ * only that module could bring into the scene: the instance changes one, and
+ * folding the change in takes its type; or the scene holds some of another
+ * version, where its file records one per type. The others go as found.
+ */
+function typesNeedingTheirModule(scene: SceneDoc, prefab: PrefabDoc, { overrides }: PrefabInstanceComponent): string[] {
+  return [...prefab.unknownComponents]
+    .filter(([type, { version, components }]) => {
+      const here = scene.unknownComponents.get(type);
+      const atAnotherVersion = here !== undefined && here.components.size > 0 && here.version !== version;
+      return [...components].some(([localId, held]) => {
+        const changed = overrides[localId]?.components ?? {};
+        return atAnotherVersion || [...held.keys()].some((id) => Object.hasOwn(changed, id));
+      });
+    })
+    .map(([type]) => type);
+}
+
+/**
  * Replaces an instance with ordinary entities, as Unity's "Unpack Prefab" does.
  *
  * One-way on purpose. The contents stop following the asset, which is the point
  * — the alternative, a link that is sometimes live, is the thing nobody can
- * reason about later.
+ * reason about later. So nothing may be lost on the way: the instance that led
+ * to it is gone, and what cannot be kept refuses the gesture instead.
  */
 export function unpackPrefabInstance(
   registries: CoreRegistries,
@@ -385,6 +434,16 @@ export function unpackPrefabInstance(
     return;
   }
 
+  const needed = typesNeedingTheirModule(scene, prefab, component);
+  if (needed.length > 0) {
+    notifications.push({
+      kind: 'warning',
+      title: `Could not unpack "${prefab.name}"`,
+      description: `Bringing its ${needed.join(', ')} components into the scene takes their module, which is not installed.`,
+    });
+    return;
+  }
+
   // Expanded with the same function the runtime uses, on a scene holding only
   // this instance. Rebuilding the walk here would be a second implementation
   // of the thing that decides what an instance looks like.
@@ -397,6 +456,15 @@ export function unpackPrefabInstance(
     (entity) => instanceOwnerOf(entity.id) === entityId,
   );
 
+  // What this instance says of a prefab further in goes on the placement it is
+  // reached through, which stays an instance and expands from what it holds.
+  for (const [path, override] of idMapOf(component.overrides, isEntityId)) {
+    const inside = splitInstancedId(path);
+    const placement = inside === null ? undefined : prefabInstanceOf(expanded, instancedId(entityId, inside.owner));
+    if (inside === null || placement === undefined) continue;
+    placement.overrides[inside.local] = mergeOverrides(placement.overrides[inside.local], override);
+  }
+
   // One level, as Unity's "Unpack Prefab" does — a prefab this one places stays
   // an instance. Its contents are still in `owned`, and re-expand from the
   // component the host keeps, so writing them out too would double them.
@@ -404,37 +472,26 @@ export function unpackPrefabInstance(
     .filter((entity) => prefabInstanceOf(expanded, entity.id) !== undefined)
     .map((entity) => `${entity.id}${PREFAB_ID_SEPARATOR}`);
   const produced = owned.filter((entity) => !nestedHosts.some((h) => entity.id.startsWith(h)));
+  const { scene: drawn } = documents.expanded();
 
   documents.mutate('Unpack prefab', (draft) => {
     const target = draft.entities.get(entityId);
     if (!target) return;
-
-    // The instance component goes; everything else the author put on the host
-    // stays, which is what "unpack" means.
-    for (const instance of findComponents(draft, entityId, 'prefabInstance')) {
-      deleteComponent(draft, entityId, instance.id);
-    }
 
     // Fresh ids. An expanded id names the instance it came from, and these
     // entities no longer belong to one — keeping it would leave every reader of
     // `instanceOwnerOf` pointing at an instance that does not exist any more.
     const renamed = new Map(produced.map((entity) => [entity.id, createEntityId()]));
     const rename = (id: EntityId) => renamed.get(id) ?? id;
-    // What the unpacked entities name among themselves follows them: a door's
-    // hinge named `host/frame`, an id gone with the instance. Inside a prefab
-    // one of them places, `host/inner/leaf` follows its host's new id, where it
-    // will expand.
-    const follow = (id: EntityId): EntityId | undefined => {
-      const exact = renamed.get(id);
-      if (exact !== undefined) return exact;
-      for (const [from, to] of renamed) {
-        if (!id.startsWith(`${from}${PREFAB_ID_SEPARATOR}`)) continue;
-        // What follows `from/`: the path inside the instance, itself an id.
-        const inside = id.slice(from.length + PREFAB_ID_SEPARATOR.length);
-        return isEntityId(inside) ? instancedId(to, inside) : undefined;
-      }
-      return undefined;
-    };
+    // Before the instance goes: it may name its own contents, and written after
+    // it would be back.
+    followRenamed(registries, scene, drawn, draft, renamed);
+
+    // The instance component goes; everything else the author put on the host
+    // stays, which is what "unpack" means.
+    for (const instance of findComponents(draft, entityId, 'prefabInstance')) {
+      deleteComponent(draft, entityId, instance.id);
+    }
 
     for (const entity of produced) {
       const copy: EntityDoc = structuredClone(entity);
@@ -443,17 +500,26 @@ export function unpackPrefabInstance(
       copy.children = copy.children.map(rename);
       draft.entities.set(copy.id, copy);
       // Read from the expansion, not from the draft: these entities only exist
-      // in the expanded scene, and their components with them. The walk that
-      // renames them copies them too.
+      // in the expanded scene, and their components with them, made for this
+      // gesture alone.
+      //
+      // What they name among themselves follows them: a door's hinge named
+      // `host/frame`, an id gone with the instance. Inside a prefab one of them
+      // places, `host/inner/leaf` follows its host's new id, where it will expand.
       setComponentsOf(
         draft,
         copy.id,
-        renameEntityReferences(registries, componentsOf(registries, expanded, entity.id), follow),
+        renameEntityReferences(registries, componentsOf(registries, expanded, entity.id), (id) => renamedId(renamed, id)),
       );
 
       // Appended, never assigned: whatever the author parented under the
       // instance is already in `children` and is not ours to drop.
       if (entity.parent === entityId) target.children.push(copy.id);
+    }
+    // From the prefab: an expansion is what is drawn, and carries no component
+    // of a type nobody here defines.
+    for (const localId of prefab.entities.keys()) {
+      copyUnknownComponentsOf(prefab, localId, draft, rename(instancedId(entityId, localId)));
     }
   });
 
@@ -509,7 +575,7 @@ export const createPrefab = defineCommand({
   can: (ctx) => only(ctx) !== undefined,
   run: async (ctx) => {
     const entityId = only(ctx);
-    if (entityId !== undefined) await createPrefabFromEntity(ctx.services, entityId);
+    if (entityId !== undefined) await createPrefabFromEntity(ctx.registries, ctx.services, entityId);
   },
 });
 

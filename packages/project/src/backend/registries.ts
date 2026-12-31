@@ -1,8 +1,7 @@
 import { Registry, combineDisposables, createCoreRegistries, type ChannelId, type Disposable } from '@three-studio/core';
-import { SCRIPT_CHANNELS } from '@three-studio/host-api';
 import { KERNEL_KIND_BACKENDS } from '../kinds';
 import type { ProjectRegistries } from '../kinds/kindBackend';
-import { serveChannel, type ServedChannel } from './channel';
+import type { ServedChannel } from './channel';
 
 /**
  * What a project's side of the app knows by registration: what a project is
@@ -21,18 +20,6 @@ export function createBackendRegistries(): BackendRegistries {
   return { ...createCoreRegistries(), assetKindBackends: new Registry('asset kind backend'), channels: new Registry('channel') };
 }
 
-/** The kernel's own: the scripts' channels, each the open project's to answer. */
-const CHANNELS: readonly ServedChannel[] = [
-  serveChannel(SCRIPT_CHANNELS.build, ({ host }) => host.project().buildScripts()),
-  serveChannel(SCRIPT_CHANNELS.create, ({ host }, name) => host.project().createScript(name)),
-  // Text, checked by its channel, and written to one file of the open project:
-  // what the window generated, or whatever a script made up.
-  serveChannel(SCRIPT_CHANNELS.writeTypings, ({ host }, text) => host.project().writeScriptTypings(text)),
-];
-
 export function activateBackend(registries: BackendRegistries): Disposable {
-  return combineDisposables([
-    ...CHANNELS.map((channel) => registries.channels.register(channel)),
-    ...KERNEL_KIND_BACKENDS.map((part) => registries.assetKindBackends.register(part)),
-  ]);
+  return combineDisposables(KERNEL_KIND_BACKENDS.map((part) => registries.assetKindBackends.register(part)));
 }

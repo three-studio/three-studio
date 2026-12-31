@@ -1,4 +1,5 @@
 import type { ViewportServices } from '../viewport/viewportServices';
+import type { ReadonlyStore } from './store';
 import type { ViewportService } from './viewport';
 
 /**
@@ -28,19 +29,15 @@ export interface EditorServices extends ViewportServices {
  * view is open, so a closed menu costs nothing, where the menu bar's eight
  * subscriptions re-rendered it at every selection, lock and project change.
  *
- * The audio and shortcuts services keep no store. A module's own state is not
- * here either, keyed by the services as it is: a menu built when it opens reads
- * it then, and a view that shows it follows the module's own store.
+ * The shortcuts service keeps no store.
  */
 export function watchServices(services: EditorServices, listener: () => void): () => void {
-  const stores: readonly { subscribe(listener: () => void): () => void }[] = [
+  const stops = [
     services.play.store,
     services.documents.store,
     services.project.store,
     services.assets.store,
     services.import.store,
-    services.scripts.store,
-    services.devices.store,
     services.layout.store,
     services.ui.store,
     services.notifications.store,
@@ -48,9 +45,14 @@ export function watchServices(services: EditorServices, listener: () => void): (
     services.console.store,
     services.settings.store,
     services.viewport.store,
-  ];
-  const stops = stores.map((store) => store.subscribe(listener));
+    ...contributedStores(services),
+  ].map((store) => store.subscribe(listener));
   return () => {
     for (const stop of stops) stop();
   };
+}
+
+/** The stores of the modules' services, for what asks modules' code and names none of it. */
+export function contributedStores(services: EditorServices): readonly ReadonlyStore<unknown>[] {
+  return services.contributed.flatMap(({ store }) => store ?? []);
 }

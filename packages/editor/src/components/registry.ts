@@ -18,17 +18,17 @@ import type { ComponentHelper } from '../viewport/overlay/ComponentHelper';
  * The dot an entity gets in the viewport when it draws nothing of its own, and
  * where it ranks when the entity carries several types that want one.
  *
- * Lowest priority wins. It is a decision about *this* display and not about the
+ * Lowest `order` wins. It is a decision about *this* display and not about the
  * types — a camera outranks a light because a camera rig is what an author is
  * looking for when both sit on one entity — which is why it is not the
- * hierarchy's `HierarchyIcon.priority` and must not be made to be. Those are
+ * hierarchy's `HierarchyIcon.order` and must not be made to be. Those are
  * two displays and they stay two decisions.
  */
 export interface EntityMarker {
   readonly color: number;
   /** Radius the marker aims for on screen, in pixels. */
   readonly pixels: number;
-  readonly priority: number;
+  readonly order: number;
 }
 
 /**
@@ -79,7 +79,7 @@ export interface EntityOverlay {
 
 /**
  * The icon a type gives its entity's row in the Hierarchy, and where it ranks
- * when the entity carries several types that have one. Lowest priority wins.
+ * when the entity carries several types that have one. Lowest `order` wins.
  *
  * The icon itself and not a name for it, so that a type defined outside this
  * package brings its own. A type that registers none does not decide a row: a
@@ -91,5 +91,5 @@ export interface EntityOverlay {
 export interface HierarchyIcon {
   readonly id: ComponentTypeId;
   readonly icon: Icon;
-  readonly priority: number;
+  readonly order: number;
 }

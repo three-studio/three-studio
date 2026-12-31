@@ -47,7 +47,7 @@ export type DecodePath = readonly (string | number)[];
  * - `key.mismatch`: an id that is not the key it is filed under;
  * - `table.unversioned`: a file's component table with no version recorded, or a version with no table.
  */
-export const DIAGNOSTIC_CODES = [
+const DIAGNOSTIC_CODES = [
   'format.version',
   'field.missing',
   'field.invalid',
@@ -116,7 +116,7 @@ export function missing(path: DecodePath): Diagnostic {
  * wrote, and saving the file back without it would lose that work in silence.
  */
 export function unexpected(path: DecodePath): Diagnostic {
-  return { code: 'field.unexpected', message: 'is no field this build reads', path };
+  return { code: 'field.unexpected', message: 'is no field this version reads', path };
 }
 
 // ------------------------------------------------------------------ the checks
@@ -423,7 +423,7 @@ const isPathStep = (value: unknown): value is string | number => typeof value ==
 const pathCheck: Check<DecodePath> = listOf({ expected: 'a key or an index', is: isPathStep, standIn: '' });
 
 /** One fault, as a reply carries it to a window. */
-export function decodeDiagnostic(value: unknown, path: DecodePath = []): Decoded<Diagnostic> {
+function decodeDiagnostic(value: unknown, path: DecodePath = []): Decoded<Diagnostic> {
   const fault = new RecordReader(value, path);
   return fault.done({
     code: fault.read('code', oneOf(DIAGNOSTIC_CODES)),
@@ -499,13 +499,13 @@ export function versionRefusal(
 ): Extract<Decoded<never>, { readonly ok: false }> {
   const written = isUsableNumber(found)
     ? `written in format ${found}`
-    : `written in no format this build knows (found ${shown(found)})`;
+    : `written in no format this version knows (found ${shown(found)})`;
   return {
     ok: false,
     diagnostics: [
       {
         code: 'format.version',
-        message: `${written}; this build reads format ${reads} and does not convert it`,
+        message: `${written}; this version reads format ${reads} and does not convert it`,
         path: [...path, 'version'],
       },
     ],
@@ -530,8 +530,8 @@ export function formatDiagnostics(file: string, diagnostics: readonly Diagnostic
 
 /**
  * The value read, or an `Error` carrying the refusal in words: for a caller
- * that cannot go on without the file — a scene switch in a running game, an
- * export — and has nowhere to show diagnostics but the error it raises.
+ * that cannot go on without the file — a scene switch in a running game, a
+ * build — and has nowhere to show diagnostics but the error it raises.
  */
 export function unwrap<T>(decoded: Decoded<T>, file: string): T {
   if (decoded.ok) return decoded.value;

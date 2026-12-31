@@ -24,7 +24,7 @@ export interface SettingsState {
 
 /**
  * The window's settings, read by their handles: what the edit view, Play,
- * Package… and every page of the settings read, so that none of them decodes
+ * a module's dialog and every page of the settings read, so that none of them decodes
  * a settings JSON for itself.
  */
 export interface SettingsService {

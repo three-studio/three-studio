@@ -1,4 +1,5 @@
-import type { AssetId, EntityId, SettingsCategoryId } from '@three-studio/core';
+import type { AssetId, EntityId } from '@three-studio/core';
+import type { ComponentType } from 'react';
 import { createStore } from 'zustand';
 import { selectSelection, type DocumentsService } from './documents';
 import type { ReadonlyStore } from './store';
@@ -73,8 +74,15 @@ export interface UiState {
   readonly inspectedAsset: AssetId | null;
 }
 
-/** The dialogs a command opens: the settings on one of their pages, or Package…. */
-export type EditorDialog = { readonly kind: 'settings'; readonly category: SettingsCategoryId } | { readonly kind: 'package' };
+/**
+ * A dialog, handed over whole by the command that opens it. Nothing registers
+ * one: nothing lists the dialogs, and whoever opens one already holds it.
+ */
+export interface EditorDialog {
+  /** Named in the Console if it throws. */
+  readonly id: string;
+  readonly component: ComponentType<{ readonly onClose: () => void }>;
+}
 
 /** The window's chrome as gestures ask for it: a row renamed, the palette, a panel brought forward, a dialog. */
 export interface UiService {
@@ -87,6 +95,7 @@ export interface UiService {
   closePalette(): void;
   requestSceneSettings(): void;
   requestConsole(): void;
+  /** Shows a dialog, in place of the one already up. */
   openDialog(dialog: EditorDialog): void;
   closeDialog(): void;
   /** Shows an asset in the Inspector, the documents' selection cleared; `null` for none. */

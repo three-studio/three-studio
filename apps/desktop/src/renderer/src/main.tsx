@@ -1,4 +1,9 @@
+import * as audioCore from '@three-studio/audio/core';
+import * as audioEditor from '@three-studio/audio/editor';
+import * as audioRuntime from '@three-studio/audio/runtime';
 import { activateCore } from '@three-studio/core';
+import * as devicesCore from '@three-studio/devices/core';
+import * as devicesEditor from '@three-studio/devices/editor';
 import {
   Root,
   activateEditor,
@@ -6,12 +11,32 @@ import {
   createEditorServices,
   type EditorRegistries,
 } from '@three-studio/editor';
+import * as environmentCore from '@three-studio/environment/core';
+import * as environmentEditor from '@three-studio/environment/editor';
+import * as environmentRuntime from '@three-studio/environment/runtime';
 import type { StudioBridge } from '@three-studio/host-api';
 import * as particlesCore from '@three-studio/particles/core';
 import * as particlesEditor from '@three-studio/particles/editor';
 import * as particlesRuntime from '@three-studio/particles/runtime';
+import * as physicsCore from '@three-studio/physics/core';
+import * as physicsEditor from '@three-studio/physics/editor';
+import * as physicsRuntime from '@three-studio/physics/runtime';
+import * as playerControllerCore from '@three-studio/player-controller/core';
+import * as playerControllerEditor from '@three-studio/player-controller/editor';
+import * as projectBuildCore from '@three-studio/project-build/core';
+import * as projectBuildEditor from '@three-studio/project-build/editor';
+import * as playerControllerRuntime from '@three-studio/player-controller/runtime';
+import * as render3dCore from '@three-studio/render3d/core';
+import * as render3dEditor from '@three-studio/render3d/editor';
+import * as render3dRuntime from '@three-studio/render3d/runtime';
 import { activateRuntime } from '@three-studio/runtime';
+import * as scriptingCore from '@three-studio/scripting/core';
+import * as scriptingEditor from '@three-studio/scripting/editor';
+import * as scriptingRuntime from '@three-studio/scripting/runtime';
 import { OverlayProvider, createOverlayStack } from '@three-studio/ui';
+import * as waterCore from '@three-studio/water/core';
+import * as waterEditor from '@three-studio/water/editor';
+import * as waterRuntime from '@three-studio/water/runtime';
 import '@fontsource-variable/inter';
 import './styles.css';
 import type { ReactNode } from 'react';
@@ -43,11 +68,36 @@ if (!container) throw new Error('#root is missing from index.html');
 function editorRegistries(): EditorRegistries {
   const registries = createEditorRegistries();
   activateCore(registries);
+  audioCore.activate(registries);
+  devicesCore.activate(registries);
   particlesCore.activate(registries);
+  projectBuildCore.activate(registries);
+  render3dCore.activate(registries);
+  environmentCore.activate(registries);
+  physicsCore.activate(registries);
+  playerControllerCore.activate(registries);
+  scriptingCore.activate(registries);
+  waterCore.activate(registries);
   activateRuntime(registries);
+  audioRuntime.activate(registries);
   particlesRuntime.activate(registries);
+  render3dRuntime.activate(registries);
+  environmentRuntime.activate(registries);
+  physicsRuntime.activate(registries);
+  playerControllerRuntime.activate(registries);
+  scriptingRuntime.activate(registries);
+  waterRuntime.activate(registries);
   activateEditor(registries);
+  audioEditor.activate(registries);
+  devicesEditor.activate(registries);
   particlesEditor.activate(registries);
+  projectBuildEditor.activate(registries);
+  render3dEditor.activate(registries);
+  environmentEditor.activate(registries);
+  physicsEditor.activate(registries);
+  playerControllerEditor.activate(registries);
+  scriptingEditor.activate(registries);
+  waterEditor.activate(registries);
   return registries;
 }
 

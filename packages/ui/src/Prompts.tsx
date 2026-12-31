@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Floating } from './Floating';
+import { focusAndSelect } from './focusAndSelect';
 import { useOverlay } from './overlays';
 
 export interface TextPromptOptions {
@@ -45,16 +46,21 @@ export function TextPrompt({
   onSubmit: (value: string) => void;
   onCancel: () => void;
 }) {
-  const [value, setValue] = useState('');
+  // Kept with the question it answers, so that the next one opens on its own
+  // proposal, and from its first render: a field filled by an effect took the
+  // keyboard while still empty, with nothing in it to select.
+  const [typed, setTyped] = useState<{ readonly prompt: TextPromptOptions; readonly value: string } | null>(null);
+  const field = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    setValue(prompt?.defaultValue ?? '');
-  }, [prompt]);
+  // On each question rather than as the field mounts: one asked over another
+  // finds the field already there.
+  useLayoutEffect(() => focusAndSelect(field.current), [prompt]);
 
   useOverlay('modal', cancel, prompt !== null);
 
   if (!prompt) return null;
 
+  const value = typed?.prompt === prompt ? typed.value : (prompt.defaultValue ?? '');
   const error = prompt.validate?.(value) ?? null;
   const canConfirm = value.trim() !== '' && error === null;
 
@@ -77,11 +83,10 @@ export function TextPrompt({
 
         {prompt.label && <label className="mb-1 block text-2xs text-ink-muted">{prompt.label}</label>}
         <input
-          ref={(element) => element?.focus({ preventScroll: true })}
+          ref={field}
           value={value}
           placeholder={prompt.placeholder}
-          onChange={(event) => setValue(event.target.value)}
-          onFocus={(event) => event.currentTarget.select()}
+          onChange={(event) => setTyped({ prompt, value: event.target.value })}
           className="w-full rounded-sm bg-surface-3 px-2 py-1.5 text-ink outline-none focus:ring-1 focus:ring-accent"
         />
 

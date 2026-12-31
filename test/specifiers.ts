@@ -2,8 +2,8 @@ import { assertDefined } from '@three-studio/core';
 
 /*
  * How a test reads what a source file imports, without running it: the
- * architecture test's rules, and the probe module's test, which holds it to the
- * entry points a module may use.
+ * architecture test's rules, the packages' manifests, and the probe module's
+ * test, which holds it to the entry points a module may use.
  */
 
 /*
@@ -37,4 +37,10 @@ export function specifiersIn(src: string): string[] {
     }
   }
   return found;
+}
+
+/** The package a bare specifier names: `three/webgpu` is `three`, `@scope/name/deep` is `@scope/name`. */
+export function packageOf(spec: string): string {
+  const segments = spec.split('/');
+  return (spec.startsWith('@') ? segments.slice(0, 2) : segments.slice(0, 1)).join('/');
 }

@@ -37,6 +37,11 @@ export class EntityChannel<Event> {
     for (let i = 0; i < listening.length; i += 1) listening[i]?.(event);
   }
 
+  /** Whether anybody listens on `entityId`. */
+  isListened(entityId: EntityId): boolean {
+    return this.listeners.has(entityId);
+  }
+
   /** The entities somebody listens on, in the order each was first listened on. */
   listenedEntities(): readonly EntityId[] {
     return [...this.listeners.keys()];

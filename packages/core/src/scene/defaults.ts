@@ -1,33 +1,13 @@
-import { createCameraEntity } from '../components/camera/defaults';
-import { createLightEntity } from '../components/light/defaults';
-import { createMeshComponent } from '../components/mesh/defaults';
 import { SCENE_FORMAT_VERSION } from '../constants';
 import { createSceneId } from '../ids';
-import { setComponentsOf } from './components';
-import { createEntity } from './entity';
-import { createEnvironment } from './environment';
-import { createGeometry } from './geometry';
-import { createMaterial } from './material';
-
-/*
- * What is left once every component type owns its own factories, and the
- * environment its schema: the two ways to make a whole scene.
- *
- * No rule here is about a particular type any more. `createStarterScene` still
- * names three of them, and has to: a starter scene *is* a ground, a sun, a sky
- * and a camera, and a version of it that named no type would be an empty one.
- * What went was the last thing that named a type in order to *decide*
- * something — `isPlaceable`, which asked whether a light was ambient. The
- * types answer that themselves now; see `ComponentDefinition.placeable`.
- *
- * The slice imports point at each `<type>/defaults.ts` and never at its
- * `index.ts`: an index is the type's definition, and the core's activation list
- * is the one place that imports it.
- */
+import type { CoreRegistries } from '../registries';
+import { insertEntity } from './graph';
 import type { SceneDoc } from './schema';
+import type { StarterDefinition } from './starter';
 
 /**
- * A scene as the editor creates one: nothing in it but its environment.
+ * A scene with nothing in it: what Prefab Mode, a world and a test start from.
+ * A person's starts from what each core part gives it (`createNewScene`).
  *
  * New scenes used to start with an empty entity called `Scene` at the root,
  * where scripts that belong to the level rather than to a thing in it were
@@ -54,42 +34,22 @@ export function createEmptyScene(name = 'Main'): SceneDoc {
     components: new Map(),
     unknownComponents: new Map(),
     rootOrder: [],
-    environment: createEnvironment(),
   };
 }
 
-/** Scene a brand new project opens with: a ground plane, a light and a camera. */
-export function createStarterScene(): SceneDoc {
-  const scene = createEmptyScene();
+/** The scene a brand new project opens with: what each core part has it start with, every scene or that one alone. */
+export function createStarterScene({ starters }: Pick<CoreRegistries, 'starters'>): SceneDoc {
+  return startedWith(createEmptyScene(), starters.values());
+}
 
-  // A slab rather than a rotated plane. A plane would look the same, but its
-  // entity carries a -90° rotation, and a rotated static body makes the
-  // character controller lose part of a sideways move — measurably, and only
-  // sideways. An unrotated box has none of that, and matches what other engines
-  // ship as a default floor.
-  const ground = createEntity('Ground', [
-    {
-      ...createMeshComponent('box'),
-      geometry: { ...createGeometry('box'), width: 40, height: 1, depth: 40 },
-      material: createMaterial('#6f7378'),
-      // The ground receives shadows but has nothing above it to cast onto.
-      castShadow: false,
-    },
-  ]);
-  ground.entity.transform.position = [0, -0.5, 0];
+/** Any other new scene: what each core part has every scene start with. */
+export function createNewScene({ starters }: Pick<CoreRegistries, 'starters'>, name: string): SceneDoc {
+  return startedWith(createEmptyScene(name), starters.values().filter(({ scenes }) => scenes === 'every'));
+}
 
-  const sun = createLightEntity('directional');
-  const sky = createLightEntity('hemisphere');
-  const camera = createCameraEntity();
-  for (const component of camera.components) {
-    if (component.type === 'camera') component.isMain = true;
-  }
-
-  for (const template of [ground, sun, sky, camera]) {
-    scene.entities.set(template.entity.id, template.entity);
-    setComponentsOf(scene, template.entity.id, template.components);
-    scene.rootOrder.push(template.entity.id);
+function startedWith(scene: SceneDoc, starters: readonly StarterDefinition[]): SceneDoc {
+  for (const starter of starters) {
+    for (const template of starter.entities()) insertEntity(scene, template);
   }
   return scene;
 }
-

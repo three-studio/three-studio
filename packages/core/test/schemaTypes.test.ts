@@ -23,7 +23,7 @@ const EVERY_KIND = {
       { value: 'fly', label: 'Fly' },
     ],
   },
-  sound: { type: 'asset', label: 'Sound', kind: 'audio' },
+  image: { type: 'asset', label: 'Image', kind: 'texture' },
   target: { type: 'entity', label: 'Target' },
   shadow: { type: 'object', label: 'Shadow', fields: { bias: { type: 'number', label: 'Bias', default: 0 } } },
   shape: {
@@ -50,7 +50,7 @@ describe('a schema as text', () => {
         '  readonly size: readonly [number, number];',
         '  readonly offset: readonly [number, number, number];',
         '  readonly mode: "walk" | "fly";',
-        '  readonly sound: string | null;',
+        '  readonly image: string | null;',
         '  readonly target: string | null;',
         '  readonly shadow: {',
         '    readonly bias: number;',

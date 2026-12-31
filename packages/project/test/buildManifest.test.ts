@@ -11,13 +11,15 @@ import {
   type AssetSettings,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { assembleManifest, type ManifestContents, type ShippedAsset } from '../src/build/manifest';
+import * as samples from '../../../test/samples/core';
+import { assembleManifest, type ManifestContents, type ShippedAsset } from '../src/game/manifest';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
- * The assembly is what an export and a device launch have in common: two
+ * The assembly is what a build and a device launch have in common: two
  * callers deciding what ships, one function deciding what `build.json` says
  * about it. Pinned here without a disk, since nothing it does needs one.
  */
@@ -47,6 +49,7 @@ function asset(
 function contents(overrides: Partial<ManifestContents> = {}): ManifestContents {
   return {
     title: 'Game',
+    modules: null,
     settings: {},
     scenes: [{ id: fixedId('scene', 'main'), name: 'Main', path: 'scenes/main.json' }],
     assets: [],
@@ -59,41 +62,42 @@ function contents(overrides: Partial<ManifestContents> = {}): ManifestContents {
 describe('assembling build.json', () => {
   it('writes the same bytes whatever order the project was read in', () => {
     // The tables used to follow the order the scan met the files in, which is
-    // the order the volume lists a folder in: the same project exported on two
+    // the order the volume lists a folder in: the same project built on two
     // machines showed a diff in a build that had not changed.
     const a = { entry: asset(fixedId('asset', 'tex-a'), 'texture', 'assets/textures/a.png'), path: 'textures/a.1.png' };
     const b = { entry: asset(fixedId('asset', 'tex-b'), 'texture', 'assets/textures/b.png'), path: 'textures/b.2.png' };
-    const stone = { version: 1, material: { color: '#a' } };
-    const ice = { version: 1, material: { friction: 0 } };
+    // What a document holds is passed on as it is: its kind alone reads it.
+    const crate = { version: 1, name: 'Crate' };
+    const slow = { version: 1, values: { gain: 0 } };
 
     // Each kind and each document in one order, and in the other: a record keeps the order it was filled in.
     const one = assembleManifest(
       contents({
         assets: [a, b],
-        libraries: { material: { 'mat-a': stone, 'mat-b': stone }, physicsMaterial: { 'pm-a': ice, 'pm-b': ice } },
+        libraries: { prefab: { 'pr-a': crate, 'pr-b': crate }, 'sample.tuning': { 'tn-a': slow, 'tn-b': slow } },
         bundles: new Map([
           ['prefab', 'prefabs.1.bin'],
-          ['script', 'scripts.2.mjs'],
+          ['sample.program', 'programs.2.json'],
         ]),
       }),
     );
     const other = assembleManifest(
       contents({
         assets: [b, a],
-        libraries: { physicsMaterial: { 'pm-b': ice, 'pm-a': ice }, material: { 'mat-b': stone, 'mat-a': stone } },
+        libraries: { 'sample.tuning': { 'tn-b': slow, 'tn-a': slow }, prefab: { 'pr-b': crate, 'pr-a': crate } },
         bundles: new Map([
-          ['script', 'scripts.2.mjs'],
+          ['sample.program', 'programs.2.json'],
           ['prefab', 'prefabs.1.bin'],
         ]),
       }),
     );
     expect(JSON.stringify(other)).toBe(JSON.stringify(one));
-    expect(Object.keys(one.libraries)).toEqual(['material', 'physicsMaterial']);
-    expect(Object.keys(one.libraries['physicsMaterial'] ?? {})).toEqual(['pm-a', 'pm-b']);
+    expect(Object.keys(one.libraries)).toEqual(['prefab', 'sample.tuning']);
+    expect(Object.keys(one.libraries['sample.tuning'] ?? {})).toEqual(['tn-a', 'tn-b']);
   });
 
   it('leaves out a kind with nothing to ship, and is read back whole by the player’s decoder', () => {
-    const build = assembleManifest(contents({ libraries: { material: {}, prefab: { crate: { version: 3 } } } }));
+    const build = assembleManifest(contents({ modules: ['trails', 'sparks'], libraries: { 'sample.tuning': {}, prefab: { crate: { version: 3 } } } }));
     expect(build.libraries).toEqual({ prefab: { crate: { version: 3 } } });
     expect(build.bundles).toEqual({});
     expect(unwrap(decodeBuildManifest(JSON.parse(JSON.stringify(build))), 'build.json')).toEqual(build);
@@ -103,7 +107,7 @@ describe('assembling build.json', () => {
     const texture = defaultSettings(registries, 'texture', 'brick.png');
     // An image whose file name does not say how it stores light: its settings do.
     const gain: AssetSettings = { ...textureKind.create(), encoding: 'ultrahdr' };
-    const beep = asset(fixedId('asset', 'beep'), 'audio', 'assets/audio/beep.wav');
+    const beep = asset(fixedId('asset', 'beep'), 'sample.signal', 'assets/signals/beep.signal');
     const shipped: ShippedAsset[] = [
       {
         entry: asset(fixedId('asset', 'brick'), 'texture', 'assets/textures/brick.png', texture),
@@ -113,7 +117,7 @@ describe('assembling build.json', () => {
         entry: asset(fixedId('asset', 'gain'), 'texture', 'assets/textures/gain.jpg', gain),
         path: 'textures/gain.2.jpg',
       },
-      { entry: beep, path: 'audio/beep.3.wav' },
+      { entry: beep, path: 'signals/beep.3.signal' },
     ];
 
     const build = assembleManifest(contents({ assets: shipped }));
@@ -121,7 +125,7 @@ describe('assembling build.json', () => {
     expect(build.assets).toEqual({
       brick: 'textures/brick.1.png',
       gain: 'textures/gain.2.jpg',
-      beep: 'audio/beep.3.wav',
+      beep: 'signals/beep.3.signal',
     });
     expect(build.assetSettings).toEqual({ brick: texture, gain, beep: beep.settings });
   });
@@ -151,9 +155,9 @@ describe('assembling build.json', () => {
   });
 
   it('passes the rest through, and says which format it is', () => {
-    const build = assembleManifest(contents({ title: 'Mine', bundles: new Map([['script', 'scripts.1a2b3c4d.mjs']]) }));
+    const build = assembleManifest(contents({ title: 'Mine', bundles: new Map([['sample.program', 'programs.1a2b3c4d.json']]) }));
     expect(build.title).toBe('Mine');
-    expect(build.bundles).toEqual({ script: 'scripts.1a2b3c4d.mjs' });
+    expect(build.bundles).toEqual({ 'sample.program': 'programs.1a2b3c4d.json' });
     expect(build.formatVersion).toBe(BUILD_FORMAT_VERSION);
   });
 });

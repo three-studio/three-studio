@@ -1,10 +1,11 @@
-import { createEmptyScene, createMeshEntity } from '@three-studio/core';
+import { createEmptyScene } from '@three-studio/core';
 import { Box3, Object3D, PerspectiveCamera } from 'three/webgpu';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { builtInRegistries } from './registries';
+import * as samples from '../../../test/samples/core';
+import { sampledRegistries } from './registries';
 import { testServices } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 /** The tools as a window starts with them: Move's handles, in world space. */
 const tools = { ...testServices({ registries }).viewport.store.getState(), gizmo: 'translate' as const };
 
@@ -56,7 +57,7 @@ function controller() {
 
 /** One cube in the document, and a selection holding it. */
 function selected() {
-  const cube = createMeshEntity('box');
+  const cube = samples.boxEntity();
   addEntity(documents, cube);
   return Selection.of([cube.entity.id], documents.expanded().scene);
 }

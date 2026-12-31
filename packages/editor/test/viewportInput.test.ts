@@ -31,7 +31,7 @@ function arbitration(options: { editorInput?: boolean; engaged?: boolean } = {})
   const note = (what: string) => (event: ToolPointer) => calls.push(`${what} ${event.clientX}`);
   const subjects: InputSubjects = {
     editorInput: options.editorInput ?? true,
-    controls: { setEnabled: (on) => calls.push(`camera ${on ? 'on' : 'off'}`) },
+    controls: { setEnabled: (on) => calls.push(`controls ${on ? 'on' : 'off'}`) },
     gizmo: {
       isEngaged: options.engaged ?? false,
       setEnabled: (on) => calls.push(`gizmo ${on ? 'on' : 'off'}`),
@@ -50,7 +50,7 @@ function arbitration(options: { editorInput?: boolean; engaged?: boolean } = {})
   input.installTool();
   onTestFinished(() => input.dispose());
   /** What the tool heard, the camera's and the gizmo's calls left out. */
-  const heard = () => calls.filter((call) => !call.startsWith('camera') && !call.startsWith('gizmo'));
+  const heard = () => calls.filter((call) => !call.startsWith('controls') && !call.startsWith('gizmo'));
   return { calls, heard, canvas };
 }
 
@@ -90,7 +90,7 @@ describe('the view’s pointer, while the scene is edited', () => {
 
     window.dispatchEvent(pointer('pointerup'));
 
-    expect(calls).toEqual(['camera on']);
+    expect(calls).toEqual(['controls on']);
   });
 
   it('hands a left press to the tool, then its moves and its release, on the window', () => {

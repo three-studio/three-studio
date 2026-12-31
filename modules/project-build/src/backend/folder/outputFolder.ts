@@ -1,0 +1,190 @@
+import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, join, parse, resolve } from 'node:path';
+import { ASSETS_DIR, BUILD_LAYOUT, CACHE_DIR, SCENES_DIR, isRecord } from '@three-studio/core';
+
+/*
+ * Which folder a build may write into, and what in it is the build's.
+ *
+ * The folder is chosen in a file picker and nothing stood between the choice
+ * and the first `rm`. Picking the project itself emptied its `assets/` and
+ * `scenes/` — the build cleared the build's folders of those names, which
+ * were the project's. Picking a site that already had its own `assets/`
+ * emptied that. Neither was a crash; both were the author's files gone.
+ */
+
+/**
+ * The names a build owns at the top of its folder.
+ *
+ * Everything else in the folder belongs to the author — a repository's `.git`,
+ * its README, a `CNAME` — and the build neither writes, deletes nor lists it.
+ */
+export const BUILD_ROOTS: readonly string[] = [
+  BUILD_LAYOUT.page,
+  BUILD_LAYOUT.icon,
+  BUILD_LAYOUT.files,
+  BUILD_LAYOUT.player,
+  BUILD_LAYOUT.game,
+];
+
+/**
+ * A directory as the file system knows it, rather than as it is spelled.
+ *
+ * Paths cannot answer "is this the project?": a symlink, a different case on a
+ * case-insensitive volume, or a trailing `..` all name one folder several ways.
+ * The device and inode a `stat` reports are the folder itself.
+ */
+async function identityOf(path: string): Promise<string | null> {
+  try {
+    const info = await stat(path);
+    return info.isDirectory() ? `${info.dev}:${info.ino}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The folder, or the deepest part of it that exists, and every folder above.
+ *
+ * A folder that does not exist yet is still *inside* something: choosing
+ * `assets/build` in the project creates it there.
+ */
+async function identitiesAbove(path: string): Promise<string[]> {
+  const found: string[] = [];
+  let current = resolve(path);
+  for (;;) {
+    const identity = await identityOf(current);
+    if (identity !== null) found.push(identity);
+    const parent = dirname(current);
+    if (parent === current) return found;
+    current = parent;
+  }
+}
+
+/**
+ * Why a build must not write into this folder, or `null` when it may.
+ *
+ * Asked before anything is written — the folder itself is not even created —
+ * so a refusal leaves the disk exactly as it was.
+ *
+ * @param home Passed in for the tests; the user's home folder otherwise.
+ */
+export async function outputFolderProblem(
+  outputDir: string,
+  projectPath: string,
+  home: string = homedir(),
+): Promise<string | null> {
+  const target = resolve(outputDir);
+  const self = await identityOf(target);
+
+  if (self !== null && self === (await identityOf(projectPath))) {
+    return (
+      'The output folder is the project itself, and a build there would replace the ' +
+      "project's own assets/ and scenes/ with the build's. Choose a folder of its own."
+    );
+  }
+
+  // Inside one of these, the editor takes the build for part of the project:
+  // the next scan adopts its files as assets, or its scenes as scenes.
+  const above = await identitiesAbove(target);
+  for (const folder of [ASSETS_DIR, SCENES_DIR, CACHE_DIR]) {
+    const identity = await identityOf(join(projectPath, folder));
+    if (identity !== null && above.includes(identity)) {
+      return (
+        `The output folder is inside the project's ${folder}/, where the editor would take ` +
+        'the build for part of the project. Choose a folder outside it.'
+      );
+    }
+  }
+
+  if (self !== null && (self === (await identityOf(home)) || parse(target).root === target)) {
+    return 'Choose a folder of its own for the build, not your home folder or the top of a disk.';
+  }
+  return null;
+}
+
+/**
+ * Whether a folder holds an earlier build, which this one may then replace.
+ *
+ * Read off the manifest, which every build since builds were versioned has
+ * written with a `formatVersion` — under `game/`, or at the top of the folder
+ * before format 7, so a folder built by an earlier version is still one.
+ * A folder some other tool filled with an `index.html` has no such file, and
+ * is not ours to empty.
+ */
+async function isBuildFolder(outputDir: string): Promise<boolean> {
+  for (const manifest of [BUILD_LAYOUT.manifest, 'build.json']) {
+    try {
+      const parsed: unknown = JSON.parse(
+        await readFile(join(outputDir, ...manifest.split('/')), 'utf8'),
+      );
+      if (isRecord(parsed) && typeof parsed['formatVersion'] === 'number') return true;
+    } catch {
+      // Not this one; the other, or none.
+    }
+  }
+  return false;
+}
+
+/**
+ * The names a build would replace in a folder that is not one of its builds.
+ *
+ * Compared without case, as the volumes this runs on mostly compare them:
+ * `Assets/` is the folder a build writing `assets/` would empty.
+ */
+async function takenNames(outputDir: string, owned: readonly string[]): Promise<string[]> {
+  let entries: string[];
+  try {
+    entries = await readdir(outputDir);
+  } catch {
+    return [];
+  }
+  if (entries.length === 0 || (await isBuildFolder(outputDir))) return [];
+  const wanted = new Set(owned.map((name) => name.toLowerCase()));
+  return entries.filter((entry) => wanted.has(entry.toLowerCase())).sort();
+}
+
+/**
+ * Checks the folder, creates it, and holds it for one build.
+ *
+ * In that order, and the order is the point: every refusal that can be decided
+ * without writing is decided first, so a refused build leaves nothing behind —
+ * not even an empty folder inside the project.
+ *
+ * @param owned Every name the build will write at the top of the folder.
+ * @param writing The folders this project's builds are writing into, by
+ *   identity, which this one joins until it is released: two into one folder
+ *   interleave their deletes and copies into a folder that is neither.
+ * @returns What releases the folder, which the caller runs however the build ends.
+ */
+export async function claimOutputFolder(
+  outputDir: string,
+  projectPath: string,
+  owned: readonly string[],
+  writing: Set<string>,
+  home?: string,
+): Promise<() => void> {
+  const problem = await outputFolderProblem(outputDir, projectPath, home);
+  if (problem !== null) throw new Error(problem);
+
+  const taken = await takenNames(outputDir, owned);
+  if (taken.length > 0) {
+    throw new Error(
+      `This folder already holds ${taken.join(', ')}, which a build would replace, and ` +
+        'nothing in it says a build put them there. Choose an empty folder, or move them out first.',
+    );
+  }
+
+  await mkdir(outputDir, { recursive: true });
+  const identity = await identityOf(outputDir);
+  if (identity === null) throw new Error(`${outputDir} could not be created as a folder.`);
+  // Checked and taken with nothing awaited in between, so two builds that got
+  // this far together cannot both take it.
+  if (writing.has(identity)) {
+    throw new Error('A build into this folder is already running. Wait for it to finish.');
+  }
+  writing.add(identity);
+  return () => {
+    writing.delete(identity);
+  };
+}

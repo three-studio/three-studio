@@ -1,18 +1,18 @@
 import {
   collectSceneAssets,
+  documentsOf,
   expandPrefabs,
+  prefabKind,
   scenesLoading,
   scenesPersistent,
   type AssetId,
   type Disposable,
-  type MaterialDef,
+  type Libraries,
   type PrefabDoc,
   type SceneDoc,
   type SceneId,
 } from '@three-studio/core';
-import type { Object3D } from 'three/webgpu';
 import type { PreloadHold } from '../assets/AssetCache';
-import { AudioClipCache } from '../audio/AudioClipCache';
 import type { SceneApi, SceneLoadHandle, SceneLoadOptions } from '../sceneApi';
 import type { LoadedScene } from '../world/scenes';
 import { World, type WorldOptions } from '../world/World';
@@ -33,7 +33,7 @@ import { World, type WorldOptions } from '../world/World';
  * cannot put a Press Start between them.
  *
  * One world rather than one per scene: its subsystems — physics, audio, input,
- * the scripts' façade — outlive every scene, so a switch makes no Rapier world
+ * the scripts' façade — outlive every scene, so a switch makes none of them
  * and a scene being built is mounted by nothing until it starts. One scene is
  * active, and a switch replaces it; any number are additive, loaded beside it
  * and left by a switch until they are unloaded: what must outlive a switch —
@@ -62,12 +62,12 @@ const BUILD_BUDGET_MS = 12;
 export interface GameView {
   /** Lays this world's screen layers over the view; `null` takes them off. */
   show(world: World | null): void;
-  /** Builds ahead what drawing a built, hidden scene root takes. */
-  compile(root: Object3D): Promise<void>;
+  /** Builds ahead what drawing `scene`, built and hidden, takes once it is up: in the active one's place with `active`, else beside it. */
+  compile(scene: LoadedScene, active: boolean): Promise<void>;
 }
 
 /** Everything a game's scenes need, other than the documents themselves. */
-export interface GameOptions extends Omit<WorldOptions, 'document' | 'audioCache'> {
+export interface GameOptions extends Omit<WorldOptions, 'document'> {
   readonly source: SceneSource;
   /** Shown the world as soon as it is made, so a layer the entry adds as it starts is in the document already. */
   readonly view?: GameView;
@@ -77,12 +77,6 @@ export interface GameOptions extends Omit<WorldOptions, 'document' | 'audioCache
 export interface SceneLoad extends SceneLoadHandle {
   readonly cancelled: boolean;
 }
-
-/** The library of a game handed no prefabs. */
-const NO_PREFABS: ReadonlyMap<AssetId, PrefabDoc> = new Map();
-
-/** The material table of a game handed none. */
-const NO_MATERIALS: ReadonlyMap<AssetId, MaterialDef> = new Map();
 
 export class Game implements Disposable {
   /** Fired each time the active scene changes, the loading scene included, for a host to follow. */
@@ -104,14 +98,10 @@ export class Game implements Disposable {
    * moved after an await was replaced, and goes no further.
    */
   private switches = 0;
+  /** Whether its host holds it, kept for a world not made yet: see `setSuspended`. */
+  private suspended = false;
   private disposed = false;
 
-  /**
-   * Decoded clips, kept across scenes: a footstep the last level used is still
-   * decoded when the next one asks for it. It has a byte budget and evicts what
-   * nothing holds, so it cannot grow into every sound of every level visited.
-   */
-  private readonly clips: AudioClipCache | null;
   /**
    * Shown while a switch's target builds, by id (`scenes.loading`); `null`
    * switches straight over. Put up in place of the scene left, and the target
@@ -122,16 +112,22 @@ export class Game implements Disposable {
   private readonly loadingScene: SceneId | null;
   /** Loaded beside the entry at the start, each once, in the project's order, and kept as additive scenes. */
   private readonly persistent: readonly SceneId[];
+  /** Those a scene is expanded with, and what its scripts may instantiate. */
+  private readonly prefabs: ReadonlyMap<AssetId, PrefabDoc>;
 
   constructor(private readonly options: GameOptions) {
+    this.prefabs = documentsOf(this.libraries, prefabKind);
     this.persistent = [...new Set(options.settings.get(scenesPersistent))];
     const loading = options.settings.get(scenesLoading);
     // A persistent scene is up already, beside every level: put up again in
     // place of the scene left, it would be loaded twice. The list wins, and
     // switches go straight to their scene; `start` says so.
     this.loadingScene = loading !== null && this.persistent.includes(loading) ? null : loading;
-    this.clips =
-      options.audioContext === undefined ? null : new AudioClipCache(options.audioContext, options.assets.resolver);
+  }
+
+  /** The project's documents as its world plays them, or as it will be handed them. */
+  private get libraries(): Libraries {
+    return this.made?.libraries ?? this.options.libraries ?? new Map();
   }
 
   /** The game's one world, from `start` until `dispose`. */
@@ -154,34 +150,23 @@ export class Game implements Disposable {
    */
   async start(asked: string, scene: SceneDoc): Promise<void> {
     if (this.disposed || this.made !== null) return;
-    // Asked for before the world is made, which Rapier's start makes slow: a
-    // scene's models used to load through it, and asked for after, a model
-    // waited for both. The persistent scenes are read and held from here too.
-    const holds = this.hold(scene);
-    // The entry listed is loaded once, as the active scene: a scene is loaded
-    // once into a world, and the entry is the one a switch replaces.
-    const reads = Promise.all(this.persistent.filter((id) => id !== scene.id).map((id) => this.readPersistent(id)));
-    let world: World;
-    try {
-      world = await World.play({ ...this.options, audioCache: this.clips ?? undefined });
-    } catch (cause) {
-      release(holds);
-      void reads.then(releaseReads);
-      throw cause;
-    }
+    const world = await World.play(this.options);
     // Stopped while the world was made: `dispose` found nothing to take down,
     // and a world handed to a game nobody holds kept its `Input` listening on
     // the canvas — a stopped game still grabbing the mouse.
     if (this.disposed) {
-      release(holds);
-      void reads.then(releaseReads);
       world.dispose();
       return;
     }
     this.made = world;
+    world.setSuspended(this.suspended);
     // Before the entry starts: the touch sticks a player controller summons
     // as it starts measure their zone, which must be in the document by then.
     this.options.view?.show(world);
+    // The entry listed is loaded once, as the active scene: a scene is loaded
+    // once into a world, and the entry is the one a switch replaces.
+    const reads = Promise.all(this.persistent.filter((id) => id !== scene.id).map((id) => this.readPersistent(id)));
+    const holds = this.hold(scene);
     // Loaded first, so that it wins a conflict: a persistent scene sharing an
     // entity id with it is the one refused, and the game still starts.
     const entry = world.loadScene(this.expand(scene), { holds, scenes: this.apiFor(asked) });
@@ -307,13 +292,21 @@ export class Game implements Disposable {
   }
 
   /**
-   * An asset's settings applied, the asset cache having forgotten it: its
-   * decoded clip forgotten too — a sound's gain or mono is baked into it —,
-   * then each loaded scene's components naming it mounted again at the next
-   * pass (`World.reloadAsset`). Voices already playing finish with the old one.
+   * Holds the game, or lets it go on: Play paused, a page nobody looks at. Said
+   * at any time, before `start` has made the world too: a level that starts
+   * then starts quiet.
+   */
+  setSuspended(suspended: boolean): void {
+    this.suspended = suspended;
+    this.made?.setSuspended(suspended);
+  }
+
+  /**
+   * An asset's settings applied, the asset cache having forgotten it: each
+   * loaded scene's components naming it are mounted again at the next pass
+   * (`World.reloadAsset`). Voices already playing finish with the old sound.
    */
   reloadAsset(assetId: AssetId): void {
-    this.clips?.invalidate(assetId);
     this.made?.reloadAsset(assetId);
   }
 
@@ -337,13 +330,13 @@ export class Game implements Disposable {
     this.made = null;
     this.asked = null;
     this.arriving = null;
-    this.clips?.clear();
   }
 
   /**
    * Reads the target and holds what it names; puts the loading scene up when
    * there is one to put up, and builds the target behind it. `ready` once the
-   * target's holds have landed and, behind the loading scene, it is built.
+   * target's holds have landed, what it needs has started and, behind the
+   * loading scene, it is built.
    */
   private async prepare(next: Switch): Promise<void> {
     try {
@@ -378,8 +371,10 @@ export class Game implements Disposable {
           scenes: this.apiFor(next.path),
         });
       }
-      await Promise.all([next.scene?.ready, next.whenLanded()]);
-      if (next.scene !== null && !next.cancelled) await this.compile(next.scene);
+      // One built only once the scene left has gone asks for what it needs
+      // started while that one still plays.
+      await Promise.all([next.scene === null ? world?.prepare(document) : next.scene.ready, next.whenLanded()]);
+      if (next.scene !== null && !next.cancelled) await this.compile(next.scene, true);
       if (next.cancelled) return;
       next.settle();
     } catch (cause) {
@@ -417,7 +412,7 @@ export class Game implements Disposable {
         scenes: this.apiFor(next.path),
       });
       await Promise.all([next.scene.ready, next.whenLanded()]);
-      if (!next.cancelled) await this.compile(next.scene);
+      if (!next.cancelled) await this.compile(next.scene, false);
       if (next.cancelled) return;
       next.settle();
     } catch (cause) {
@@ -560,11 +555,11 @@ export class Game implements Disposable {
    * nothing is drawn meanwhile, so nothing is kept moving. A compile that
    * fails is said, and the scene is ready anyway: its first frame builds it.
    */
-  private async compile(scene: LoadedScene): Promise<void> {
+  private async compile(scene: LoadedScene, active: boolean): Promise<void> {
     const view = this.options.view;
     if (view === undefined) return;
     try {
-      await view.compile(scene.root);
+      await view.compile(scene, active);
     } catch (cause) {
       this.made?.warn(`The scene "${scene.name}" could not be compiled ahead: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
@@ -610,7 +605,7 @@ export class Game implements Disposable {
 
   /** Expanded here, once, for every caller: an instance's contents only exist after this. */
   private expand(scene: SceneDoc): SceneDoc {
-    return expandPrefabs(this.options.registries, scene, { get: (id) => this.options.prefabs?.get(id) }).scene;
+    return expandPrefabs(this.options.registries, scene, this.prefabs).scene;
   }
 
   /**
@@ -621,32 +616,8 @@ export class Game implements Disposable {
    * loaded again for the next — a spawner's every crate a fetch.
    */
   private hold(scene: SceneDoc): PreloadHold[] {
-    const prefabs = this.options.prefabs ?? NO_PREFABS;
-    const materials = this.options.materials ?? NO_MATERIALS;
-    return collectSceneAssets(this.options.registries, scene, materials, prefabs, new Set(prefabs.keys())).map((id) =>
-      this.preload(id),
-    );
-  }
-
-  /** One asset held: a sound in the clip cache, anything else in the project's. */
-  private preload(assetId: AssetId): PreloadHold {
-    // A sound goes to the clip cache and nowhere near the asset one, which
-    // would silently do nothing with it: `AssetCache.preload` switches on the
-    // extension and holds nothing for one it does not load.
-    if (this.clips !== null && this.options.assets.resolver.settings?.(assetId)?.kind === 'audio') {
-      const held = this.clips.acquire(assetId);
-      let holding = true;
-      return {
-        // A clip that failed arrives as `null`: settled, which is all a bar counts.
-        ready: held.clip.then(() => undefined),
-        dispose: () => {
-          if (!holding) return;
-          holding = false;
-          held.release();
-        },
-      };
-    }
-    return this.options.assets.preload(assetId);
+    const { registries, assets } = this.options;
+    return collectSceneAssets(registries, scene, this.libraries, new Set(this.prefabs.keys())).map((id) => assets.preload(id));
   }
 }
 

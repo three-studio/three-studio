@@ -1,15 +1,13 @@
 import {
   createEmptyScene,
   assertDefined,
-  colliderType,
-  createColliderShape,
   createEntity,
-  createLight,
+  fixedId,
   type ComponentDoc,
-  type LightKind,
   type Schema,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { sceneWith } from '../../core/test/fixtures';
 import { derivedPane } from '../src/inspector/derivePane';
 import { extendPane, isSeparator, type FieldSpec, type PaneRow } from '../src/inspector/fields';
@@ -24,9 +22,9 @@ const services = testServices();
  * derivation cannot say, a type's editor part adds: rows drawn in place of a
  * field's own, entries after a field's last row, a key of its own.
  *
- * The schemas are written here, and read the fields real components hold — a
- * light, a collider — so that a condition or a variant is asked of the data the
- * Inspector would hand it.
+ * The schemas are written here, and read the fields a registered type's
+ * components hold — a beacon's, a relay's — so that a condition or a variant is
+ * asked of the data the Inspector would hand it.
  */
 
 /** A row's data, without its functions: what JSON keeps. */
@@ -49,7 +47,7 @@ function row(entries: readonly PaneRow[], label: string): FieldSpec {
   return assertDefined(found, `the row "${label}"`);
 }
 
-const light = (kind: LightKind, castShadow = true): ComponentDoc => ({ ...createLight(kind), castShadow });
+const beacon = (mode: samples.BeaconComponent['mode'], strength = 1): ComponentDoc => ({ ...samples.beaconType.create(), mode, strength });
 
 describe('a leaf', () => {
   const leaves = {
@@ -62,12 +60,12 @@ describe('a leaf', () => {
     aim: { type: 'vec3', label: 'Aim', default: [0, 1, 0] },
     turn: { type: 'vec3', label: 'Turn', default: [0, 0, 0], step: 1, unit: 'radians' },
     side: { type: 'enum', label: 'Side', default: 'front', options: [{ value: 'front', label: 'Front' }, { value: 'back', label: 'Back' }] },
-    material: { type: 'asset', label: 'Material', kind: 'material', emptyLabel: 'Embedded' },
+    tuning: { type: 'asset', label: 'Tuning', kind: 'sample.tuning', emptyLabel: 'Embedded' },
     body: { type: 'entity', label: 'Body', emptyLabel: 'World' },
     props: { type: 'custom', label: 'Properties', default: {}, decode: (value) => ({ ok: true, value }) },
     marks: { type: 'list', label: 'Marks', item: { type: 'string', label: 'Mark', default: '' }, default: [] },
   } as const satisfies Schema;
-  const { entries } = derivedPane('light', leaves, undefined, light('point'), services);
+  const { entries } = derivedPane('sample.beacon', leaves, undefined, beacon('steady'), services);
 
   it('is a row each, with only what its kind declares, and none for data shaped elsewhere or a list', () => {
     expect(written(entries)).toEqual([
@@ -80,7 +78,7 @@ describe('a leaf', () => {
       { path: ['aim'], label: 'Aim', type: 'vec3' },
       { path: ['turn'], label: 'Turn', type: 'vec3', step: 1 },
       { path: ['side'], label: 'Side', type: 'enum', options: [{ value: 'front', label: 'Front' }, { value: 'back', label: 'Back' }] },
-      { params: { view: 'asset', assetKind: 'material', emptyLabel: 'Embedded' }, path: ['material'], label: 'Material' },
+      { params: { view: 'asset', assetKind: 'sample.tuning', emptyLabel: 'Embedded' }, path: ['tuning'], label: 'Tuning' },
       { path: ['body'], label: 'Body', type: 'entity' },
     ]);
   });
@@ -107,107 +105,110 @@ describe('a leaf', () => {
 });
 
 describe('an object', () => {
-  /** A light's own fields, and its shadow's, as a schema could say them. */
+  /** A beacon's own fields, and its lamp's, as a schema could say them. */
   const lit = {
-    kind: { type: 'enum', label: 'Kind', default: 'spot', shown: false, options: [{ value: 'directional', label: 'Directional' }, { value: 'spot', label: 'Spot' }, { value: 'projector', label: 'Projector' }] },
-    castShadow: { type: 'boolean', label: 'Cast shadow', default: true },
-    shadow: {
+    mode: { type: 'enum', label: 'Mode', default: 'steady', shown: false, options: [{ value: 'steady', label: 'Steady' }, { value: 'blinking', label: 'Blinking' }, { value: 'dimmed', label: 'Dimmed' }] },
+    strength: { type: 'number', label: 'Strength', default: 1 },
+    lamp: {
       type: 'object',
-      label: 'Shadow',
+      label: 'Lamp',
       separatorBefore: true,
-      shownWhen: { field: 'castShadow', equals: true },
+      shownWhen: { field: 'strength', notEquals: 0 },
       fields: {
-        bias: { type: 'number', label: 'Bias', default: 0 },
-        // `kind` is no field of the shadow: it is the light's, around it.
-        orthoSize: { type: 'number', label: 'Ortho size', default: 20, shownWhen: { field: 'kind', equals: 'directional' } },
-        focus: { type: 'number', label: 'Focus', default: 1, shownWhen: { field: 'kind', oneOf: ['spot', 'projector'] } },
+        warmth: { type: 'number', label: 'Warmth', default: 0 },
+        // `mode` is no field of the lamp: it is the beacon's, around it.
+        rhythm: { type: 'number', label: 'Rhythm', default: 20, shownWhen: { field: 'mode', equals: 'blinking' } },
+        focus: { type: 'number', label: 'Focus', default: 1, shownWhen: { field: 'mode', oneOf: ['steady', 'dimmed'] } },
       },
     },
   } as const satisfies Schema;
-  const { entries } = derivedPane('light', lit, undefined, light('spot'), services);
+  const { entries } = derivedPane('sample.beacon', lit, undefined, beacon('steady'), services);
 
   it('gives its fields\' rows at their paths, a rule before the first', () => {
     expect(written(entries)).toEqual([
-      { path: ['castShadow'], label: 'Cast shadow' },
+      { path: ['strength'], label: 'Strength', type: 'number' },
       { kind: 'separator' },
-      { path: ['shadow', 'bias'], label: 'Bias', type: 'number' },
-      { path: ['shadow', 'orthoSize'], label: 'Ortho size', type: 'number' },
-      { path: ['shadow', 'focus'], label: 'Focus', type: 'number' },
+      { path: ['lamp', 'warmth'], label: 'Warmth', type: 'number' },
+      { path: ['lamp', 'rhythm'], label: 'Rhythm', type: 'number' },
+      { path: ['lamp', 'focus'], label: 'Focus', type: 'number' },
     ]);
   });
 
   it('shows each row under the object\'s condition and its own, read wherever the field sits', () => {
-    expect(shown(entries, light('directional'))).toEqual(['Cast shadow', '—', 'Bias', 'Ortho size']);
-    expect(shown(entries, light('spot'))).toEqual(['Cast shadow', '—', 'Bias', 'Focus']);
-    expect(shown(entries, light('spot', false))).toEqual(['Cast shadow', '—']);
+    expect(shown(entries, beacon('blinking'))).toEqual(['Strength', '—', 'Warmth', 'Rhythm']);
+    expect(shown(entries, beacon('steady'))).toEqual(['Strength', '—', 'Warmth', 'Focus']);
+    expect(shown(entries, beacon('steady', 0))).toEqual(['Strength', '—']);
   });
 
   it('draws none of its rows when it is not shown itself', () => {
-    const hidden = { ...lit, shadow: { ...lit.shadow, shown: false } } satisfies Schema;
+    const hidden = { ...lit, lamp: { ...lit.lamp, shown: false } } satisfies Schema;
+    const steady = beacon('steady');
 
-    expect(shown(derivedPane('light', hidden, undefined, light('spot'), services).entries, light('spot'))).toEqual(['Cast shadow']);
+    expect(shown(derivedPane('sample.beacon', hidden, undefined, steady, services).entries, steady)).toEqual(['Strength']);
   });
 });
 
 describe('a union', () => {
-  /** A collider's shape, with fewer measures than the collider's own. */
-  const shaped = {
-    shape: {
+  /** How far a relay reaches, with fewer variants than the relay's own. */
+  const reaching = {
+    reach: {
       type: 'union',
-      label: 'Shape',
-      default: 'box',
+      label: 'Reach',
+      default: 'sphere',
       variants: {
-        box: { label: 'Box', fields: { size: { type: 'vec3', label: 'Size', default: [1, 1, 1] } } },
-        sphere: {
-          label: 'Sphere',
+        sphere: { label: 'Sphere', fields: { radius: { type: 'number', label: 'Radius', default: 1 } } },
+        beam: {
+          label: 'Beam',
           fields: {
-            radius: { type: 'number', label: 'Radius', default: 0.5 },
-            center: { type: 'vec3', label: 'Center', default: [0, 0, 0] },
+            length: { type: 'number', label: 'Length', default: 10 },
+            aim: { type: 'vec3', label: 'Aim', default: [0, 0, 1] },
           },
         },
       },
     },
-    isSensor: { type: 'boolean', label: 'Is sensor', default: false },
+    targetId: { type: 'entity', label: 'Target' },
   } as const satisfies Schema;
-  const box = colliderType.create();
-  const sphere: ComponentDoc = { ...colliderType.create(), shape: createColliderShape('sphere') };
+  const sphere = samples.relayType.create();
+  const beam: ComponentDoc = { ...samples.relayType.create(), reach: samples.reachOf('beam') };
 
   it('is a selector of its variants, then the rows of the one the component holds', () => {
-    expect(written(derivedPane('collider', shaped, undefined, box, services).entries)).toEqual([
-      { path: ['shape'], label: 'Shape', type: 'enum', options: [{ value: 'box', label: 'Box' }, { value: 'sphere', label: 'Sphere' }] },
-      { path: ['shape', 'size'], label: 'Size', type: 'vec3' },
-      { path: ['isSensor'], label: 'Is sensor' },
+    expect(written(derivedPane('sample.relay', reaching, undefined, sphere, services).entries)).toEqual([
+      { path: ['reach'], label: 'Reach', type: 'enum', options: [{ value: 'sphere', label: 'Sphere' }, { value: 'beam', label: 'Beam' }] },
+      { path: ['reach', 'radius'], label: 'Radius', type: 'number' },
+      { path: ['targetId'], label: 'Target', type: 'entity' },
     ]);
-    expect(shown(derivedPane('collider', shaped, undefined, sphere, services).entries, sphere)).toEqual([
-      'Shape',
-      'Radius',
-      'Center',
-      'Is sensor',
+    expect(shown(derivedPane('sample.relay', reaching, undefined, beam, services).entries, beam)).toEqual([
+      'Reach',
+      'Length',
+      'Aim',
+      'Target',
     ]);
   });
 
   it('reads the kind, and writes the chosen variant whole at its defaults, as one value', () => {
-    const selector = row(derivedPane('collider', shaped, undefined, box, services).entries, 'Shape');
+    const selector = row(derivedPane('sample.relay', reaching, undefined, sphere, services).entries, 'Reach');
 
-    expect(selector.toModel?.(createColliderShape('box'))).toBe('box');
-    expect(selector.fromModel?.('sphere')).toEqual({ kind: 'sphere', radius: 0.5, center: [0, 0, 0] });
+    expect(selector.toModel?.(samples.reachOf('sphere'))).toBe('sphere');
+    expect(selector.fromModel?.('beam')).toEqual({ kind: 'beam', length: 10, aim: [0, 0, 1] });
   });
 
   it('keys the pane by its type and the variant held, so another variant is another list', () => {
-    expect(derivedPane('collider', shaped, undefined, box, services).key).toBe('collider:box');
-    expect(derivedPane('collider', shaped, undefined, sphere, services).key).toBe('collider:sphere');
-    expect(derivedPane('light', { on: { type: 'boolean', label: 'On', default: true } }, undefined, light('spot'), services).key).toBe('light');
+    expect(derivedPane('sample.relay', reaching, undefined, sphere, services).key).toBe('sample.relay:sphere');
+    expect(derivedPane('sample.relay', reaching, undefined, beam, services).key).toBe('sample.relay:beam');
+    expect(derivedPane('sample.beacon', { on: { type: 'boolean', label: 'On', default: true } }, undefined, beacon('steady'), services).key).toBe('sample.beacon');
   });
 
   it('draws no selector when it is not shown, and still the rows of its variant', () => {
-    const hidden = { ...shaped, shape: { ...shaped.shape, shown: false } } satisfies Schema;
+    const hidden = { ...reaching, reach: { ...reaching.reach, shown: false } } satisfies Schema;
 
-    expect(shown(derivedPane('collider', hidden, undefined, sphere, services).entries, sphere)).toEqual(['Radius', 'Center', 'Is sensor']);
+    expect(shown(derivedPane('sample.relay', hidden, undefined, beam, services).entries, beam)).toEqual(['Length', 'Aim', 'Target']);
   });
 
   it('is derived once per variant: asked again, the same rows', () => {
-    expect(derivedPane('collider', shaped, undefined, box, services)).toBe(derivedPane('collider', shaped, undefined, colliderType.create(), services));
-    expect(derivedPane('collider', shaped, undefined, box, services)).not.toBe(derivedPane('collider', shaped, undefined, sphere, services));
+    const rowsFor = (component: ComponentDoc) => derivedPane('sample.relay', reaching, undefined, component, services);
+
+    expect(rowsFor(sphere)).toBe(rowsFor(samples.relayType.create()));
+    expect(rowsFor(sphere)).not.toBe(rowsFor(beam));
   });
 });
 
@@ -218,102 +219,103 @@ describe('a tunable field', () => {
    * that does not say so is locked in Play, beside them.
    */
   const tuned = {
-    shape: {
+    reach: {
       type: 'union',
-      label: 'Shape',
-      default: 'box',
+      label: 'Reach',
+      default: 'sphere',
       tunable: true,
-      variants: { box: { label: 'Box', fields: { size: { type: 'vec3', label: 'Size', default: [1, 1, 1] } } } },
+      variants: { sphere: { label: 'Sphere', fields: { radius: { type: 'number', label: 'Radius', default: 1 } } } },
     },
-    material: {
+    tuning: {
       type: 'object',
-      label: 'Material',
+      label: 'Tuning',
       tunable: true,
-      fields: { friction: { type: 'number', label: 'Friction', default: 0.5 } },
+      fields: { gain: { type: 'number', label: 'Gain', default: 1 } },
     },
-    isSensor: { type: 'boolean', label: 'Is sensor', tunable: true, default: false },
-    layer: { type: 'string', label: 'Layer', default: 'default' },
+    tuningId: { type: 'asset', label: 'Shared tuning', kind: 'sample.tuning', tunable: true },
+    targetId: { type: 'entity', label: 'Target' },
   } as const satisfies Schema;
 
   it('marks every row it gives, and no other', () => {
-    const { entries } = derivedPane('collider', tuned, undefined, colliderType.create(), services);
+    const { entries } = derivedPane('sample.relay', tuned, undefined, samples.relayType.create(), services);
 
     expect(entries.flatMap((entry) => ('path' in entry ? [[entry.label, entry.tunable === true]] : []))).toEqual([
-      ['Shape', true],
-      ['Size', true],
-      ['Friction', true],
-      ['Is sensor', true],
-      ['Layer', false],
+      ['Reach', true],
+      ['Radius', true],
+      ['Gain', true],
+      ['Shared tuning', true],
+      ['Target', false],
     ]);
   });
 });
 
 describe('a type\'s extension', () => {
-  const shaped = {
-    shape: {
+  const plain = {
+    reach: {
       type: 'union',
-      label: 'Shape',
-      default: 'box',
+      label: 'Reach',
+      default: 'sphere',
       variants: {
-        box: { label: 'Box', fields: { size: { type: 'vec3', label: 'Size', default: [1, 1, 1] } } },
-        sphere: { label: 'Sphere', fields: { radius: { type: 'number', label: 'Radius', default: 0.5 } } },
+        sphere: { label: 'Sphere', fields: { radius: { type: 'number', label: 'Radius', default: 1 } } },
+        beam: { label: 'Beam', fields: { length: { type: 'number', label: 'Length', default: 10 } } },
       },
     },
-    layer: { type: 'string', label: 'Layer', default: 'default' },
-    material: {
+    targetId: { type: 'entity', label: 'Target' },
+    tuning: {
       type: 'object',
-      label: 'Material',
-      fields: { friction: { type: 'number', label: 'Friction', default: 0.5 } },
+      label: 'Tuning',
+      fields: { gain: { type: 'number', label: 'Gain', default: 1 } },
     },
-    isSensor: { type: 'boolean', label: 'Is sensor', default: false },
+    tuningId: { type: 'asset', label: 'Shared tuning', kind: 'sample.tuning' },
   } as const satisfies Schema;
-  const fit = { kind: 'action', title: 'Fit to Mesh', run: () => undefined } as const;
+  const fit = { kind: 'action', title: 'Fit', run: () => undefined } as const;
   const save = { kind: 'action', title: 'Save as Asset…', run: () => undefined } as const;
-  const sphere: ComponentDoc = { ...colliderType.create(), shape: createColliderShape('sphere') };
+  const beam: ComponentDoc = { ...samples.relayType.create(), reach: samples.reachOf('beam') };
 
   it('draws rows in place of a field\'s own, and puts entries after a field\'s last row', () => {
-    const extension = extendPane('collider', {
-      drawers: { layer: (layer) => (layer === null ? [] : [{ ...layer, optionsProvider: () => ({ Default: 'default' }) }]) },
-      after: { shape: [fit], material: [save] },
+    const extension = extendPane('sample.relay', {
+      drawers: { targetId: (target) => (target === null ? [] : [{ ...target, optionsProvider: () => ({ Nobody: '' }) }]) },
+      after: { reach: [fit], tuning: [save] },
     });
-    const { entries } = derivedPane('collider', shaped, extension, sphere, services);
+    const { entries } = derivedPane('sample.relay', plain, extension, beam, services);
 
-    expect(shown(entries, sphere)).toEqual(['Shape', 'Radius', 'Fit to Mesh', 'Layer', 'Friction', 'Save as Asset…', 'Is sensor']);
-    expect(row(entries, 'Layer').optionsProvider?.(createEmptyScene())).toEqual({ Default: 'default' });
+    expect(shown(entries, beam)).toEqual(['Reach', 'Length', 'Fit', 'Target', 'Gain', 'Save as Asset…', 'Shared tuning']);
+    expect(row(entries, 'Target').optionsProvider?.(createEmptyScene())).toEqual({ Nobody: '' });
   });
 
   it('draws in place of a union\'s selector alone: the rows of its variant follow', () => {
-    const extension = extendPane('collider', {
-      drawers: { shape: () => [{ path: ['shape'], label: 'Form' }] },
+    const extension = extendPane('sample.relay', {
+      drawers: { reach: () => [{ path: ['reach'], label: 'Form' }] },
     });
 
-    expect(shown(derivedPane('collider', shaped, extension, sphere, services).entries, sphere)).toEqual([
+    expect(shown(derivedPane('sample.relay', plain, extension, beam, services).entries, beam)).toEqual([
       'Form',
-      'Radius',
-      'Layer',
-      'Friction',
-      'Is sensor',
+      'Length',
+      'Target',
+      'Gain',
+      'Shared tuning',
     ]);
   });
 
   it('adds its own key', () => {
-    const extension = extendPane('collider', { paneKey: (collider) => (collider.isSensor ? 'sensor' : 'solid') });
+    const extension = extendPane('sample.relay', { paneKey: ({ targetId }) => (targetId === null ? 'alone' : 'aimed') });
+    const aimed = { ...beam, targetId: fixedId('entity', 'mast') };
 
-    expect(derivedPane('collider', shaped, extension, sphere, services).key).toBe('collider:sphere:solid');
-    expect(derivedPane('collider', shaped, extension, { ...sphere, isSensor: true }, services).key).toBe('collider:sphere:sensor');
+    expect(derivedPane('sample.relay', plain, extension, beam, services).key).toBe('sample.relay:beam:alone');
+    expect(derivedPane('sample.relay', plain, extension, aimed, services).key).toBe('sample.relay:beam:aimed');
   });
 
   it('draws rows that tune as the field they stand for does', () => {
-    const tuned = { ...shaped, layer: { ...shaped.layer, tunable: true } } satisfies Schema;
-    const extension = extendPane('collider', {
-      drawers: { layer: (layer) => (layer === null ? [] : [{ ...layer, label: 'Layer (drawn)' }, { path: ['layer'], label: 'Layer (new)' }]) },
-      after: { layer: [fit] },
+    const tuned = { ...plain, targetId: { ...plain.targetId, tunable: true } } satisfies Schema;
+    const extension = extendPane('sample.relay', {
+      drawers: { targetId: (target) => (target === null ? [] : [{ ...target, label: 'Target (drawn)' }, { path: ['targetId'], label: 'Target (new)' }]) },
+      after: { targetId: [fit] },
     });
-    const { entries } = derivedPane('collider', tuned, extension, sphere, services);
+    const { entries } = derivedPane('sample.relay', tuned, extension, beam, services);
 
-    expect(row(entries, 'Layer (drawn)').tunable).toBe(true);
-    expect(row(entries, 'Layer (new)').tunable).toBe(true);
-    expect(row(entries, 'Is sensor').tunable).toBeUndefined();
+    expect(row(entries, 'Target (drawn)').tunable).toBe(true);
+    expect(row(entries, 'Target (new)').tunable).toBe(true);
+    expect(row(entries, 'Shared tuning').tunable).toBeUndefined();
   });
 
   it('leaves the pane its schema derives when its drawer or its key throws, said once', () => {
@@ -321,20 +323,20 @@ describe('a type\'s extension', () => {
     const boom = (): never => {
       throw new Error('boom');
     };
-    const drawn = extendPane('collider', { drawers: { layer: boom }, after: { shape: [fit] } });
-    const keyed = extendPane('collider', { paneKey: boom });
-    const plain = shown(derivedPane('collider', shaped, undefined, sphere, services).entries, sphere);
+    const drawn = extendPane('sample.relay', { drawers: { targetId: boom }, after: { reach: [fit] } });
+    const keyed = extendPane('sample.relay', { paneKey: boom });
+    const derived = shown(derivedPane('sample.relay', plain, undefined, beam, services).entries, beam);
 
-    expect(shown(derivedPane('collider', shaped, drawn, sphere, services).entries, sphere)).toEqual(plain);
-    expect(shown(derivedPane('collider', shaped, drawn, sphere, services).entries, sphere)).toEqual(plain);
-    expect(derivedPane('collider', shaped, keyed, sphere, services).key).toBe('collider:sphere');
-    expect(lines()).toEqual([expect.stringContaining('The pane extension collider threw')]);
+    expect(shown(derivedPane('sample.relay', plain, drawn, beam, services).entries, beam)).toEqual(derived);
+    expect(shown(derivedPane('sample.relay', plain, drawn, beam, services).entries, beam)).toEqual(derived);
+    expect(derivedPane('sample.relay', plain, keyed, beam, services).key).toBe('sample.relay:beam');
+    expect(lines()).toEqual([expect.stringContaining('The pane extension sample.relay threw')]);
   });
 
   it('is asked of its own type alone', () => {
-    const extension = extendPane('collider', { paneKey: () => 'mine' });
+    const extension = extendPane('sample.relay', { paneKey: () => 'mine' });
 
-    expect(extension.paneKey?.(light('spot'), services)).toBe('');
-    expect(extension.paneKey?.(sphere, services)).toBe('mine');
+    expect(extension.paneKey?.(beacon('steady'), services)).toBe('');
+    expect(extension.paneKey?.(beam, services)).toBe('mine');
   });
 });

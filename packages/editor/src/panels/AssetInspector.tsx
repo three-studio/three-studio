@@ -1,4 +1,4 @@
-import { formatDiagnostics, type AssetEntry, type AssetSettings, type Schema } from '@three-studio/core';
+import { formatBytes, formatDiagnostics, type AssetEntry, type AssetSettings, type Schema } from '@three-studio/core';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useStore } from 'zustand';
 import { assetKindContribution, GENERIC_ASSET_ICON, type AssetKindView } from '../assets/kindView';
@@ -21,7 +21,6 @@ import { contained } from '../services/contained';
 import { useServices } from '../servicesContext';
 import { usePanel } from '../shell/panel';
 import { openAsset } from './project/face';
-import { formatBytes } from './project/labels';
 
 const BUTTON =
   'rounded-xs border border-line-soft px-2.5 py-1 text-2xs text-ink-muted hover:bg-surface-3 hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent';

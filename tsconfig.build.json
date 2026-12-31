@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    // Of the package whose config extends this one, not of the repository.
+    "outDir": "${configDir}/dist",
+    "rootDir": "${configDir}/src",
+    "types": ["node", "vite/client"],
+
+    // The base maps `@three-studio/*` onto sibling *source*, which would drag
+    // those files into this program and put them outside `rootDir`. Cleared, the
+    // specifier resolves the way a consumer resolves it: through node_modules to
+    // the sibling's built declarations, which is why the packages are built in
+    // the order of what they need (tools/packages/build.ts).
+    "paths": {}
+  },
+  "include": ["${configDir}/src/**/*.ts", "${configDir}/src/**/*.tsx"]
+}

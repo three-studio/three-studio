@@ -23,7 +23,7 @@ const placed = (panel: Panel, ...open: string[]) => panelOptions(panel, (id) => 
 
 describe('the kernel’s panels', () => {
   it('are the Viewport, the Hierarchy, the Inspector, the Project panel and the Console, in that order', () => {
-    expect(panels.values().map(({ id, title }) => [id, title])).toEqual([
+    expect(panels.values().map(({ id, label }) => [id, label])).toEqual([
       ['viewport', 'Viewport'],
       ['hierarchy', 'Hierarchy'],
       ['inspector', 'Inspector'],

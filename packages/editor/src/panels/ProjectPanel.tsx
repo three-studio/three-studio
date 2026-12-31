@@ -1,29 +1,23 @@
 import {
   ArrowDownAZ,
   ArrowUpAZ,
-  Atom,
-  FilePlus2,
-  FolderPlus,
   LayoutGrid,
   List,
   Plus,
   Search,
   Upload,
-  Volume2,
   X,
 } from 'lucide-react';
-import { createPhysicsMaterial, physicsMaterialKind, createAssetId } from '@three-studio/core';
-import { SCRIPT_CHANNELS, callHost } from '@three-studio/host-api';
 import { useMemo, useState, type DragEvent } from 'react';
 import { useStore } from 'zustand';
 import { childFolders, filterAndSortAssets } from '../services/assets';
-import { createFolder } from '../commands/assetCommands';
 import { PanelToolbar } from './PanelShell';
 import { useServices } from '../servicesContext';
 import { AssetList } from './project/AssetList';
 import { Breadcrumbs } from './project/Breadcrumbs';
 import { SORT_LABELS } from './project/labels';
 import { useRegistries } from '../registriesContext';
+import { ToolbarGroup } from '../shell/ToolbarGroup';
 import { AssetTile, FolderTile } from './project/tiles';
 import { tooltip } from '@three-studio/ui';
 
@@ -40,7 +34,7 @@ const VIEW_LABELS = { grid: 'Grid view', list: 'List view' } as const;
 export function ProjectPanel() {
   const services = useServices();
   const kinds = useRegistries().assetKinds;
-  const { assets: store, audio } = services;
+  const { assets: store } = services;
   const manifest = useStore(store.store, (s) => s.manifest);
   const query = useStore(store.store, (s) => s.query);
   const kindFilter = useStore(store.store, (s) => s.kindFilter);
@@ -55,10 +49,6 @@ export function ProjectPanel() {
   const loading = useStore(store.store, (s) => s.loading);
 
   const [dropping, setDropping] = useState(false);
-  // Seeded from the audition itself, which is the source of truth: the value
-  // then survives this panel being closed and reopened without a store of its
-  // own, and without inventing a project preference nobody asked for.
-  const [previewVolume, setPreviewVolume] = useState(() => audio.preview.volume);
 
   const assets = useMemo(
     () => filterAndSortAssets({ kinds, manifest, query, kindFilter, folder, sortKey, sortAscending }),
@@ -103,66 +93,9 @@ export function ProjectPanel() {
           Import
         </button>
 
-        <button
-          type="button"
-          aria-label="New folder"
-          {...tooltip('New folder')}
-          onClick={() => void createFolder(services, folder)}
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-surface-3 hover:text-ink"
-        >
-          <FolderPlus size={12} />
-        </button>
-
-        <button
-          type="button"
-          aria-label="New script"
-          {...tooltip('New script')}
-          onClick={() => {
-            void services.dialogs.askForText({
-              title: 'New Script',
-              label: 'Class name',
-              defaultValue: 'NewScript',
-              confirmLabel: 'Create',
-              validate: (value) =>
-                /^[A-Za-z_][A-Za-z0-9_]*$/.test(value.trim())
-                  ? null
-                  : 'A script name becomes a class name: letters, digits and underscores only.',
-            }).then((name) => {
-              if (!name) return;
-              void callHost(services.host, SCRIPT_CHANNELS.create, name).catch((cause: unknown) => {
-                console.error('[scripts] could not create the script:', cause);
-              });
-            });
-          }}
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-surface-3 hover:text-ink"
-        >
-          <FilePlus2 size={12} />
-        </button>
-
-        <button
-          type="button"
-          aria-label="New physics material"
-          {...tooltip('New physics material')}
-          onClick={() => {
-            // Writes no scene, so it is no command, and Play does not refuse it.
-            void services.dialogs.askForText({
-              title: 'New Physics Material',
-              label: 'Name',
-              defaultValue: 'Physics Material',
-              confirmLabel: 'Create',
-            })
-              .then(async (name) => {
-                if (!name) return;
-                store.reveal(await store.createDocument(physicsMaterialKind, name, createPhysicsMaterial(), createAssetId()));
-              })
-              .catch((cause: unknown) => {
-                console.error('[assets] could not create the physics material:', cause);
-              });
-          }}
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-ink-muted hover:bg-surface-3 hover:text-ink"
-        >
-          <Atom size={12} />
-        </button>
+        <div className="flex shrink-0 items-center">
+          <ToolbarGroup place="project.create" />
+        </div>
 
         <div className="mx-1 flex min-w-24 flex-1 items-center gap-1 rounded-sm bg-surface-1 px-1.5">
           <Search size={11} className="shrink-0 text-ink-dim" />
@@ -189,31 +122,7 @@ export function ProjectPanel() {
           {SORT_LABELS[sortKey]}
         </button>
 
-        {/*
-          The editor's own audition level, not the project's. It lives
-          here because this is where auditioning is done, and one preview engine
-          means it governs the Inspector's ▶ Play just as much as this panel's
-          tiles.
-        */}
-        <div className="flex shrink-0 items-center gap-1" {...tooltip('Audition volume')}>
-          <Volume2 size={12} className="text-ink-muted" />
-          <input
-            type="range"
-            aria-label="Audition volume"
-            min={0}
-            max={1}
-            step={0.01}
-            value={previewVolume}
-            onChange={(event) => {
-              audio.preview.volume = Number(event.target.value);
-              // Read back rather than kept as typed: the audition clamps and
-              // refuses what is not finite, and a slider that disagrees with the
-              // thing it drives is worse than no slider.
-              setPreviewVolume(audio.preview.volume);
-            }}
-            className="h-5 w-12 accent-accent"
-          />
-        </div>
+        <ToolbarGroup place="project.view" />
 
         <div className="flex shrink-0 items-center">
           {(['grid', 'list'] as const).map((mode) => (
@@ -234,7 +143,7 @@ export function ProjectPanel() {
       </PanelToolbar>
 
       <div className="flex items-center gap-1 border-b border-line bg-surface-2/60 px-2 py-1">
-        {/* All, then every registered kind in the order it registered, by its plural. */}
+        {/* All, then every registered kind in the kinds' order, by its plural. */}
         {[{ id: 'all' as const, plural: 'All' }, ...kinds.values()].map((filter) => (
           <button
             key={filter.id}

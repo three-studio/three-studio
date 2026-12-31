@@ -1,12 +1,10 @@
 import {
   createEntity,
-  createMeshComponent,
   createPrefabInstance,
   defaultSettings,
   emptyManifest,
   expandPrefabs,
   fixedId,
-  jointType,
   versionRefusal,
   PREFAB_FORMAT_VERSION,
   type AssetEntry,
@@ -20,6 +18,7 @@ import { EyeOff } from 'lucide-react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { HierarchyPanel } from '../src/panels/HierarchyPanel';
 import {
@@ -40,10 +39,10 @@ import { RegistriesContext } from '../src/registriesContext';
 import type { EditorServices } from '../src/services/services';
 import { ServicesContext } from '../src/servicesContext';
 import { Selection } from '../src/state/selection';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { captureConsole, seed, testServices, seedDocuments } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 const PREFAB = fixedId('asset', 'door');
 const GONE_TEXTURE = fixedId('asset', 'gone-texture');
@@ -111,11 +110,9 @@ describe('the kernel’s decorations', () => {
 
   it('say what one entity names that is gone, in order: missing assets, missing entities, a refused prefab', () => {
     const services = projectServices();
-    const mesh = createMeshComponent('box');
-    mesh.material.colorMap = GONE_TEXTURE;
     const broken = createEntity('Broken', [
-      mesh,
-      { ...jointType.create(), connectedEntity: fixedId('entity', 'gone') },
+      { ...samples.boxType.create(), imageId: GONE_TEXTURE },
+      { ...samples.relayType.create(), targetId: fixedId('entity', 'gone') },
       createPrefabInstance(OLD),
     ]);
     const { rows, expanded } = rowsOf(sceneWith([broken, createEntity('Fine')]));
@@ -123,7 +120,7 @@ describe('the kernel’s decorations', () => {
 
     expect(decorateRow(KERNEL_DECORATIONS, rowNamed(rows, 'Broken'), context)?.problems).toEqual([
       `Not in this project: ${GONE_TEXTURE}`,
-      'Its Joint names an entity this scene does not have',
+      'Its Relay names an entity this scene does not have',
       `Its prefab could not be read: ${OLD_PATH}`,
     ]);
     expect(decorateRow(KERNEL_DECORATIONS, rowNamed(rows, 'Fine'), context)).toBeNull();
@@ -195,7 +192,7 @@ describe('the kernel’s row buttons', () => {
 
 describe('the Hierarchy panel', () => {
   it('over 4 000 rows, asks decorations and buttons for the window’s slice only', () => {
-    const own = builtInRegistries();
+    const own = sampledRegistries();
     const asked: EntityId[] = [];
     const labelled: EntityId[] = [];
     own.hierarchyDecorations.register({

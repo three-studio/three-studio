@@ -1,17 +1,10 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import {
-  activateCore,
-  createCoreRegistries,
-  defineSetting,
-  fixedId,
-  noOverrides,
-  physicsLayers,
-  readSettings,
-  renderingShadows,
-  scenesPersistent,
-  withSetting,
-  type Setting,
-} from '../src/index';
+import { activateCore } from '../src/activate';
+import { fixedId, type SceneId } from '../src/ids';
+import { renderingShadows, scenesPersistent, simulationFixedRate, simulationMaxSubsteps } from '../src/project/settings';
+import { createCoreRegistries } from '../src/registries';
+import { defineSetting, type Setting } from '../src/settings/setting';
+import { noOverrides, readSettings, withSetting } from '../src/settings/values';
 
 /*
  * A setting: defined from a field, registered, read by its handle from the
@@ -44,7 +37,7 @@ function registries() {
 describe('a setting', () => {
   it('is typed by its field', () => {
     expectTypeOf(level).toEqualTypeOf<Setting<number>>();
-    expectTypeOf(physicsLayers.default).toEqualTypeOf<{ id: string; name: string; ignores: string[] }[]>();
+    expectTypeOf(scenesPersistent.default).toEqualTypeOf<SceneId[]>();
   });
 
   it('throws when its field or its problem refuses its default', () => {
@@ -82,11 +75,17 @@ describe('the settings a file holds', () => {
     expect(readSettings(registries(), 'project', [], ['settings']).refused).toMatchObject([{ path: ['settings'] }]);
   });
 
-  it('reads the layer table by its rules', () => {
+  it('reads a value by what its setting says of it whole, past its field', () => {
+    const { refused } = readSettings(registries(), 'project', { 'test.level': 2.5 }, []);
+    expect(refused).toMatchObject([{ path: ['test.level'], message: 'a level is whole' }]);
+  });
+
+  it('reads the fixed step under its owner’s name', () => {
     const core = createCoreRegistries();
     activateCore(core);
-    const { refused } = readSettings(core, 'project', { 'physics.layers': [{ id: 'water', name: 'Water', ignores: [] }] }, []);
-    expect(refused).toMatchObject([{ path: ['physics.layers'], message: 'expected "default" first, found "water"' }]);
+    const { values, refused } = readSettings(core, 'project', { 'simulation.fixedRate': '120', 'simulation.maxSubsteps': 8 }, ['settings']);
+    expect(refused).toEqual([]);
+    expect([values.get(simulationFixedRate), values.get(simulationMaxSubsteps)]).toEqual(['120', 8]);
   });
 
   it('reads the persistent scenes as scene ids, in order, refusing an item that is none at its index', () => {
@@ -123,6 +122,7 @@ describe('writing a setting', () => {
     expect(withSetting(json, level, 3)).toEqual({ 'gone.module': { any: 1 }, 'rendering.shadows': false });
     expect(Object.keys(withSetting(json, level, 8))).toEqual(['gone.module', 'test.level', 'rendering.shadows']);
     expect(withSetting(json, renderingShadows, true)).toEqual({ 'gone.module': { any: 1 }, 'test.level': 7 });
-    expect(withSetting({}, physicsLayers, [{ id: 'default', name: 'Default', ignores: [] }])).toEqual({});
+    // Equal, and another value: a list is compared by what it holds.
+    expect(withSetting({}, scenesPersistent, [])).toEqual({});
   });
 });

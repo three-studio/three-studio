@@ -11,10 +11,16 @@ export function builtInRegistries(): BackendRegistries {
 
 /**
  * A sidecar's text as this build writes one, for a test that puts an asset in
- * place by hand: the kind's defaults, with `settings` laid over them.
+ * place by hand: the kind's defaults, with `settings` laid over them. `using`
+ * is for a kind of the samples', which the kernel's registries do not hold.
  */
-export function sidecarText(id: string, kind: AssetKind, settings: Readonly<Record<string, unknown>> = {}): string {
-  const definition = assertDefined(builtInRegistries().assetKinds.get(kind), `the "${kind}" asset kind`);
+export function sidecarText(
+  id: string,
+  kind: AssetKind,
+  settings: Readonly<Record<string, unknown>> = {},
+  using: BackendRegistries = builtInRegistries(),
+): string {
+  const definition = assertDefined(using.assetKinds.get(kind), `the "${kind}" asset kind`);
   return JSON.stringify({
     version: ASSET_META_VERSION,
     id,

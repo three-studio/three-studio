@@ -3,7 +3,7 @@ import {
   editorSnapMove,
   editorSnapScale,
   fixedId,
-  physicsGravity,
+  renderingExposure,
   renderingShadows,
   scenesLoading,
   type ProjectFile,
@@ -36,16 +36,16 @@ describe('the settings service', () => {
     services.project.adoptContents({ project: file({ 'rendering.shadows': false, 'weather.wind': 3 }), scenes: [], refusedScenes: [] });
 
     expect(services.settings.get(renderingShadows)).toBe(false);
-    expect(services.settings.get(physicsGravity)).toEqual(physicsGravity.default);
+    expect(services.settings.get(renderingExposure)).toBe(renderingExposure.default);
     expect(services.settings.store.getState().project.get(renderingShadows)).toBe(false);
   });
 
   it('says a value its setting refuses in the Console, and keeps its default', () => {
     const services = testServices({ registries });
 
-    services.settings.adoptProject({ 'physics.gravity': [0, 1] });
+    services.settings.adoptProject({ 'rendering.exposure': 'bright' });
 
-    expect(services.settings.get(physicsGravity)).toEqual(physicsGravity.default);
+    expect(services.settings.get(renderingExposure)).toBe(renderingExposure.default);
     expect(services.console.store.getState().entries.at(-1)).toMatchObject({ level: 'error' });
   });
 

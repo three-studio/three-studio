@@ -20,7 +20,7 @@ export const textureBackend: AssetKindBackend = {
      *
      * An Ultra HDR image has none, whatever its size. It is a photograph and a
      * map of what the photograph lost; encoding it again keeps the photograph
-     * alone, and the loader its encoding names then refuses the file.
+     * alone, with nothing in it brighter than white.
      */
     async variant(source, settings) {
       if (settings.kind !== 'texture' || settings.encoding === 'ultrahdr' || imageFormatOf(source.file) === null) return null;
@@ -48,9 +48,8 @@ const SNIFF_BYTES = 256 * 1024;
  * What says a JPEG is an Ultra HDR image and not a photograph.
  *
  * The current standard writes an ISO 21496-1 box in an APP2 segment; the format
- * as Android first shipped it writes an XMP block in APP1. `UltraHDRLoader`
- * requires one or the other and refuses the file without them, so these are
- * exactly the two questions worth asking.
+ * as Android first shipped it writes an XMP block in APP1. Either is what a
+ * reader goes by, so these are exactly the two questions worth asking.
  */
 const ULTRAHDR_MARKERS = ['urn:iso:std:iso:ts:21496:-1', 'hdrgm:Version'];
 

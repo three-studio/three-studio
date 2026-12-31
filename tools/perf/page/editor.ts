@@ -4,7 +4,7 @@
  * handles `devtools.ts` declares on `window`.
  */
 
-import type { AssetId, EntityId, MaterialDef, SceneId } from '@three-studio/core';
+import type { AssetId, ComponentOfType, EntityId, SceneId } from '@three-studio/core';
 
 /** Which of the editor's handles the window has, and whether it believes it has the focus: 1 or 0 each. */
 export function editorHandles(): Record<string, number> {
@@ -86,6 +86,42 @@ export function settleDraws(frames: number): Promise<Record<string, number>> {
     };
     requestAnimationFrame(tick);
   });
+}
+
+/**
+ * The frames the view shown draws in `ms`, uncapped, on two clocks: `pageMs`,
+ * from when the page began the first to when it began the last, and `gpuMs`,
+ * from when the GPU was done with what came before the one to when it was done
+ * with what came before the other. `drawn` counts those drawn while this waited
+ * for the GPU too: what the page's own counters span.
+ */
+export async function framesOnBothClocks(ms: number): Promise<Record<string, number>> {
+  const backend = window.__studioServices?.viewport.current()?.renderer.backend;
+  const device = backend !== undefined && 'device' in backend ? backend.device : undefined;
+  if (!(device instanceof GPUDevice)) throw new Error('the view does not draw with WebGPU');
+  let drawn = 0;
+  let counting = true;
+  const count = (): void => {
+    drawn += 1;
+    if (counting) requestAnimationFrame(count);
+  };
+  requestAnimationFrame(count);
+  const nextFrame = async (): Promise<{ frame: number; pageAt: number; gpuAt: number }> => {
+    await new Promise<void>((begun) => requestAnimationFrame(() => begun()));
+    const reached = { frame: drawn, pageAt: performance.now() };
+    await device.queue.onSubmittedWorkDone();
+    return { ...reached, gpuAt: performance.now() };
+  };
+  const from = nextFrame();
+  await new Promise((over) => setTimeout(over, ms));
+  const [first, last] = await Promise.all([from, nextFrame()]);
+  counting = false;
+  return {
+    frames: last.frame - first.frame,
+    pageMs: last.pageAt - first.pageAt,
+    gpuMs: last.gpuAt - first.gpuAt,
+    drawn,
+  };
 }
 
 /**
@@ -589,7 +625,7 @@ export async function assetAction(
     | { kind: 'move'; path: string; folder: string }
     | { kind: 'renameFolder'; folder: string; name: string }
     | { kind: 'remove'; path: string }
-    | { kind: 'createMaterial'; name: string; id: AssetId; material: MaterialDef },
+    | { kind: 'createMaterial'; name: string; id: AssetId; material: ComponentOfType<'mesh'>['material'] },
 ): Promise<Record<string, number>> {
   const assets = window.__studioServices?.assets;
   if (!assets) throw new Error('no services');
@@ -766,10 +802,9 @@ export function switchScenes(args: {
  * frames were drawn, the shader programs its first frame created, and 1 when
  * the loading scene did run in between.
  *
- * The programs say what a compile ahead left to the start frame. Measured on
- * scenario 6's Heavy: its environment's PMREM, generated as it is first drawn;
- * the shadow pass's; and its materials again, keyed by an environment that was
- * the loading scene's when they were compiled.
+ * The programs say what a compile ahead left to the start frame: none of
+ * scenario 6's Heavy. They were 14 while it was compiled under what surrounds the
+ * loading scene: its light's capture, its shadows', and its materials' again.
  *
  * The target's first frame counts: the frame after the store names the target
  * is the one that draws it, and it is the longest of all — its pipelines and
@@ -993,4 +1028,19 @@ export function churnCrates(args: {
     };
     requestAnimationFrame(tick);
   });
+}
+
+/**
+ * Destroys every entity of the running world but these, then runs the world's
+ * pass, in one task: how long, in ms.
+ */
+export function destroyAllBut(kept: readonly EntityId[]): Record<string, number> {
+  const world = window.__studioServices?.viewport.current()?.playWorld;
+  if (!world) throw new Error('no running world');
+  const stays = new Set(kept);
+  const units = [...world.document.entities.keys()].filter((id) => !stays.has(id));
+  const started = performance.now();
+  for (const unit of units) world.destroy(unit);
+  world.reconcile();
+  return { ms: performance.now() - started, units: units.length };
 }

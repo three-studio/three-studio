@@ -43,9 +43,9 @@ import {
   selectStructureRevision,
 } from '../services/documents';
 import { useRegistries } from '../registriesContext';
-import { useServices, useServicesWhile } from '../servicesContext';
+import { useContributedStores, useServices, useServicesWhile } from '../servicesContext';
 import { STOP_TO_EDIT, useSceneLocked } from '../state/sceneLock';
-import { ContextMenu, tooltip, type Icon } from '@three-studio/ui';
+import { ContextMenu, focusAndSelect, tooltip, type Icon } from '@three-studio/ui';
 import { PanelToolbar } from './PanelShell';
 import { libraryIn } from '../services/assets';
 
@@ -68,7 +68,7 @@ export function HierarchyPanel() {
   // Ranked once for the window: its registries are filled before it draws and
   // never change, and this is asked for every row of a list four thousand long.
   const rankedIcons = useMemo(
-    () => [...registries.icons.values()].sort((a, b) => a.priority - b.priority),
+    () => [...registries.icons.values()].sort((a, b) => a.order - b.order),
     [registries],
   );
   // The same for what marks a row and the buttons it carries. A button whose
@@ -91,9 +91,11 @@ export function HierarchyPanel() {
   // Followed, not read: what the decorations are asked again at. A component
   // edit can break or mend a row — choosing a joint's Connected Body again
   // clears its mark at once —, and so can what the project holds, which no
-  // document change says: deleting an asset breaks the rows that name it.
+  // document change says: deleting an asset breaks the rows that name it. So can
+  // a module's own state, which its decorations and buttons read.
   useStore(documents.store, selectComponentRevision);
   useStore(services.assets.store, (s) => s.revision);
+  useContributedStores();
   // Subscribed to, not just read: editing a prefab asset changes what this tree
   // shows without changing a single entity in the document. The project's
   // table, which is what the document's instances expand from.
@@ -355,10 +357,7 @@ export function HierarchyPanel() {
 
               {renaming === entity.id ? (
                 <input
-                  // `preventScroll` rather than `autoFocus`: focusing an
-                  // element scrolls every ancestor to reveal it, which is the
-                  // same mechanism that moved the shell out of view.
-                  ref={(element) => element?.focus({ preventScroll: true })}
+                  ref={focusAndSelect}
                   defaultValue={entity.name}
                   onBlur={(event) => {
                     renameEntity(documents, registries, entity.id, event.target.value);

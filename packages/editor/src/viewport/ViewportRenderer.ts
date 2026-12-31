@@ -1,5 +1,12 @@
 import type { SettingsValues } from '@three-studio/core';
-import { RenderHost, createRenderer, rendererOptionsOf, resizeRenderer, type RendererBackend } from '@three-studio/runtime';
+import {
+  RenderHost,
+  createRenderer,
+  rendererOptionsOf,
+  resizeRenderer,
+  type RendererBackend,
+  type World,
+} from '@three-studio/runtime';
 import type { Camera, Scene, WebGPURenderer } from 'three/webgpu';
 import type { ViewportStats } from '../services/viewportState';
 import { Presentation } from './Presentation';
@@ -218,20 +225,38 @@ export class ViewportRenderer {
    * surface follows the drawn view. The launcher and the player draw one view
    * over their whole canvas and never meet it.
    *
+   * @returns Whether it drew.
+   */
+  draw(view: Presentation, scene: Scene, camera: Camera): boolean {
+    if (!view.visible) return false;
+    this.cornerFor(view).draw(scene, camera);
+    view.show(this.surface, this.renderer.getPixelRatio());
+    return true;
+  }
+
+  /**
+   * `draw` for a world, through its own camera unless given another.
+   *
    * @returns Whether it drew. For the game's canvas, the first `true` of a
    *   session is its first frame: the moment it has something of its own to
    *   show, which is when it comes on top.
    */
-  draw(view: Presentation, scene: Scene, camera: Camera): boolean {
+  drawWorld(view: Presentation, world: World, camera?: Camera): boolean {
     if (!view.visible) return false;
-
-    // The surface is at least this big — `resize` sized it to the largest
-    // visible panel — so the view fits in its corner. `setSize` resets this,
-    // which is why it is set per draw rather than per resize.
-    this.renderer.setViewport(0, 0, view.width, view.height);
-    this.hostOf(view).draw(scene, camera);
+    this.cornerFor(view).drawWorld(world, camera);
     view.show(this.surface, this.renderer.getPixelRatio());
     return true;
+  }
+
+  /**
+   * `view`'s host, about to draw into its corner. The surface is at least as big
+   * — `resize` sized it to the largest visible panel — so the view fits in it.
+   * `setSize` resets this, which is why it is set per draw rather than per
+   * resize.
+   */
+  private cornerFor(view: Presentation): RenderHost {
+    this.renderer.setViewport(0, 0, view.width, view.height);
+    return this.hostOf(view);
   }
 
   /**

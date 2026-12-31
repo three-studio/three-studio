@@ -1,8 +1,8 @@
-import { ASSET_HOST, ASSET_SCHEME, assetUrl, encodePath, importedAssetPath } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { ASSET_HOST, ASSET_SCHEME, assetUrl, encodePath, importedAssetPath } from '../src/assets/url';
 
 /*
- * The exporter writes file names, and the player fetches URLs. They are not the
+ * The build writes file names, and the player fetches URLs. They are not the
  * same alphabet: a texture called `brick wall #2.png` is a perfectly ordinary
  * asset and a URL that stops at the `#`, taking the extension with it. The
  * editor's resolver has always encoded; the web player was the one that did

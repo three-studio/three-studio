@@ -1,0 +1,207 @@
+import { audioSourceType } from '@three-studio/audio/core';
+import { createEntity, fixedId } from '@three-studio/core';
+import { Group } from 'three/webgpu';
+import { describe, expect, it } from 'vitest';
+import { audioSourceOn } from '../src/runtime/behaviours';
+import { AudioEngine } from '../src/runtime/engine/AudioEngine';
+import { clipsOf, flush, rig } from './rig';
+
+/*
+ * The eleven ways audio can go wrong, walked one at a time, under the one rule
+ * that matters: **no audio error may take the runtime or the editor down**. The
+ * pattern is a script's — one warning, once, and the source goes quiet — so
+ * most of these assert two things: that the failure is contained, and that it is
+ * *reported once* rather than every frame.
+ *
+ * Kept together rather than scattered through the files that own each piece,
+ * because this is a checklist. A reader asking "what happens when the file is
+ * corrupt" should find the answer in one place.
+ */
+
+const STEP = fixedId('asset', 'step');
+const GONE = fixedId('asset', 'gone');
+const WEIRD = fixedId('asset', 'weird');
+
+const source = (overrides = {}) => ({ ...audioSourceType.create(), assetId: STEP, ...overrides });
+
+const target = (overrides = {}) => ({
+  entity: createEntity('noise').entity,
+  object: new Group(),
+  component: source(overrides),
+});
+
+function mount(audio: AudioEngine, overrides = {}) {
+  return audioSourceOn(audio, target(overrides));
+}
+
+describe('nothing here may bring anything down', () => {
+  it('a missing asset: one warning, a failed handle, no voice', async () => {
+    const { engine, warnings } = rig();
+    const voice = engine.play({ assetId: GONE });
+    await flush();
+
+    expect(voice.state).toBe('failed');
+    expect(engine.voices).toHaveLength(0);
+    expect(warnings).toHaveLength(1);
+  });
+
+  it('a file the browser cannot decode: one warning, and it is not retried', async () => {
+    const { context, engine, said } = rig({ weird: {} });
+    context.decodeFails = true;
+
+    engine.play({ assetId: WEIRD });
+    await flush();
+    engine.play({ assetId: WEIRD });
+    await flush();
+
+    // Poisoned after the first attempt. The browser will not learn this format
+    // before the page reloads, and a warning per play would bury everything.
+    expect(said).toHaveLength(1);
+  });
+
+  it('no Web Audio at all: the source is inert, not broken', async () => {
+    const engine = new AudioEngine({ assets: clipsOf({ step: {} }, null).assets });
+    const behaviour = mount(engine, { playOnStart: true });
+
+    expect(() => {
+      behaviour?.start?.();
+      behaviour?.postUpdate?.();
+      engine.update();
+    }).not.toThrow();
+    await flush();
+    expect(engine.voices).toHaveLength(0);
+  });
+
+  it('a context the browser holds back: the sound is queued, and a gesture starts it', async () => {
+    const { context, engine } = rig({ step: { duration: 5 } });
+    context.state = 'suspended';
+
+    const voice = engine.play({ assetId: STEP });
+    await flush();
+    // Playing as far as the graph is concerned; silent until the context runs,
+    // which the page's output sees to (`pageAudio.test.ts`).
+    expect(voice.state).toBe('playing');
+  });
+
+  it('a source deleted mid-play: its voice goes with it', async () => {
+    const { engine } = rig({ step: { duration: 60 } });
+    const behaviour = mount(engine, { playOnStart: true });
+    behaviour?.start?.();
+    await flush();
+    expect(engine.voices).toHaveLength(1);
+
+    behaviour?.dispose?.();
+    engine.update();
+    expect(engine.voices).toHaveLength(0);
+  });
+
+  it('an asset replaced mid-play: the voice finishes on what it holds', async () => {
+    const { assets, engine, loads } = rig({ step: { duration: 60 } });
+    const voice = engine.play({ assetId: STEP });
+    await flush();
+
+    assets.invalidate(STEP);
+    // A gap would be worse than an old sound: the voice keeps the buffer it
+    // already has, and only the *next* play reads the file again.
+    expect(voice.state).toBe('playing');
+
+    engine.play({ assetId: STEP });
+    await flush();
+    expect(loads).toEqual(['step', 'step']);
+  });
+
+  it('the scene is left: everything it started stops', async () => {
+    const { engine } = rig({ step: { duration: 60 } });
+    const behaviour = mount(engine, { playOnStart: true });
+    behaviour?.start?.();
+    await flush();
+
+    behaviour?.onSceneUnload?.();
+    engine.update();
+    expect(engine.voices).toHaveLength(0);
+  });
+
+  it('the runtime stops: disposing twice is as safe as once', async () => {
+    const { engine } = rig({ step: { duration: 60 } });
+    engine.play({ assetId: STEP });
+    await flush();
+
+    expect(() => {
+      engine.dispose();
+      engine.dispose();
+      engine.update();
+      engine.stopAll();
+    }).not.toThrow();
+    expect(engine.play({ assetId: STEP }).state).toBe('failed');
+  });
+
+  it('no voices left: a failed handle, and deliberately no warning', async () => {
+    // A ceiling being reached is a normal regime, not a fault. Warning about it
+    // would fill the panel during exactly the moment — a firefight — when the
+    // panel needs to be readable.
+    const { engine, warnings } = rig({ step: { duration: 60 } }, { maxVoices: 1 });
+    engine.play({ assetId: STEP, priority: 0 });
+    await flush();
+
+    expect(engine.play({ assetId: STEP, priority: 200 }).state).toBe('failed');
+    expect(warnings).toEqual([]);
+  });
+
+  it('sounds cancelled while they decoded do not close the ceiling behind them', async () => {
+    // Every restart cancels the voice it replaces, and a source restarted twice
+    // before its file has decoded cancels two voices that never made a node. If
+    // those keep their slot the ceiling closes for good, and it closes *silently*
+    // — the pool refuses, which is not a fault, so nothing is reported.
+    const { engine } = rig({ step: { duration: 10 } }, { maxVoices: 2 });
+    for (let i = 0; i < 5; i++) engine.play({ assetId: STEP, priority: 0 }).stop(0);
+    await flush();
+    engine.update();
+
+    expect(engine.voices).toHaveLength(0);
+    expect(engine.play({ assetId: STEP, priority: 128 }).state).not.toBe('failed');
+  });
+
+  it('a voice still fading when the engine goes hands its clip back', async () => {
+    // The scene is left, sources stop with the fade-out they were authored with,
+    // and the engine is disposed before the fade is over. The cache is the
+    // window's, which outlives every game, so a hold left behind here is never
+    // given back: only what nothing holds is ever evicted.
+    const { assets, engine } = rig({ step: { duration: 30 } });
+
+    engine.play({ assetId: STEP });
+    await flush();
+    expect(assets.stats.held).toBe(1);
+
+    engine.stopAll(4);
+    engine.dispose();
+
+    expect(assets.stats.held).toBe(0);
+  });
+
+  it('a handle outlives its sound: every method is a no-op', async () => {
+    const { context, engine } = rig({ step: { duration: 1 } });
+    const voice = engine.play({ assetId: STEP });
+    await flush();
+
+    context.advance(2);
+    engine.update();
+    expect(voice.state).toBe('stopped');
+
+    expect(() => {
+      voice.stop();
+      voice.pause();
+      voice.resume();
+      voice.setVolume(1);
+      voice.setPitch(2);
+      voice.setSpatial(null);
+    }).not.toThrow();
+  });
+
+  it('an empty clip field: refused in silence, because it is not a fault', async () => {
+    // The normal state of a source that was just added. Warning per frame about
+    // a field nobody has filled in yet is how a warning panel stops being read.
+    const { engine, warnings } = rig();
+    expect(engine.play({ assetId: null }).state).toBe('failed');
+    expect(warnings).toEqual([]);
+  });
+});

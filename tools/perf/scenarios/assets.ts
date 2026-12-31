@@ -1,16 +1,13 @@
-import { execFile } from 'node:child_process';
 import { readdir, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, posix } from 'node:path';
-import { promisify } from 'node:util';
 import {
   ASSETS_DIR,
   CACHE_DIR,
+  assertDefined,
   createAssetId,
-  createMaterial,
   decodeAssetSnapshot,
   formatDiagnostics,
   isRecord,
-  materialKind,
   readAssetManifest,
   writeDocument,
   type AssetDelta,
@@ -20,6 +17,7 @@ import {
   ASSETS,
   SECOND_SCENE,
   assetTextures,
+  plainMaterial,
   repaintAssetTexture,
   writeAssetTexture,
   writeAssetsProject,
@@ -27,19 +25,19 @@ import {
 } from '../generate/projects';
 import { builtInRegistries, projectHost } from '../registries';
 import { type CdpSession, decodeNumbers, freePort, numberAt, recordAt, runInPage, stringAt } from '../launch/cdp';
-import { type EditorInstance, launchEditor, shellEnvironment } from '../launch/electron';
+import { type EditorInstance, launchEditor } from '../launch/electron';
 import { assetAction, assetArrived, assetsLoaded, importTexture, listAssets, watchAsset } from '../page/editor';
 import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/results';
 import { median } from '../report/stats';
+import { buildGame } from './build';
 import { type ScenarioContext, finished, prepared, scenarioFolder } from './context';
-import { exportProject } from './export';
 import { checkExit } from './readings';
 
 /*
  * S5 — Assets: 3 000 textures in 30 folders. The scan in Node, warm, cold and
- * fresh, and the project exported whole, here and by the command line; the
- * editor's own gestures on them, timed end to end; what each carries over IPC,
- * counted as its JSON; and one big texture imported.
+ * fresh, and the project built whole by the command line; the editor's own
+ * gestures on them, timed end to end; what each carries over IPC, counted as its
+ * JSON; and one big texture imported.
  *
  * The bytes are taken in Node, from the open project the IPC handlers ask:
  * `window.studio` is frozen, so the renderer cannot be shown what crossed. What
@@ -68,12 +66,9 @@ const GESTURES = 20;
 const SCAN_WARMUPS = 3;
 const SCANS = 9;
 const COLD_SCANS = 5;
-/** Exports, as scans: the first ones of a process are the JIT's. */
-const EXPORT_WARMUPS = 2;
-const EXPORTS = 5;
-/** Runs of the command line, each a process of its own: the first one only fills the disk's cache. */
-const COMMAND_WARMUPS = 1;
-const COMMANDS = 5;
+/** Builds, each a process of its own: the first one only fills the disk's cache. */
+const BUILD_WARMUPS = 1;
+const BUILDS = 5;
 /** `big.png`'s imports a launch, each undone before the next. */
 const IMPORTS = 3;
 /** Moves asked in one window and heard in a second, there and back; textures repainted and put back, each with a focus. */
@@ -88,7 +83,6 @@ const METRICS: ReadonlyMap<string, MetricSpec> = new Map<string, MetricSpec>([
   ['node.scanWarmMs', { kind: 'timing', unit: 'ms' }],
   ['node.scanColdMs', { kind: 'timing', unit: 'ms' }],
   ['node.scanFreshMs', { kind: 'timing', unit: 'ms' }],
-  ['node.exportMs', { kind: 'timing', unit: 'ms' }],
   ['cli.buildMs', { kind: 'timing', unit: 'ms' }],
   ['node.decodeListMs', { kind: 'timing', unit: 'ms' }],
   ['ipc.listMs', { kind: 'timing', unit: 'ms' }],
@@ -177,8 +171,10 @@ export async function ipcBytes(path: string, subject: Subject): Promise<Bytes> {
   const renamedTo = `${basename(subject.folder)}-renamed`;
   const renameFolder = await toldBy(() => project.renameAssetFolder(subject.folder, renamedTo));
   await project.renameAssetFolder(posix.join(posix.dirname(subject.folder), renamedTo), basename(subject.folder));
-  const text = writeDocument(builtInRegistries(), materialKind, createMaterial());
-  const created = await toldBy(() => project.createDocument(materialKind.id, MATERIAL, text, createAssetId()));
+  const registries = builtInRegistries();
+  const kind = assertDefined(registries.assetKinds.get('material'), 'the material kind');
+  const text = writeDocument(registries, kind, plainMaterial());
+  const created = await toldBy(() => project.createDocument(kind.id, MATERIAL, text, createAssetId()));
   await project.removeAsset(MATERIAL_PATH);
   return { list, move, renameFolder, createMaterial: created };
 }
@@ -240,32 +236,18 @@ export async function rescanTiming(path: string, before: () => Promise<void> = a
   return median(times);
 }
 
-/** The project exported whole — its 3 000 assets and the player —, the median. */
-async function exportTiming(context: ScenarioContext, project: string): Promise<number> {
-  const out = join(scenarioFolder(context, 'S5'), 'export');
-  const times: number[] = [];
-  for (let n = 0; n < EXPORT_WARMUPS + EXPORTS; n += 1) {
-    const started = performance.now();
-    await exportProject(context.repo, project, out);
-    if (n >= EXPORT_WARMUPS) times.push(performance.now() - started);
-  }
-  return median(times);
-}
-
-const exec = promisify(execFile);
-
 /**
- * The same export by the command line `repo` built, from its launch to its
- * exit, the median: `node.exportMs`, and what a process of its own adds — Node
- * and the bundle loaded, the project opened, code no run before has warmed.
+ * The project built whole — its 3 000 assets and the player — by the command
+ * line, the median: Node and the bundle loaded, the project opened and built,
+ * by code no run before has warmed.
  */
-async function commandTiming(context: ScenarioContext, project: string): Promise<number> {
-  const args = [join(context.repo, 'apps/cli/dist/cli.js'), 'build', project, '--out', join(scenarioFolder(context, 'S5'), 'built')];
+async function buildTiming(context: ScenarioContext, project: string): Promise<number> {
+  const out = join(scenarioFolder(context, 'S5'), 'built');
   const times: number[] = [];
-  for (let n = 0; n < COMMAND_WARMUPS + COMMANDS; n += 1) {
+  for (let n = 0; n < BUILD_WARMUPS + BUILDS; n += 1) {
     const started = performance.now();
-    await exec(process.execPath, args, { env: shellEnvironment(/^PERF_/) });
-    if (n >= COMMAND_WARMUPS) times.push(performance.now() - started);
+    await buildGame(context.repo, project, out);
+    if (n >= BUILD_WARMUPS) times.push(performance.now() - started);
   }
   return median(times);
 }
@@ -391,7 +373,7 @@ async function measureEditor(
       moves.push(await ms({ kind: 'move', path: landedAt(subject), folder: folderOf(subject.asset) }));
       renames.push(await ms({ kind: 'renameFolder', folder: subject.folder, name: basename(renamedTo) }));
       renames.push(await ms({ kind: 'renameFolder', folder: renamedTo, name: basename(subject.folder) }));
-      creations.push(await ms({ kind: 'createMaterial', name: MATERIAL, id: createAssetId(), material: createMaterial() }));
+      creations.push(await ms({ kind: 'createMaterial', name: MATERIAL, id: createAssetId(), material: plainMaterial() }));
       await ms({ kind: 'remove', path: MATERIAL_PATH });
     }
     const imports: TimedImport[] = [];
@@ -473,8 +455,7 @@ export async function assetsScenario(context: ScenarioContext): Promise<Scenario
       const scan = await scanTimings(ready.project);
       const rescanMs = await rescanTiming(ready.project);
       const decodeListMs = await decodeListTiming(ready.project);
-      const exportMs = await exportTiming(context, ready.project);
-      const commandMs = await commandTiming(context, ready.project);
+      const buildMs = await buildTiming(context, ready.project);
       const editor = await measureEditor(context, ready, `S5-${n}`);
       notes.push(`S5-${n}: the imported big.png's copy, ${editor.copy}`);
       launches.push({
@@ -482,8 +463,7 @@ export async function assetsScenario(context: ScenarioContext): Promise<Scenario
         'node.scanColdMs': scan.cold,
         'node.scanFreshMs': scan.fresh,
         'node.rescanMs': rescanMs,
-        'node.exportMs': exportMs,
-        'cli.buildMs': commandMs,
+        'cli.buildMs': buildMs,
         'node.decodeListMs': decodeListMs,
         'ipc.listBytes': ready.bytes.list,
         'move.bytes': ready.bytes.move,

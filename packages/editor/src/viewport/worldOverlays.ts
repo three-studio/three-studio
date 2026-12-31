@@ -4,8 +4,8 @@ import { Scene, type Object3D } from 'three/webgpu';
 import type { ConsoleService } from '../services/console';
 
 /*
- * What the editor lays over the running game: Rapier's debug view first, a
- * module's navmesh or audio ranges next. Over the game only — what Play draws
+ * What the editor lays over the running game: a solver's view of its bodies, a
+ * navmesh, audio ranges, each a module's. Over the game only — what Play draws
  * in its world's scene stays what a build draws, so an overlay is a scene of
  * its own, drawn after the game's image through the game's camera (the render
  * host's overlay scene).

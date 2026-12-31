@@ -1,6 +1,6 @@
-import { createMeshEntity, fixedId } from '@three-studio/core';
-import { Box } from 'lucide-react';
+import { fixedId } from '@three-studio/core';
 import { beforeEach, describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { currentContext, defineCommand } from '../src/commands/command';
 import { addEntity } from '../src/commands/sceneCommands';
 import { toggleGrid, toggleStats } from '../src/commands/viewCommands';
@@ -12,15 +12,16 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { ToolGroup, TransformOptions } from '../src/panels/EditToolbar';
 import { StageContext, type StageState } from '../src/panels/stage';
 import { PausedBadge, ViewportStats } from '../src/panels/stageItems';
+import { StatsLine } from '../src/panels/StatsLine';
 import { SelectionCount } from '../src/shell/StatusBar';
 import { viewState } from '../src/viewport/viewState';
 import { RegistriesContext } from '../src/registriesContext';
 import type { EditorServices } from '../src/services/services';
 import { ServicesContext } from '../src/servicesContext';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { testServices } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 const services = testServices({ registries });
 
 /*
@@ -62,12 +63,14 @@ describe('a place', () => {
 describe('the kernel’s places', () => {
   it.each<[ToolbarPlace, string[]]>([
     ['main.centre', ['Transport']],
-    ['main.beside', ['DeviceButton']],
+    ['main.beside', []],
     ['main.end', ['BackendChip', 'LayoutButton']],
     ['edit.tools', ['ToolGroup']],
     ['edit.view', ['Gizmos', 'Grid', 'Animate in viewport', 'Stats']],
     ['play.status', ['RunningGame']],
-    ['play.view', ['Physics', 'Stats']],
+    ['play.view', ['Stats']],
+    ['project.create', ['New Folder']],
+    ['project.view', []],
     ['status.start', ['SelectionCount']],
     ['status.end', ['EngineVersion']],
     ['stage.bar', ['PrefabModeBar']],
@@ -76,13 +79,9 @@ describe('the kernel’s places', () => {
     ['stage.topRight', ['ViewportStats']],
     ['stage.centre', ['StartingPill']],
     ['stage.bottom', ['CaptureHint']],
+    ['stage.stats', []],
   ])('%s holds today’s controls in today’s order', (place, controls) => {
     expect(shown(registries, place)).toEqual(controls);
-  });
-
-  it('says what Physics shows, beside its label', () => {
-    const [physics] = toolbarItems(registries, 'play.view');
-    expect(physics?.show).toMatchObject({ icon: Box, hint: expect.stringContaining("Rapier's debug view") });
   });
 });
 
@@ -110,7 +109,7 @@ describe('a command’s button', () => {
     // What a drag does each frame: the documents written, the view's toggles untouched.
     const snapshot = () => commandSnapshot(toggleStats, currentContext(registries, services));
     const before = snapshot();
-    addEntity(services.documents, createMeshEntity('box'));
+    addEntity(services.documents, samples.boxEntity());
     expect(snapshot()).toBe(before);
 
     services.viewport.toggleStats();
@@ -185,12 +184,16 @@ describe('the status bar', () => {
 
 describe('an item over the stage', () => {
   /** What `component` draws over a stage in this state. */
-  const over = (stage: StageState, component: ComponentType) =>
+  const over = (stage: StageState, component: ComponentType, own = registries) =>
     renderToStaticMarkup(
       createElement(
-        ServicesContext.Provider,
-        { value: services },
-        createElement(StageContext.Provider, { value: stage }, createElement(component)),
+        RegistriesContext.Provider,
+        { value: own },
+        createElement(
+          ServicesContext.Provider,
+          { value: services },
+          createElement(StageContext.Provider, { value: stage }, createElement(component)),
+        ),
       ),
     );
   const holds = { gameHasKeys: false, gameHasMouse: false };
@@ -206,5 +209,15 @@ describe('an item over the stage', () => {
     expect(over(editing, ViewportStats)).toContain('Fly');
     expect(over(paused, ViewportStats)).not.toContain('Fly');
     expect(over({ ...paused, holdingScreen: true }, ViewportStats)).toBe('');
+  });
+
+  it('adds a line to the stats box after the kernel’s, while the scene is edited alone', () => {
+    const own = sampledRegistries();
+    const Weather = () => createElement(StatsLine, { label: 'Weather', value: 'Rain' });
+    own.toolbar.register({ id: fixedId('toolbarItem', 'sample.weather'), place: 'stage.stats', order: 20, show: { component: Weather } });
+
+    const labels = [...over(editing, ViewportStats, own).matchAll(/<span>([^<]+)<\/span>/g)].map(([, label]) => label);
+    expect(labels).toEqual(['Backend', 'FPS', 'Draw calls', 'Tris', 'Fly', 'Weather']);
+    expect(over(paused, ViewportStats, own)).not.toContain('Weather');
   });
 });

@@ -1,30 +1,23 @@
 import {
-  LAUNCH_SNAPSHOT_VERSION,
   PROJECT_FORMAT_VERSION,
   createEmptyScene,
-  createMaterial,
-  createMeshEntity,
-  createPhysicsMaterial,
-  createStarterScene,
   documentsOf,
   fixedId,
   serializeScene,
   type PrefabDoc,
   type ProjectFile,
-  type Vec3,
   prefabKind,
-  materialKind,
-  physicsMaterialKind,
 } from '@three-studio/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { prefabWith } from '../../core/test/fixtures';
 import { addEntity } from '../src/commands/sceneCommands';
 import { readPlayInputs as readInputs } from '../src/viewport/PlaySession';
 import { playSceneSource } from '../src/viewport/PlaySession';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { seed, testServices, seedDocuments, watchSaves } from './services';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 /*
  * What Play runs and what a device launch sends are one reading of the window,
@@ -39,10 +32,8 @@ const readPlayInputs = () => readInputs(services);
 
 const SCENE_ID = fixedId('scene', 'window-scene');
 const PREFAB_ID = fixedId('asset', 'prefab-under-test');
-const MATERIAL_ID = fixedId('asset', 'material-under-test');
 
-const gravity: Vec3 = [0, -3, 0];
-const settings = { 'rendering.exposure': 1.5, 'physics.gravity': gravity, 'scenes.loading': fixedId('scene', 'loading-scene') };
+const settings = { 'rendering.exposure': 1.5, 'scenes.persistent': [fixedId('scene', 'hud-scene')], 'scenes.loading': fixedId('scene', 'loading-scene') };
 
 const project: ProjectFile = {
   version: PROJECT_FORMAT_VERSION,
@@ -61,12 +52,10 @@ beforeEach(async () => {
     sceneId: SCENE_ID,
     scenes: [{ id: SCENE_ID, name: 'Level One', path: 'scenes/level-one.scene.json', shadowedBy: null }],
   });
-  const root = createMeshEntity('box');
-  root.entity.name = 'Crate';
+  const root = samples.boxEntity('Crate');
   // Filed under its own id, as the main process reads a prefab.
   seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, { ...prefabWith('Crate', [root], root.entity.id), id: PREFAB_ID }]]));
-  seedDocuments(services.assets, materialKind, new Map([[MATERIAL_ID, createMaterial()]]));
-  seedDocuments(services.assets, physicsMaterialKind, new Map([[fixedId('asset', 'ice'), createPhysicsMaterial()]]));
+  seedDocuments(services.assets, samples.tuningKind, new Map([[fixedId('asset', 'slow'), samples.tuningOf(null)]]));
 });
 
 afterEach(() => {
@@ -84,7 +73,6 @@ describe('what Play runs, read in one place', () => {
   it('reads the scene on screen under the window’s id and name, with the project’s settings', () => {
     const inputs = readPlayInputs();
 
-    expect(inputs.version).toBe(LAUNCH_SNAPSHOT_VERSION);
     expect(inputs.entry.id).toBe(SCENE_ID);
     expect(inputs.entry.id).not.toBe(services.documents.content().id);
     expect(inputs.entry.name).toBe('Level One');
@@ -92,16 +80,15 @@ describe('what Play runs, read in one place', () => {
     // As the project file holds them, overrides by id: what a launch carries.
     expect(inputs.settings).toEqual(settings);
     // Every kind the window holds, each table its own: no copy is taken.
-    expect([...inputs.libraries.keys()].sort()).toEqual(['material', 'physicsMaterial', 'prefab']);
-    expect(documentsOf(inputs.libraries, materialKind)).toBe(services.assets.library(materialKind).documents);
-    expect(documentsOf(inputs.libraries, physicsMaterialKind)).toBe(services.assets.library(physicsMaterialKind).documents);
+    expect([...inputs.libraries.keys()]).toEqual([...services.assets.store.getState().libraries.keys()]);
+    expect(documentsOf(inputs.libraries, samples.tuningKind)).toBe(services.assets.library(samples.tuningKind).documents);
     expect(documentsOf(inputs.libraries, prefabKind)).toBe(services.assets.library(prefabKind).documents);
   });
 
   it('reads the scene set aside in Prefab Mode, with the prefab as edited, and saves nothing', async () => {
     const scene = services.documents.content();
     services.documents.openPrefab(PREFAB_ID);
-    const inside = createMeshEntity('box');
+    const inside = samples.boxEntity();
     addEntity(services.documents, inside);
 
     const inputs = readPlayInputs();
@@ -132,7 +119,7 @@ describe('the scenes a running game reaches', () => {
       ],
     });
     const reads: string[] = [];
-    const boss = createStarterScene();
+    const boss = createEmptyScene();
     boss.name = 'Boss';
     return {
       reads,
@@ -145,7 +132,7 @@ describe('the scenes a running game reaches', () => {
 
   it('answers the entry, by id or by name, with what Play started from, a new copy each time', async () => {
     const { reads, readFile } = givenTwoScenes();
-    const unsaved = createMeshEntity('box');
+    const unsaved = samples.boxEntity();
     addEntity(services.documents, unsaved);
     const entry = readPlayInputs().entry;
     const source = playSceneSource(registries, services.project, entry, readFile);

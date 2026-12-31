@@ -30,7 +30,6 @@ const INITIAL: ViewportState = {
   drawCalls: 0,
   triangles: 0,
   flySpeed: 10,
-  fallbackLighting: false,
   animated: false,
   tool: fixedId('viewportTool', 'translate'),
   gizmo: null,

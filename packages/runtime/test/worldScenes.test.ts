@@ -1,40 +1,30 @@
 import {
   assertDefined,
-  audioSourceType,
-  createCameraEntity,
+  createComponentId,
   createEntity,
-  createLightEntity,
-  createMeshEntity,
   createSceneId,
-  createWaterEntity,
   fixedId,
-  modelType,
   noOverrides,
-  Registry,
-  renderingBatching,
-  skySunDirection,
   type ComponentTypeId,
   type Disposable,
   type EntityTemplate,
+  type Id,
   type SceneDoc,
-  type SubsystemId,
 } from '@three-studio/core';
-import { BatchedMesh, PerspectiveCamera, type Object3D } from 'three/webgpu';
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
-import { sceneWith, settingsWith } from '../../core/test/fixtures';
+import { PerspectiveCamera, type Object3D } from 'three/webgpu';
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { beaconType, boxEntity, eyeEntity, relayAt, relayType } from '../../../test/samples/core';
+import { callsOf, heightOf, litIn } from '../../../test/samples/runtime';
+import { sceneWith } from '../../core/test/fixtures';
 import { AssetCache } from '../src/assets/AssetCache';
-import { audioOf } from '../src/audio/audioOf';
-import { audioSourcesOn } from '../src/behaviour/audio';
-import { WaterSurface } from '../src/systems/WaterSurface';
-import { collisionsOf, physicsOf } from '../src/physics/physicsOf';
-import { Behaviour } from '../src/scripting/ScriptHost';
+import { NULL_ASSET_RESOLVER } from '../src/assets/AssetResolver';
+import { Behaviour } from '../src/scripting/ScriptApi';
 import { StudioTime } from '../src/time/StudioTime';
 import type { LoadedScene } from '../src/world/scenes';
 import { World, type SubsystemDefinition } from '../src/world/World';
-import { serveModels, stubImages } from './assetFixtures';
-import { rig as audioRig } from './audio/rig';
-import { bundleOf, standInForTheBrowser, takeTheBrowserBack, withBody, withCollider, withScript } from './physics/rig';
-import { builtInRegistries } from './registries';
+import { filesOf, stubFiles } from './assetFixtures';
+import { sampledRegistries, subsystemsOf } from './registries';
+import { bundleOf, standInForTheBrowser, takeTheBrowserBack, withScript } from './worldRig';
 
 /*
  * One world, several scenes: each built apart from the world's document,
@@ -45,15 +35,18 @@ import { builtInRegistries } from './registries';
 
 beforeAll(standInForTheBrowser);
 afterAll(takeTheBrowserBack);
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const STEP = 1 / 60;
-const CRATE = fixedId('asset', 'crate');
-const HUM = fixedId('asset', 'hum');
+const HORN = fixedId('asset', 'horn');
 
 /** A subsystem mounting `mounts`, logging what it is handed and when a scene starts. */
 function recording(log: string[], mounts: readonly ComponentTypeId[]): SubsystemDefinition {
   return {
     id: fixedId('subsystem', 'recording'),
+    order: 100,
     mounts,
     create: () => ({
       mount: (_entityId, component) => void log.push(`mount ${component.type}`),
@@ -90,21 +83,16 @@ function scene(name: string, templates: readonly EntityTemplate[]): SceneDoc {
   return { ...sceneWith(templates), id: createSceneId(), name };
 }
 
-/** A running world with no scene, the kernel's subsystems then `log`'s recording of lights, batching on. */
+/** A running world with no scene, the kernel's subsystems then `log`'s recording of boxes. */
 async function playing(log: string[], templates: readonly EntityTemplate[], assets?: AssetCache): Promise<World> {
-  stubImages();
-  const base = builtInRegistries();
-  const subsystems = new Registry<SubsystemId, SubsystemDefinition>('subsystem');
-  for (const definition of [...base.subsystems.values(), recording(log, ['light'])]) subsystems.register(definition);
-  const audio = audioRig({ [HUM]: { duration: 2 } }, { shareCache: true });
+  const base = sampledRegistries();
+  const subsystems = subsystemsOf([...base.subsystems.values(), recording(log, ['sample.box'])]);
   const world = await World.play({
     time: new StudioTime(),
     registries: { ...base, subsystems },
-    assets: assets ?? new AssetCache(base, { resolver: { url: () => null }, idleBudgetBytes: 0 }),
-    settings: settingsWith([renderingBatching, true]),
-    scripts: bundleOf(templates),
-    audioContext: audio.context,
-    audioCache: audio.cache,
+    assets: assets ?? new AssetCache(base, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
+    settings: noOverrides(),
+    bundles: bundleOf(templates),
   });
   onTestFinished(() => world.dispose());
   return world;
@@ -117,9 +105,6 @@ async function loaded(world: World, document: SceneDoc, holds: readonly Disposab
   return loading;
 }
 
-function batchNames(world: World): string[] {
-  return world.binder.root.children.filter((child) => child instanceof BatchedMesh).map(({ name }) => name);
-}
 
 function isUnder(object: Object3D, ancestor: Object3D | undefined): boolean {
   for (let at: Object3D | null = object; at !== null; at = at.parent) if (at === ancestor) return true;
@@ -163,25 +148,21 @@ describe('scenes in one world', () => {
 
   it('keeps a scene loaded and not started out of the document, hidden, unmounted, unscripted and unclaimed', async () => {
     const log: string[] = [];
-    const boxes = (count: number) => Array.from({ length: count }, () => createMeshEntity('box'));
-    const floor = withCollider('box', [50, 0, 0]);
-    const camera = createCameraEntity();
-    for (const component of camera.components) if (component.type === 'camera') component.isMain = true;
+    const floor = createEntity('Floor', [relayType.create()]);
+    const camera = eyeEntity(true);
     const first = withScript(createEntity('First'), saying(log, 'first'));
     const second = withScript(createEntity('Second'), saying(log, 'second'));
     const query = withScript(
       createEntity('Query'),
       class extends Behaviour {
         override onStart() {
-          const hit = physicsOf(world)?.raycast({ x: 50, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 10);
-          log.push(`hit ${hit?.entity === floor.entity.id ? 'floor' : 'nothing'}`);
+          log.push(`finds ${heightOf(world, floor.entity.id) === null ? 'nothing' : 'the relay'}`);
         }
       },
     );
-    const level = [...boxes(5), floor, camera, createLightEntity('point'), first, second, query];
+    const level = [floor, camera, boxEntity(), first, second, query];
     const world = await playing(log, level);
-    // Four at least make a batch.
-    const running = await loaded(world, scene('Running', boxes(4)));
+    const running = await loaded(world, scene('Running', []));
     world.setActiveScene(running);
     world.startScene(running);
     log.length = 0;
@@ -194,93 +175,56 @@ describe('scenes in one world', () => {
     expect(isUnder(drawn, building.root)).toBe(true);
     expect(building.root.visible).toBe(false);
     world.frame(STEP);
-    expect(batchNames(world)).toEqual(['Batch(4)']);
     expect(log).toEqual([]);
     expect(world.cameras.active.parent).not.toBe(drawn);
 
     world.startScene(building);
 
     expect(log).toEqual([
-      'mount light',
+      'mount sample.box',
       'first awake',
       'second awake',
       'first start',
       'second start',
-      'hit floor',
+      'finds the relay',
       // Registered after the behaviours.
       'started',
     ]);
     expect(building.started).toBe(true);
     expect(building.root.visible).toBe(true);
-    // Its five boxes and its floor, a box too, join the running scene's four.
-    expect(batchNames(world)).toEqual(['Batch(10)']);
+
     expect(world.cameras.active).toBeInstanceOf(PerspectiveCamera);
     expect(isUnder(world.cameras.active, drawn)).toBe(true);
   });
 
-  it('draws the active scene’s environment, and lights a building scene’s water by its own sky', async () => {
-    const world = await playing([], []);
-    const plain = scene('Plain', []);
-    const water = createWaterEntity();
-    const sea = scene('Sea', [water]);
-    sea.environment = { ...sea.environment, sky: { ...plain.environment.sky, elevation: 45, azimuth: 90 } };
-    const first = await loaded(world, plain);
-    world.setActiveScene(first);
-    world.startScene(first);
-
-    const second = await loaded(world, sea);
-    const surface = world.binder.getObject(water.entity.id)?.children.find((child) => child instanceof WaterSurface);
-    if (!(surface instanceof WaterSurface)) throw new Error('The water drew no surface.');
-    const [x, y, z] = skySunDirection(sea.environment.sky);
-    expect(surface.sunDirection.value.toArray().map((value) => +value.toFixed(6))).toEqual(
-      [x, y, z].map((value) => +value.toFixed(6)),
-    );
-    expect(world.document.environment).toBe(plain.environment);
-
-    world.startScene(second);
-    world.setActiveScene(second);
-    expect(world.activeScene).toBe(second);
-    expect(world.document.environment).toBe(sea.environment);
-  });
-
-  it('unloads a scene whole, its scripts told first, while the other scene’s body falls on', async () => {
+  it('unloads a scene whole, its scripts told first, while the other scene’s relay comes down on', async () => {
     const log: string[] = [];
-    const server = await serveModels();
-    const base = builtInRegistries();
+    stubFiles();
+    const base = sampledRegistries();
     const assets = new AssetCache(base, {
-      resolver: { url: (id) => (id === CRATE ? server.url('crate.gltf') : null) },
+      resolver: filesOf(base, (id) => (id === HORN ? 'file:///horn.signal' : null)),
       idleBudgetBytes: 0,
     });
-    const faller = withBody('box', [0, 10, 0]);
+    const faller = relayAt([0, 10, 0]);
     const leaving = withScript(createEntity('Leaving'), saying(log, 'leaving'));
     const staying = withScript(createEntity('Staying'), saying(log, 'staying'));
-    const crate = createEntity('Crate', [{ ...modelType.create(), assetId: CRATE }]);
-    const body = withBody('sphere', [20, 10, 0]);
-    const listener = withScript(
-      createEntity('Listener'),
-      class extends Behaviour {
-        override onCollisionEnter() {}
-      },
-    );
-    const speaker = createEntity('Speaker', [
-      { ...audioSourceType.create(), assetId: HUM, playOnStart: true, loop: true },
-    ]);
-    const camera = createCameraEntity();
-    const world = await playing(log, [faller, staying, leaving, listener], assets);
+    const relay = relayAt([20, 10, 0]);
+    const beacon = createEntity('Beacon', [{ ...beaconType.create(), signalId: HORN }]);
+    const camera = eyeEntity();
+    const world = await playing(log, [faller, staying, leaving], assets);
     const kept = await loaded(world, scene('Kept', [faller, staying]));
     world.setActiveScene(kept);
     world.startScene(kept);
     const hold = counted();
-    const gone = await loaded(world, scene('Gone', [leaving, crate, body, listener, speaker, camera]), [hold]);
+    const gone = await loaded(world, scene('Gone', [leaving, relay, beacon, camera]), [hold]);
     world.startScene(gone);
     for (let frame = 0; frame < 3; frame += 1) world.frame(STEP);
     expect(assets.stats.held).toBe(1);
-    expect(collisionsOf(world)?.listenedEntities()).toContain(listener.entity.id);
-    const audio = assertDefined(audioOf(world), 'the audio');
-    expect(audioSourcesOn(audio, speaker.entity.id)).toHaveLength(1);
+    expect(callsOf(world)?.listenedEntities()).toContain(beacon.entity.id);
+    expect(litIn(world)).toEqual([beacon.entity.id]);
     const cameraDrawn = assertDefined(world.binder.getObject(camera.entity.id), 'the camera drawn');
     expect(isUnder(world.cameras.active, cameraDrawn)).toBe(true);
-    const height = () => assertDefined(physicsOf(world)?.body(faller.entity.id), 'the faller').position.y;
+    const height = () => assertDefined(heightOf(world, faller.entity.id), 'the faller');
     const before = height();
     log.length = 0;
 
@@ -288,13 +232,13 @@ describe('scenes in one world', () => {
 
     expect(log).toEqual(['leaving unload', 'leaving destroy']);
     expect(world.scenes).toEqual([kept]);
-    for (const { entity } of [leaving, crate, body, listener, speaker, camera]) {
+    for (const { entity } of [leaving, relay, beacon, camera]) {
       expect(world.document.entities.has(entity.id)).toBe(false);
       expect(world.binder.getObject(entity.id)).toBeUndefined();
     }
-    expect(physicsOf(world)?.body(body.entity.id)).toBeNull();
-    expect(collisionsOf(world)?.listenedEntities()).not.toContain(listener.entity.id);
-    expect(audioSourcesOn(audio, speaker.entity.id)).toEqual([]);
+    expect(heightOf(world, relay.entity.id)).toBeNull();
+    expect(callsOf(world)?.listenedEntities()).not.toContain(beacon.entity.id);
+    expect(litIn(world)).toEqual([]);
     expect(isUnder(world.cameras.active, cameraDrawn)).toBe(false);
     expect(gone.root.parent).toBeNull();
     expect(hold.disposals).toBe(1);
@@ -361,7 +305,37 @@ describe('scenes in one world', () => {
     const level = await loaded(world, scene('Level', []));
     world.setActiveScene(level);
     world.startScene(level);
-    expect(world.warnings).toContain('No camera and no player controller; using a default view.');
+    expect(world.warnings).toContain('No camera; using a default view.');
+  });
+
+  it('names each component type nothing here knows, once however many hold it, and forgets it with its scene', async () => {
+    /** Boxes, each holding components of these types that no module of this app defines. */
+    const held = (...types: readonly Id<'componentType'>[]): SceneDoc => {
+      const document = scene('Sparks', [boxEntity(), boxEntity()]);
+      for (const type of types) {
+        const components = new Map([...document.entities.keys()].map((id) => [id, new Map([[createComponentId(), { type }]])] as const));
+        document.unknownComponents.set(type, { version: 3, components });
+      }
+      return document;
+    };
+    const said = (world: World): string[] => world.warnings.filter((warning) => warning.includes('nothing here knows'));
+    const world = await playing([], []);
+    const first = await loaded(world, held(fixedId('componentType', 'trailEmitter'), fixedId('componentType', 'sparkEmitter')));
+    world.setActiveScene(first);
+    world.startScene(first);
+
+    expect(said(world)).toEqual([
+      '"sparkEmitter" is a component type nothing here knows: what holds one goes without it.',
+      '"trailEmitter" is a component type nothing here knows: what holds one goes without it.',
+    ]);
+
+    // The next scene holds none: nothing the first one left says otherwise.
+    const next = await loaded(world, held());
+    world.unloadScene(first);
+    world.clearWarnings();
+    world.setActiveScene(next);
+    world.startScene(next);
+    expect(said(world)).toEqual([]);
   });
 
   it('refuses to start or unload a scene inside a frame', async () => {
@@ -397,14 +371,14 @@ describe('scenes in one world', () => {
   it('plays a document handed to it as its first scene, loaded, active and started', async () => {
     const log: string[] = [];
     const holder = withScript(createEntity('Holder'), saying(log, 'holder'));
-    const base = builtInRegistries();
+    const base = sampledRegistries();
     const world = await World.play({
       time: new StudioTime(),
       document: scene('Entry', [holder]),
       registries: base,
-      assets: new AssetCache(base, { resolver: { url: () => null }, idleBudgetBytes: 0 }),
+      assets: new AssetCache(base, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
-      scripts: bundleOf([holder]),
+      bundles: bundleOf([holder]),
     });
     onTestFinished(() => world.dispose());
 

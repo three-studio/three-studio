@@ -1,28 +1,28 @@
 import {
   assertDefined,
   createEntity,
-  createLightEntity,
   findComponent,
   fixedId,
   instancedId,
   type ComponentType,
   type EntityId,
-  type EntityTemplate,
 } from '@three-studio/core';
 import { PerspectiveCamera, Vector3, type Object3D } from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { prefabWith } from '../../core/test/fixtures';
+import { beaconType, boxEntity, relayAt } from '../../../test/samples/core';
+import { callsOf, heightOf } from '../../../test/samples/runtime';
+import { nest, prefabWith } from '../../core/test/fixtures';
 import type { Behaviour, BehaviourDefinition } from '../src/behaviour/Behaviour';
-import { collisionsOf, physicsOf } from '../src/physics/physicsOf';
-import { Behaviour as ScriptBehaviour } from '../src/scripting/ScriptHost';
+import { Behaviour as ScriptBehaviour } from '../src/scripting/ScriptApi';
 import type { SubsystemDefinition, World } from '../src/world/World';
-import { nest, physicsRigOn, standInForTheBrowser, takeTheBrowserBack, withBody, withScript } from './physics/rig';
-import { builtInRegistries } from './registries';
+import { builtInRegistries, sampledRegistries } from './registries';
+import { standInForTheBrowser, takeTheBrowserBack, withScript, worldRigOn } from './worldRig';
 
 /*
  * The behaviours are a subsystem of their world: built from the registry they
- * are handed, after input, physics and audio; run in the world's phases at 0,
- * so a body ticks after their fixed hook and is drawn before their late one;
+ * are handed, after input and what simulates the scene; run in the world's
+ * phases at 0, so what is simulated ticks after their fixed hook and is drawn
+ * before their late one;
  * claiming the view for a camera they drive; told the scene is left before
  * they are taken down.
  */
@@ -33,31 +33,32 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Kernel registries with this behaviour registered for `type`, beside the kernel's own. */
-function registriesWith(type: ComponentType, create: BehaviourDefinition['create']) {
-  const registries = builtInRegistries();
-  registries.behaviours.register({ id: type, create });
+/** The samples' registries with this behaviour registered for `type`, beside the kernel's own and, unless told, after them. */
+function registriesWith(type: ComponentType, create: BehaviourDefinition['create'], order = 90) {
+  const registries = sampledRegistries();
+  registries.behaviours.register({ id: type, order, create });
   return registries;
 }
 
 describe('the behaviours, a subsystem', () => {
-  it('run their hooks where they always ran around physics: a tick after the fixed one, the body drawn before the late one', async () => {
+  it('run their hooks around what simulates the scene: its tick after the fixed one, its entity drawn before the late one', async () => {
     const log: string[] = [];
-    const ball = withBody('sphere', [0, 5, 0], { interpolate: false });
-    const registries = registriesWith('rigidbody', () => ({
+    const relay = relayAt([0, 5, 0]);
+    const registries = registriesWith('sample.relay', () => ({
       update: () => void log.push('update'),
       fixedUpdate: () => void log.push('fixedUpdate'),
       postUpdate: () => void log.push('postUpdate'),
     }));
-    // Either side of physics in the two phases it claims: where its body is
-    // solved, and where its entity is drawn.
+    // Either side of the relays' subsystem in the two phases it claims: where
+    // the relay is, and where its entity is drawn.
     let world: World | null = null;
-    const solved = () => physicsOf(world ?? fail())?.body(ball.entity.id)?.position.y ?? NaN;
+    const solved = () => heightOf(world ?? fail(), relay.entity.id) ?? NaN;
     const drawn = () =>
-      (world ?? fail()).binder.getObject(ball.entity.id)?.getWorldPosition(new Vector3()).y ?? NaN;
+      (world ?? fail()).binder.getObject(relay.entity.id)?.getWorldPosition(new Vector3()).y ?? NaN;
     const probe: SubsystemDefinition = {
       id: fixedId('subsystem', 'probe'),
-      order: { fixed: 99, lateUpdate: -101 },
+      order: 100,
+      phases: { fixed: 99, lateUpdate: -101 },
       create: () => ({
         fixed: () => void log.push(`before tick ${solved()}`),
         lateUpdate: () => void log.push(`before draw ${drawn()}`),
@@ -65,7 +66,7 @@ describe('the behaviours, a subsystem', () => {
       }),
     };
     registries.subsystems.register(probe);
-    const rig = await physicsRigOn(registries)([ball]);
+    const rig = await worldRigOn(registries)([relay]);
     world = rig.world;
     log.length = 0;
 
@@ -77,16 +78,45 @@ describe('the behaviours, a subsystem', () => {
     expect(drawn()).toBeLessThan(5);
   });
 
+  it('are made, started and run in the order they declare: one registered after the scripts, before them', async () => {
+    const calls: string[] = [];
+    class Asking extends ScriptBehaviour {
+      override onAwake() {
+        calls.push('script awake');
+      }
+
+      override onStart() {
+        calls.push('script started');
+      }
+
+      override onUpdate() {
+        calls.push('script updated');
+      }
+    }
+    const beforeScripts = registriesWith(
+      'sample.relay',
+      () => {
+        calls.push('relay made');
+        return { start: () => void calls.push('relay started'), update: () => void calls.push('relay updated') };
+      },
+      35,
+    );
+    const rig = await worldRigOn(beforeScripts)([withScript(relayAt([0, 0, 0]), Asking)]);
+    rig.world.frame(rig.world.fixedStep);
+
+    expect(calls).toEqual(['relay made', 'script awake', 'relay started', 'script started', 'relay updated', 'script updated']);
+  });
+
   it('claim the view for a camera they drive, the first of two winning, and say there are two', async () => {
     const cameras = new Map<EntityId, PerspectiveCamera>();
-    const registries = registriesWith('rigidbody', ({ entity }) => {
+    const registries = registriesWith('sample.relay', ({ entity }) => {
       const camera = new PerspectiveCamera();
       cameras.set(entity.id, camera);
       return { camera };
     });
-    const first = withBody('box', [0, 0, 0]);
-    const second = withBody('box', [3, 0, 0]);
-    const rig = await physicsRigOn(registries)([first, second]);
+    const first = relayAt([0, 0, 0]);
+    const second = relayAt([3, 0, 0]);
+    const rig = await worldRigOn(registries)([first, second]);
 
     expect(rig.world.cameras.active).toBe(cameras.get(first.entity.id));
     expect(rig.world.warnings).toContain('2 components want to drive the camera; the first one wins.');
@@ -94,18 +124,18 @@ describe('the behaviours, a subsystem', () => {
 
   it('hear the scene is left before they are taken down, one that throws stopping none', async () => {
     const log: string[] = [];
-    const registries = registriesWith('rigidbody', ({ entity }): Behaviour => ({
+    const registries = registriesWith('sample.relay', ({ entity }): Behaviour => ({
       onSceneUnload: () => {
         log.push(`${entity.name} leaves`);
         if (entity.name === 'Stubborn') throw new Error('Not leaving.');
       },
       dispose: () => void log.push(`${entity.name} goes`),
     }));
-    const stubborn = withBody('box', [0, 0, 0]);
+    const stubborn = relayAt([0, 0, 0]);
     stubborn.entity.name = 'Stubborn';
-    const calm = withBody('box', [3, 0, 0]);
+    const calm = relayAt([3, 0, 0]);
     calm.entity.name = 'Calm';
-    const rig = await physicsRigOn(registries)([stubborn, calm]);
+    const rig = await worldRigOn(registries)([stubborn, calm]);
 
     // What one refusing to leave prints is not this test's to show.
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -114,61 +144,10 @@ describe('the behaviours, a subsystem', () => {
     expect(log).toEqual(['Stubborn leaves', 'Calm leaves', 'Stubborn goes', 'Calm goes']);
     rig.world.dispose();
   });
-
-  it('tell a script the scene is left, before it is destroyed', async () => {
-    const calls: string[] = [];
-    class Leaving extends ScriptBehaviour {
-      override onSceneUnload() {
-        calls.push('unload');
-      }
-
-      override onDestroy() {
-        calls.push('destroy');
-      }
-    }
-    const rig = await physicsRigOn(builtInRegistries())([withScript(createEntity('Holder'), Leaving)]);
-
-    rig.world.unloadScene(assertDefined(rig.world.activeScene, 'the scene'));
-
-    expect(calls).toEqual(['unload', 'destroy']);
-    rig.world.dispose();
-  });
-
-  it('disable a script whose hook throws, say so once, and still let it clean up', async () => {
-    const calls: string[] = [];
-    class Faulty extends ScriptBehaviour {
-      override onUpdate() {
-        calls.push('update');
-        throw new Error('Broken.');
-      }
-
-      override onDestroy() {
-        calls.push('destroy');
-      }
-    }
-    const holder = withScript(createEntity('Holder'), Faulty);
-    const rig = await physicsRigOn(builtInRegistries())([holder]);
-
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    rig.run(0.1);
-    rig.world.dispose();
-
-    expect(calls).toEqual(['update', 'destroy']);
-    expect(rig.world.warnings.filter((line) => line.includes('failed in onUpdate'))).toEqual([
-      'Holder/Faulty failed in onUpdate: Broken.',
-    ]);
-  });
 });
 
 function fail(): never {
   throw new Error('The world is not built yet.');
-}
-
-/** A light named for a log. */
-function lamp(name: string): EntityTemplate {
-  const template = createLightEntity('point');
-  template.entity.name = name;
-  return template;
 }
 
 /*
@@ -180,7 +159,7 @@ function lamp(name: string): EntityTemplate {
 describe('behaviours mounted per entity', () => {
   it('are all awake, then all started, once the scene is built, types in registry then entities in table order', async () => {
     const log: string[] = [];
-    const registries = registriesWith('light', ({ entity }) => {
+    const registries = registriesWith('sample.box', ({ entity }) => {
       log.push(`awake ${entity.name}`);
       return { start: () => void log.push(`start ${entity.name}`) };
     });
@@ -197,24 +176,24 @@ describe('behaviours mounted per entity', () => {
       }
     }
     const scene = [
-      lamp('Lamp A'),
+      boxEntity('Box A'),
       withScript(createEntity('First'), Logged),
-      lamp('Lamp B'),
+      boxEntity('Box B'),
       withScript(createEntity('Second'), Logged),
     ];
     ids = scene.map((template) => template.entity.id);
 
-    await physicsRigOn(registries)(scene);
+    await worldRigOn(registries)(scene);
 
     expect(log).toEqual([
       'awake First',
       'awake Second',
-      'awake Lamp A',
-      'awake Lamp B',
+      'awake Box A',
+      'awake Box B',
       'start First',
       'start Second',
-      'start Lamp A',
-      'start Lamp B',
+      'start Box A',
+      'start Box B',
     ]);
     expect(resolved).toBe(4);
   });
@@ -235,7 +214,7 @@ describe('behaviours mounted per entity', () => {
       }
     }
     const later = withScript(createEntity('Later'), Spawned);
-    const rig = await physicsRigOn(builtInRegistries(), { spawnable: [later] })([]);
+    const rig = await worldRigOn(builtInRegistries(), { spawnable: [later] })([]);
 
     rig.world.spawn(later);
     expect(log).toEqual([]);
@@ -266,7 +245,7 @@ describe('behaviours mounted per entity', () => {
       ...prefabWith('Pair', [nest(holder, leftTwin, rightTwin), leftTwin, rightTwin], holder.entity.id),
       id: pairId,
     };
-    const rig = await physicsRigOn(builtInRegistries(), {
+    const rig = await worldRigOn(builtInRegistries(), {
       spawnable: [leftTwin, rightTwin],
       prefabs: new Map([[pairId, prefab]]),
     })([]);
@@ -279,15 +258,15 @@ describe('behaviours mounted per entity', () => {
 
   it('run a spawned behaviour’s hooks after those of its type there before it, before the next type’s', async () => {
     const log: string[] = [];
-    const registries = registriesWith('light', ({ entity }) => ({ update: () => void log.push(entity.name) }));
+    const registries = registriesWith('sample.box', ({ entity }) => ({ update: () => void log.push(entity.name) }));
     class Named extends ScriptBehaviour {
       override onUpdate() {
         log.push(this.entity.name);
       }
     }
     const later = withScript(createEntity('Later'), Named);
-    const rig = await physicsRigOn(registries, { spawnable: [later] })([
-      lamp('Lamp'),
+    const rig = await worldRigOn(registries, { spawnable: [later] })([
+      boxEntity('Box'),
       withScript(createEntity('First'), Named),
     ]);
 
@@ -296,33 +275,33 @@ describe('behaviours mounted per entity', () => {
     log.length = 0;
     rig.world.frame(rig.world.fixedStep);
 
-    expect(log).toEqual(['First', 'Later', 'Lamp']);
+    expect(log).toEqual(['First', 'Later', 'Box']);
   });
 
   it('take an entity’s behaviours down at the pass destroying it, still in place, claim and listener too', async () => {
     const camera = new PerspectiveCamera();
-    const registries = registriesWith('light', () => ({ camera }));
+    const registries = registriesWith('sample.box', () => ({ camera }));
     let parentAtDestroy: Object3D | null = null;
-    class Listening extends ScriptBehaviour {
-      override onCollisionEnter() {}
-
+    class Leaving extends ScriptBehaviour {
       override onDestroy() {
         parentAtDestroy = this.entity.object3D.parent;
       }
     }
     const holder = createEntity('Holder');
-    const child = withScript(lamp('Child'), Listening);
-    const rig = await physicsRigOn(registries)([nest(holder, child), child]);
-    const collisions = assertDefined(collisionsOf(rig.world), 'the collision channel');
+    const child = withScript(boxEntity('Child'), Leaving);
+    // Whose own behaviour listens to what calls its entity.
+    child.components.push(beaconType.create());
+    const rig = await worldRigOn(registries)([nest(holder, child), child]);
+    const calls = assertDefined(callsOf(rig.world), 'the channel');
     expect(rig.world.cameras.active).toBe(camera);
-    expect(collisions.listenedEntities()).toEqual([child.entity.id]);
+    expect(calls.listenedEntities()).toEqual([child.entity.id]);
 
     rig.world.destroy(child.entity.id);
     rig.world.frame(rig.world.fixedStep);
 
     expect(parentAtDestroy).toBe(rig.world.binder.getObject(holder.entity.id));
     expect(rig.world.cameras.active).not.toBe(camera);
-    expect(collisions.listenedEntities()).toEqual([]);
+    expect(calls.listenedEntities()).toEqual([]);
   });
 
   it('leave a behaviour as it was when its component is put again', async () => {
@@ -337,10 +316,10 @@ describe('behaviours mounted per entity', () => {
       }
     }
     const holder = withScript(createEntity('Holder'), Counted);
-    const rig = await physicsRigOn(builtInRegistries())([holder]);
-    const script = assertDefined(findComponent(rig.world.document, holder.entity.id, 'script'), 'the script');
+    const rig = await worldRigOn(builtInRegistries())([holder]);
+    const runner = assertDefined(findComponent(rig.world.document, holder.entity.id, 'sample.runner'), 'the runner');
 
-    rig.world.putComponent(holder.entity.id, { ...script, props: { speed: 2 } });
+    rig.world.putComponent(holder.entity.id, { ...runner, values: { speed: 2 } });
     rig.world.frame(rig.world.fixedStep);
 
     expect(log).toEqual(['awake']);

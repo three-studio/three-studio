@@ -63,8 +63,8 @@ export interface ConsoleService {
    */
   appendMany(source: LogSource | null, lines: readonly LogLine[]): void;
   clear(): void;
-  /** Every device's lines, in one change; this window's own stay, in order. */
-  clearDeviceEntries(): void;
+  /** Every line that names a source, in one change; this window's own stay, in order. */
+  clearSourced(): void;
   toggleLevel(level: LogLevel): void;
   /**
    * Mirrors the page's console into the Console panel until the function it
@@ -86,7 +86,8 @@ export interface ConsoleService {
    * a decoration for every row on screen. A throw said each time would bury
    * the Console under one fault, and push out the lines that would explain it.
    * Through `console.error`, which `capture` mirrors here, so devtools shows
-   * the stack as well.
+   * the stack as well; and here by itself until then, for a module's service
+   * that throws as it is made, before the root captures anything.
    */
   fault(contribution: Contribution, error: unknown): void;
 }
@@ -103,6 +104,7 @@ export function createConsoleService(): ConsoleService {
   let nextId = 1;
   /** The contributions already said to have thrown, by kind and id. */
   const faulted = new Set<string>();
+  let capturing = false;
 
   /*
    * `entries` with `lines` after them, each folded into the line before it
@@ -137,7 +139,7 @@ export function createConsoleService(): ConsoleService {
     append,
     appendMany,
     clear: () => set({ entries: [] }),
-    clearDeviceEntries: () => {
+    clearSourced: () => {
       const { entries } = get();
       if (entries.some((entry) => entry.source !== null)) {
         set({ entries: entries.filter((entry) => entry.source === null) });
@@ -148,9 +150,12 @@ export function createConsoleService(): ConsoleService {
       const key = `${kind}\n${id}`;
       if (faulted.has(key)) return;
       faulted.add(key);
-      console.error(`The ${kind} ${id} threw; said once for this window:`, error);
+      const line = [`The ${kind} ${id} threw; said once for this window:`, error];
+      console.error(...line);
+      if (!capturing) append('error', formatLogArgs(line));
     },
     capture: () => {
+      capturing = true;
       const hooked = (['log', 'info', 'warn', 'error'] as const).map((method) => {
         const original = console[method];
         // `info` is a message like any other: the Console has three levels, and
@@ -172,6 +177,7 @@ export function createConsoleService(): ConsoleService {
       window.addEventListener('error', onError);
       window.addEventListener('unhandledrejection', onRejection);
       return () => {
+        capturing = false;
         for (const restore of hooked) restore();
         window.removeEventListener('error', onError);
         window.removeEventListener('unhandledrejection', onRejection);

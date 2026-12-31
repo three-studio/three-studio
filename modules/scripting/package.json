@@ -1,0 +1,71 @@
+{
+  "name": "@three-studio/scripting",
+  "version": "0.6.0",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://github.com/three-studio/three-studio#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/three-studio/three-studio.git",
+    "directory": "modules/scripting"
+  },
+  "bugs": {
+    "url": "https://github.com/three-studio/three-studio/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "Scripts for Three Studio: a project's own TypeScript, compiled, typed, edited by its declared properties and run on an entity.",
+  "keywords": ["three-studio", "threejs", "scripting", "typescript", "gamedev"],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "files": ["dist"],
+  "exports": {
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js"
+    },
+    "./host-api": {
+      "types": "./dist/host-api/index.d.ts",
+      "import": "./dist/host-api/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
+    },
+    "./editor": {
+      "types": "./dist/editor/index.d.ts",
+      "import": "./dist/editor/index.js"
+    },
+    "./backend": {
+      "types": "./dist/backend/index.d.ts",
+      "import": "./dist/backend/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "prepack": "node ../../tools/packages/build.ts"
+  },
+  "dependencies": {
+    "esbuild": "0.28.1"
+  },
+  "//peerDependencies": "What its parts import, the kernel's packages included, and nothing else: an app holds one copy of each, and brings it. All but core are optional, since one part alone needs each: a game takes the core and runtime parts, and installs neither the editor nor what opens a project.",
+  "peerDependencies": {
+    "@three-studio/core": "0.6.0",
+    "@three-studio/editor": "0.6.0",
+    "@three-studio/host-api": "0.6.0",
+    "@three-studio/project": "0.6.0",
+    "@three-studio/runtime": "0.6.0",
+    "lucide-react": "^1.28.0",
+    "zustand": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@three-studio/editor": { "optional": true },
+    "@three-studio/host-api": { "optional": true },
+    "@three-studio/project": { "optional": true },
+    "@three-studio/runtime": { "optional": true },
+    "lucide-react": { "optional": true },
+    "zustand": { "optional": true }
+  }
+}

@@ -1,5 +1,6 @@
 import { PREFAB_ID_SEPARATOR } from '../constants';
 import { createEntityId, type EntityId } from '../ids';
+import { takeOut } from '../takeOut';
 import { copyComponentsOf, dropComponentsOf, setComponentsOf } from './components';
 import type { EntityTemplate } from './entity';
 import { collectDescendants, cycles, isAncestorOf } from './query';
@@ -167,20 +168,28 @@ export function reparentEntity(
   return linkEntity(scene, id, parentId, index);
 }
 
+/** What was dropped and is still named by the list that held it, by that list's parent: `null` for the roots. */
+export type ListsToSweep = Map<EntityId | null, EntityId[]>;
+
 /**
- * Deletes `id` and everything under it, and says what went.
+ * Takes `id` and everything under it out of the scene, and says what went; the
+ * list that held `id` still names it, and is noted in `toSweep`.
  *
- * The ids come back because the caller has to clean up after them — the
- * selection above all, which is how an undo of an Add leaves the gizmo pointing
- * at an entity that no longer exists.
+ * Apart from `sweepLists` because taking one id out of a list walks all of it:
+ * a game destroys ten thousand entities one call at a time, and their list was
+ * walked ten thousand times. Until it is swept, a list may name what the scene
+ * no longer holds, and whoever walks one passes over it.
  */
-export function removeSubtree(scene: SceneDoc, id: EntityId): EntityId[] {
-  if (!scene.entities.has(id)) return [];
+export function dropSubtree(scene: SceneDoc, id: EntityId, toSweep: ListsToSweep): EntityId[] {
+  const entity = scene.entities.get(id);
+  if (!entity) return [];
+
+  // Its own list alone: those of its descendants go with it.
+  const dropped = toSweep.get(entity.parent);
+  if (dropped) dropped.push(id);
+  else toSweep.set(entity.parent, [id]);
 
   const removed = [id, ...collectDescendants(scene, id)];
-  // The root first, so its parent's `children` loses it before the entity goes;
-  // descendants need no unlinking, since the lists holding them go too.
-  unlinkEntity(scene, id);
   for (const victim of removed) {
     scene.entities.delete(victim);
     // Components are keyed by entity id, not held by the entity, so deleting
@@ -190,6 +199,45 @@ export function removeSubtree(scene: SceneDoc, id: EntityId): EntityId[] {
     dropComponentsOf(scene, victim);
   }
   return removed;
+}
+
+/**
+ * Takes what was dropped out of each list `toSweep` notes, and empties it. An id
+ * linked again since keeps the place it was given then.
+ *
+ * Each list is replaced rather than spliced: an immer draft writes one patch for
+ * a new list, and one for each entity after a hole.
+ */
+export function sweepLists(scene: SceneDoc, toSweep: ListsToSweep): void {
+  for (const [parentId, dropped] of toSweep) {
+    const parent = parentId === null ? null : scene.entities.get(parentId);
+    // It went too, its list with it.
+    if (parent === undefined) continue;
+    const staying = (parent?.children ?? scene.rootOrder).slice();
+    takeOut(staying, dropped);
+    if (parent === null) scene.rootOrder = staying;
+    else parent.children = staying;
+  }
+  toSweep.clear();
+}
+
+/**
+ * Deletes each of `ids` and everything under it, and says what went.
+ *
+ * The ids come back because the caller has to clean up after them — the
+ * selection above all, which is how an undo of an Add leaves the gizmo pointing
+ * at an entity that no longer exists.
+ */
+export function removeSubtrees(scene: SceneDoc, ids: readonly EntityId[]): EntityId[] {
+  const toSweep: ListsToSweep = new Map();
+  const removed = ids.flatMap((id) => dropSubtree(scene, id, toSweep));
+  sweepLists(scene, toSweep);
+  return removed;
+}
+
+/** `removeSubtrees` of one. */
+export function removeSubtree(scene: SceneDoc, id: EntityId): EntityId[] {
+  return removeSubtrees(scene, [id]);
 }
 
 /**

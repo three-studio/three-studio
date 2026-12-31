@@ -18,6 +18,6 @@ import type { WorldOverlay } from './worldOverlays';
  */
 export interface ViewportRegistries extends RuntimeRegistries {
   readonly overlays: Registry<ComponentTypeId, EntityOverlay>;
-  /** What the editor can lay over the running game, the kernel's Rapier view first. */
+  /** What the editor can lay over the running game: each a module's. */
   readonly worldOverlays: Registry<WorldOverlayId, WorldOverlay>;
 }

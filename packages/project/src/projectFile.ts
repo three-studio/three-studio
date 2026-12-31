@@ -55,7 +55,7 @@ export async function readProject(projectPath: string): Promise<ProjectFile> {
  * its setting refuses refuses the project, with the file and the setting's
  * place, as any other fault of `project.json` does. Not in `readProject`,
  * which every door runs and most without registries: read where a project is
- * opened, exported and launched, the doors that act on its settings.
+ * opened, built and launched, the doors that act on its settings.
  */
 export function projectSettings(registries: CoreRegistries, projectPath: string, project: ProjectFile): SettingsValues {
   const decoded = decodeProjectSettings(registries, project.settings);

@@ -1,6 +1,6 @@
 import type { Disposable } from '@three-studio/core';
 import { OrthographicCamera, PerspectiveCamera, type Camera } from 'three/webgpu';
-import { SceneRoot } from './scenes';
+import { sceneRootOf, type SceneRoot } from './scenes';
 
 /**
  * How strongly each kind of camera claims the view. Something driving the view
@@ -24,44 +24,39 @@ interface Claim {
  * the view when its scene starts and is shown (`refresh`).
  *
  * Claimed by what owns a camera — the camera component as it mounts, a
- * behaviour driving one — so that the world names none of them, and answered
- * by a field: a host asks once per frame.
+ * behaviour driving one — so that the world names none of them. Chosen when a
+ * host asks, once for all that came or went since: chosen at each, the claims
+ * were walked for every one, and three thousand cameras took 247 ms to come
+ * and 212 to go.
  */
 export class CameraClaims {
-  private readonly claims: Claim[] = [];
+  private readonly claims = new Set<Claim>();
   /** Posed as the world always posed it: looking at the origin from up and back. */
   private readonly fallback = new PerspectiveCamera(60, 16 / 9, 0.1, 5000);
-  private current: Camera;
-  /** Whether some claim counts: a scene built and not shown claims nothing that does. */
-  private counted = false;
+  /** The claim that wins, `null` when none counts; `undefined` until it is asked for again. */
+  private winner: Claim | null | undefined;
   /** What the host last said, kept for a camera that claims afterwards; `null` until it says. */
   private aspect: number | null = null;
 
   constructor() {
     this.fallback.position.set(8, 6, 12);
     this.fallback.lookAt(0, 0, 0);
-    this.current = this.fallback;
   }
 
   /** The camera to draw through now. */
   get active(): Camera {
-    return this.current;
+    return this.chosen()?.viewpoint ?? this.fallback;
   }
 
   /** Claims the view for `camera` at `priority` until the result is disposed. */
   claim(camera: Camera, priority: number): Disposable {
     const claim: Claim = { viewpoint: camera, priority };
-    this.claims.push(claim);
+    this.claims.add(claim);
     if (this.aspect !== null) fit(camera, this.aspect);
-    this.choose();
-    let held = true;
+    this.refresh();
     return {
       dispose: () => {
-        if (!held) return;
-        held = false;
-        const at = this.claims.indexOf(claim);
-        if (at >= 0) this.claims.splice(at, 1);
-        this.choose();
+        if (this.claims.delete(claim)) this.refresh();
       },
     };
   }
@@ -81,33 +76,36 @@ export class CameraClaims {
     for (const { viewpoint } of this.claims) fit(viewpoint, aspect);
   }
 
-  /** Chooses again: a scene was shown or taken away, and the claims under it count or go with it. */
+  /** To be chosen again: a scene was shown or taken away, and the claims under it count or go with it. */
   refresh(): void {
-    this.choose();
+    this.winner = undefined;
   }
 
   /** What is wrong with the view, said once a scene has started. */
   diagnose(): readonly string[] {
-    return this.counted ? [] : ['No camera and no player controller; using a default view.'];
+    return this.chosen() ? [] : ['No camera; using a default view.'];
   }
 
-  private choose(): void {
-    let chosen: Claim | null = null;
+  /** The camera to draw through once the scene of `coming`, built and not started, is up, and that of `leaving` gone. */
+  drawnIn(coming: SceneRoot, leaving: SceneRoot | null): Camera {
+    return this.first((root) => root === coming || (root !== leaving && root?.visible !== false))?.viewpoint ?? this.fallback;
+  }
+
+  private chosen(): Claim | null {
+    // One whose scene is built and not started does not count.
+    if (this.winner === undefined) this.winner = this.first((root) => root?.visible !== false);
+    return this.winner;
+  }
+
+  /** The claim that wins among those of the scenes that count, `null` being that of a camera in none. */
+  private first(counts: (root: SceneRoot | null) => boolean): Claim | null {
+    let winner: Claim | null = null;
     for (const claim of this.claims) {
-      if (underHiddenScene(claim.viewpoint)) continue;
-      if (chosen === null || claim.priority > chosen.priority) chosen = claim;
+      if (!counts(sceneRootOf(claim.viewpoint))) continue;
+      if (winner === null || claim.priority > winner.priority) winner = claim;
     }
-    this.counted = chosen !== null;
-    this.current = chosen?.viewpoint ?? this.fallback;
+    return winner;
   }
-}
-
-/** Whether a scene root above `camera` is hidden: its scene is built and not started. */
-function underHiddenScene(camera: Camera): boolean {
-  for (let at = camera.parent; at !== null; at = at.parent) {
-    if (at instanceof SceneRoot && !at.visible) return true;
-  }
-  return false;
 }
 
 function fit(camera: Camera, aspect: number): void {

@@ -1,0 +1,250 @@
+import {
+  BUILD_LAYOUT,
+  activateCore,
+  decodeScene,
+  encodePath,
+  unwrap,
+  type BuildManifest,
+  type CoreRegistries,
+  type SceneDoc,
+} from '@three-studio/core';
+import { announcePlayer } from '@three-studio/runtime/game/announce';
+import { Game } from '@three-studio/runtime/game/Game';
+import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
+import { loadBundles } from '@three-studio/runtime/assets/bundleLoader';
+import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime/registries';
+import { readBuild, readManifest } from './manifest';
+import { MODULES, loadModules } from './modules';
+import { buildResolver } from './resolver';
+import { blockPageZoom } from './pageZoom';
+import { entrySceneName, sceneOf } from './scenes';
+import { createRenderer, rendererOptionsOf } from '@three-studio/runtime/RendererFactory';
+import { forgetRenderLists, resizeRenderer } from '@three-studio/runtime/render/threeRenderer';
+import { RenderHost } from '@three-studio/runtime/render/RenderHost';
+import { StudioTime } from '@three-studio/runtime/time/StudioTime';
+
+/**
+ * The player a build ships.
+ *
+ * It is deliberately thin: the world owns the scene graph, physics and
+ * behaviours, and neither the renderer nor the loop, so what runs here is the
+ * same code the editor runs in play mode. Anything this file had to reimplement
+ * would be a place the two could drift apart.
+ *
+ * It reads what the build writes in `game/` beside it:
+ *   build.json   the manifest: the modules to load, what the profile chose, the
+ *                scenes, the asset table, materials and prefabs — see
+ *                `BuildManifest`
+ *   scenes/…     every scene, the entry point first in `build.scenes`
+ *   assets/…     what the scenes use
+ *   scripts.….js the compiled behaviours, when the project has any
+ *
+ * Every path but the manifest's own is read **off the manifest**, relative to
+ * it, so there is one way to find a file and nothing is worked out twice.
+ */
+
+/** Where the manifest is, from the page — and, through it, every other file of the game. */
+const MANIFEST_URL = new URL(BUILD_LAYOUT.manifest, document.baseURI);
+
+/**
+ * What the game's asset cache keeps of the files nothing holds any more:
+ * nothing. A game runs on phones too, and a scene left is rarely re-entered at
+ * once — while what two consecutive scenes share, the switch between them
+ * holds across.
+ */
+const PLAYER_IDLE_ASSET_BYTES = 0;
+
+/**
+ * A path the manifest holds, as the URL to fetch.
+ *
+ * Against the manifest rather than the page: the build and the device
+ * server both write paths relative to it, and the page may carry a `<base>`.
+ * Encoded segment by segment — see `encodePath` — since an asset may be named
+ * `brick wall #2.png`.
+ */
+function resolve(path: string): string {
+  return new URL(encodePath(path), MANIFEST_URL).href;
+}
+
+// Before anything loads: the loading screen and the Play screen are pinched
+// too, and a page zoomed there opens the game zoomed.
+blockPageZoom(document);
+
+const canvas = document.querySelector<HTMLCanvasElement>('#view');
+const overlay = document.querySelector<HTMLElement>('#overlay');
+const message = document.querySelector<HTMLElement>('#message');
+const startButton = document.querySelector<HTMLButtonElement>('#start');
+
+/**
+ * A file of the build, as text, under the name a refusal gives it.
+ *
+ * Named, so a missing scene reads as a missing scene: without it a static
+ * server's 404 page is handed to the parser, which reports a syntax error.
+ */
+async function fetchText(url: string, name: string): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${name}: ${response.status} ${response.statusText}`);
+  return response.text();
+}
+
+/**
+ * One scene, by whichever half of its identity was named.
+ *
+ * Looked up, never formed: the manifest says where each scene is, and the
+ * build names them by their content, so a path worked out from an id would
+ * be a guess.
+ */
+async function readScene(registries: CoreRegistries, build: BuildManifest, named: string): Promise<SceneDoc> {
+  const { path } = sceneOf(build, named);
+  return unwrap(decodeScene(registries, await fetchText(resolve(path), path)), path);
+}
+
+async function boot(): Promise<void> {
+  if (!canvas || !overlay || !message || !startButton) throw new Error('template markup missing');
+
+  const build = readManifest(await fetchText(MANIFEST_URL.href, BUILD_LAYOUT.manifest));
+
+  // The page's composition root: what the game is built from, made and filled
+  // once, before anything is read through it — the kernel, and the modules the
+  // manifest names. The device page runs this same page, so it is that page's
+  // root too.
+  const registries = createRuntimeRegistries();
+  const modules = await loadModules(MODULES, build.modules);
+  activateCore(registries);
+  for (const { core } of modules) core(registries);
+  activateRuntime(registries);
+  for (const { runtime } of modules) runtime(registries);
+
+  const { settings, assetSettings, libraries } = readBuild(registries, build);
+
+  /*
+   * Read once the manifest has come, since the manifest is what names it, and
+   * the modules, which decode it. A build's page asks ahead for the three,
+   * and for the bundles: none of these waits costs a round trip there. On a
+   * device each does, of a few milliseconds.
+   */
+  const entry = build.scenes[0];
+  if (entry === undefined) throw new Error('This build lists no scene to start on.');
+  const scene = await readScene(registries, build, entry.id);
+
+  const bundles = await loadBundles(registries, build.bundles, resolve);
+
+  const { renderer, backend } = await createRenderer({ canvas, ...rendererOptionsOf(settings) });
+
+  // The game's loaded files, for every scene it moves through; its frame is
+  // begun by the loop below.
+  const assets = new AssetCache(registries, {
+    resolver: buildResolver(resolve, build.assets, assetSettings),
+    idleBudgetBytes: PLAYER_IDLE_ASSET_BYTES,
+  });
+
+  // The page's clock, made before the game so that its world reads it: the
+  // player owns the loop, so it owns the clock — installed below.
+  const time = new StudioTime();
+
+  // The game's frames, and the screen layers its world lays over the canvas:
+  // the touch sticks, stacked in the canvas's parent.
+  const host = new RenderHost({ renderer });
+  host.setStage(canvas.parentElement);
+
+  // A game rather than a world alone: a game is a sequence of scenes, and a
+  // script that moves to the next one has to reach something that can.
+  const game = new Game({
+    source: {
+      // By id, or by the name a script held: `sceneOf` finds either, and the
+      // manifest says where the file is.
+      read: (named: string) => readScene(registries, build, named),
+    },
+    registries,
+    bundles,
+    assets,
+    time,
+    libraries,
+    settings,
+    renderer,
+    element: canvas,
+    view: host,
+  });
+
+  // A game nobody is looking at is a game nobody should be hearing, a phone put
+  // away while its level loads included.
+  const heed = (): void => game.setSuspended(document.hidden);
+  document.addEventListener('visibilitychange', heed);
+  heed();
+
+  // Expanded exactly as the editor expands it, so a build shows what play mode
+  // showed.
+  await game.start(entrySceneName(build), scene);
+
+  // Every camera of the scene, by the rule the editor's Play fits by too.
+  const resize = () => {
+    resizeRenderer(renderer, window.innerWidth, window.innerHeight);
+    game.world?.cameras.setAspect(window.innerWidth / window.innerHeight);
+  };
+  window.addEventListener('resize', resize);
+  resize();
+
+  document.title = build.title || scene.name;
+
+  // The player owns the loop, so it owns the clock: this is what makes three's
+  // `time` node — and therefore every node material in the build — read the
+  // same seconds the scripts and the physics do. See `time/StudioTime`.
+  time.install();
+
+  let last = performance.now();
+  renderer.setAnimationLoop(() => {
+    const now = performance.now();
+    // Clamped: a backgrounded tab resumes with a delta of several seconds,
+    // which would teleport every body through the floor on the first step.
+    const delta = Math.min((now - last) / 1000, 0.1);
+    last = now;
+
+    time.advance(delta);
+    // Once per frame, before the world's: what a scene let go of last frame
+    // is freed now that the frame that drew it has been submitted, and three
+    // forgets the lists that may still hold it.
+    if (assets.beginFrame() > 0) forgetRenderLists(renderer);
+    game.update(time.delta);
+    const world = game.world;
+    if (world) host.drawWorld(world);
+  });
+
+  message.textContent = build.title || scene.name;
+
+  let started = false;
+  // What the Play button does, once: a page the editor restarted calls it
+  // without the button, and a click that lands after it must not do it twice.
+  const start = (): void => {
+    if (started) return;
+    started = true;
+    overlay.hidden = true;
+    canvas.focus();
+  };
+  startButton.hidden = false;
+  startButton.addEventListener('click', start);
+
+  // Surfaced rather than swallowed: a build with no camera or no collider is
+  // the single most likely thing to look broken for no visible reason.
+  const report = (warnings: readonly string[]) => {
+    if (warnings.length > 0) console.warn('[studio]', warnings.join('\n'));
+  };
+  // Heard once for the game's one world: what each scene's start finds is said
+  // as it is found, and those of the second level are as worth hearing as the
+  // first's. The entry's were found before anyone listened.
+  const world = game.world;
+  if (world !== null) {
+    world.onWarning = report;
+    report(world.warnings);
+  }
+
+  // Last, once the page is whole: whoever hears this may start the game at
+  // once. See the runtime's `announce.ts` for who does.
+  announcePlayer({ state: 'running', backend, renderer, game, start });
+}
+
+boot().catch((cause: unknown) => {
+  const text = cause instanceof Error ? cause.message : String(cause);
+  if (message) message.textContent = `Could not start: ${text}`;
+  console.error('[studio] boot failed:', cause);
+  announcePlayer({ state: 'failed', error: text });
+});

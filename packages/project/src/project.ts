@@ -13,25 +13,24 @@ import {
   findScene,
   formatDiagnostics,
   safeFileName,
-  scriptKind,
   serializeScene,
   unwrap,
   writeSettings,
+  type AssetEntry,
   type AssetFolderChange,
   type AssetId,
   type AssetImportResult,
+  type AssetKind,
   type AssetSnapshot,
-  type BuildProfile,
   type ImportPlanItem,
   type ImportSessionState,
   type OpenProject,
-  type ReceivedLaunch,
   type ProjectContents,
   type ProjectFile,
   type SceneId,
   type SettingsJson,
 } from '@three-studio/core';
-import type { ExportProgress, ExportResult, SceneChange, ScriptBuildResult } from '@three-studio/host-api';
+import type { SceneChange } from '@three-studio/host-api';
 import type { FolderChange } from './assets/assetChange';
 import { AssetError } from './assets/assetFiles';
 import { createAssetIndex } from './assets/assetIndex';
@@ -39,16 +38,14 @@ import { createDocument, saveDocument } from './assets/assetLibraries';
 import { createAssetFolder, moveAsset, removeAsset, removeAssetFolder, renameAssetFolder } from './assets/assetMutations';
 import { applyAssetSettings } from './assets/assetScan';
 import { atomicWrite } from './atomicWrite';
-import { buildProfileOf, exportBuild } from './build/exportBuild';
+import { gameContents, type GameContents, type GameSource } from './game/contents';
+import { gameFromFiles, type GameChoice, type SavedGame } from './game/fromFiles';
 import type { ProjectHost } from './host';
 import { ImportSession } from './import/ImportSession';
-import { prepareLaunch, type Launch } from './launch/launch';
-import { MissingFileError, isNotFound, resolveInside } from './paths';
+import { MissingFileError, inPathOrder, isNotFound, resolveInside } from './paths';
 import { ProjectError, projectSettings, readProject, updateQueue } from './projectFile';
 import { createScene, deleteScene, duplicateScene, renameScene, setStartScene } from './scenes';
 import { discoverScenes } from './sceneScan';
-import { writeScriptTsconfig } from './scriptConfig';
-import { compileScripts, createScript, writeScriptTypings } from './scripts/scripts';
 
 const DEFAULT_SCENE_PATH = `${SCENES_DIR}/main${SCENE_FILE_SUFFIX}`;
 
@@ -58,9 +55,8 @@ const DEFAULT_SCENE_PATH = `${SCENES_DIR}/main${SCENE_FILE_SUFFIX}`;
  * An object, because an open project has a state and a lifetime: the queue that
  * writes its file, which nothing outside can reach, and which has to be the only
  * one; what it holds of `assets/`, and the queue of whatever writes there; the
- * imports a dialog is still deciding, and the folders its exports are writing
- * into, which end with it. Its methods keep the folder and what the host gave
- * out of every call.
+ * imports a dialog is still deciding, which end with it. Its methods keep the
+ * folder and what the host gave out of every call.
  *
  * The disk stays the truth. Nothing of `project.json` or of `scenes/` is held
  * between two calls, so what the Finder, git or an editor of text changed is
@@ -129,6 +125,12 @@ export interface Project {
    * delta it led to, already told, and nothing of what it did.
    */
   listAssets(): Promise<AssetSnapshot>;
+  /**
+   * The assets of one kind as the disk holds them now, in the order of their
+   * paths: what a feature makes of them is the same in every session, where
+   * the manifest lists one made in this session after every other.
+   */
+  assetsOf(kind: AssetKind): Promise<readonly AssetEntry[]>;
   /** Applies settings to an asset, decoded by its kind, and makes the copy they ask for. */
   setAssetSettings(assetPath: string, settings: unknown): Promise<number>;
   moveAsset(assetPath: string, folder: string): Promise<number>;
@@ -136,7 +138,8 @@ export interface Project {
   createAssetFolder(folder: string): Promise<AssetFolderChange>;
   renameAssetFolder(folder: string, name: string): Promise<AssetFolderChange>;
   removeAssetFolder(folder: string): Promise<number>;
-  createDocument(kind: string, name: string, text: string, assetId: AssetId): Promise<number>;
+  /** In `folder`, or, left out or `''`, in the kind's own. */
+  createDocument(kind: string, name: string, text: string, assetId: AssetId, folder?: string): Promise<number>;
   saveDocument(kind: string, assetPath: string, text: string): Promise<number>;
   /**
    * Runs `work`, which writes in `assets/` what no member above does, in the
@@ -170,38 +173,18 @@ export interface Project {
    */
   importFile(sessionId: string, fileId: string, relativePath: string): string | null;
 
-  /** Every script of the project compiled into one module, as Play runs it. */
-  buildScripts(): Promise<ScriptBuildResult>;
-  createScript(name: string): Promise<string>;
-  /** Writes the typings the project's scripts are checked against, which the window made from the registries it runs. */
-  writeScriptTypings(text: string): Promise<void>;
   /**
-   * The build profile of an id, or the active one for `null`, read from the
-   * file: a build has to be reproducible from what is on disk, not from what a
-   * dialog held. Refused, naming those the project has, when none is of that id.
+   * What a game holds, from what a window holds in memory and this project's
+   * files for the rest: its parts and how each ships, never where one goes.
+   * Saves nothing. A part that is a file is read when it is delivered.
    */
-  buildProfile(id: string | null): Promise<BuildProfile>;
+  gameContents(source: GameSource): Promise<GameContents>;
   /**
-   * Exports a build profile into a folder, both the caller's to choose: a folder
-   * on this computer has no place in a project that gets shared.
-   *
-   * What needs no asset is refused before `assets/` is looked at, so a wrong
-   * folder does not wait for the copies a fresh checkout lacks.
-   *
-   * @param onProgress Told as the export goes. This call's, since it is whoever
-   *   asked for the export that shows it.
+   * What a game holds, from this project's files alone: the scenes chosen, the
+   * loading scene and the persistent ones, what they reach, and what is named
+   * and not there, said. In the same parts as `gameContents`.
    */
-  exportBuild(
-    profile: BuildProfile,
-    outputDir: string,
-    onProgress: (progress: ExportProgress) => void,
-  ): Promise<ExportResult>;
-  /**
-   * What a device runs, from the scene a window holds in memory and this
-   * project's files for the rest. Saves nothing, and is served as it is made
-   * here: what changes in the project after it is the next launch's.
-   */
-  prepareLaunch(received: ReceivedLaunch): Promise<Launch>;
+  gameFromFiles(choice: GameChoice): Promise<SavedGame>;
 }
 
 /** Lays a new project out on disk, in a folder of its own inside `directory`, and opens it. */
@@ -229,7 +212,7 @@ export async function createProject(host: ProjectHost, name: string, directory: 
   // The document carries its own identity, and `startScene` adopts it rather
   // than a second id being minted here that could drift from the one in the
   // file.
-  const starter = createStarterScene();
+  const starter = createStarterScene(registries);
   const project: ProjectFile = {
     version: PROJECT_FORMAT_VERSION,
     name: trimmed,
@@ -264,18 +247,11 @@ export async function openProject(host: ProjectHost, path: string): Promise<Proj
 
 async function projectAt(host: ProjectHost, path: string): Promise<Project> {
   const { registries } = host;
-  // Written each time a project opens, so the config tracks the editor version
-  // rather than whatever shipped when the project was first created. The typings
-  // it includes are the window's to write, from the registries it runs.
-  await writeScriptTsconfig(path).catch(() => undefined);
   const update = updateQueue(path);
   const assets = createAssetIndex({ registries, projectPath: path, onChanged: host.onAssetsChanged });
   // In memory and nowhere else, so an import that is abandoned, or a crash with
   // one open, leaves nothing behind.
   const imports = new Map<string, ImportSession>();
-  // The folders an export is writing into right now: two windows can ask for the
-  // same profile's.
-  const exporting = new Set<string>();
 
   /** The last look asked for, with the look at the assets it follows, which serves everyone who asks before it begins. */
   let look: { readonly assets: Promise<unknown>; readonly contents: Promise<ProjectContents> } | null = null;
@@ -373,6 +349,10 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     },
 
     listAssets: () => assets.snapshot(),
+    async assetsOf(kind) {
+      const { manifest } = await assets.rescan();
+      return manifest.assets.filter((asset) => asset.kind === kind).sort(inPathOrder);
+    },
     setAssetSettings: (assetPath, settings) =>
       assets.change(() => applyAssetSettings(registries, path, assetPath, settings)),
     moveAsset: (assetPath, folder) => assets.change(() => moveAsset(registries, path, assetPath, folder)),
@@ -380,8 +360,8 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     createAssetFolder: (folder) => folderChanged(() => createAssetFolder(path, folder)),
     renameAssetFolder: (folder, name) => folderChanged(() => renameAssetFolder(path, folder, name)),
     removeAssetFolder: (folder) => assets.change(() => removeAssetFolder(path, folder)),
-    createDocument: (kind, name, text, assetId) =>
-      assets.change(() => createDocument(registries, path, kind, name, text, assetId)),
+    createDocument: (kind, name, text, assetId, folder) =>
+      assets.change(() => createDocument(registries, path, kind, name, text, assetId, folder)),
     saveDocument: (kind, assetPath, text) => assets.change(() => saveDocument(registries, path, kind, assetPath, text)),
     writeAssets,
 
@@ -406,17 +386,8 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     importFile: (sessionId, fileId, relativePath) =>
       imports.get(sessionId)?.resolvePreview(fileId, relativePath) ?? null,
 
-    async buildScripts() {
-      const { manifest } = await assets.rescan();
-      return compileScripts(path, manifest.assets.filter(({ kind }) => kind === scriptKind.id), 'play');
-    },
-    createScript: (name) => writeAssets(() => createScript(path, name)),
-    writeScriptTypings: (text) => writeScriptTypings(path, text),
-
-    buildProfile: async (id) => buildProfileOf(projectSettings(registries, path, await readProject(path)), id),
-    exportBuild: (profile, outputDir, onProgress) =>
-      exportBuild(host, path, profile, outputDir, { exporting, assets: async () => (await assets.settled()).manifest }, onProgress),
-    prepareLaunch: async (received) => prepareLaunch(registries, path, (await assets.settled()).manifest.assets, received),
+    gameContents: async (source) => gameContents(registries, path, (await assets.settled()).manifest.assets, source),
+    gameFromFiles: (choice) => gameFromFiles(registries, path, async () => (await assets.settled()).manifest.assets, choice),
   };
 }
 

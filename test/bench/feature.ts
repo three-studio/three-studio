@@ -1,0 +1,16 @@
+import type { ModuleBench } from './moduleBench';
+
+/**
+ * A feature still in the kernel: its bench, which moves with it, and what a
+ * module's folder will say by itself.
+ */
+export interface Feature {
+  /** The module's, once it is one. */
+  readonly id: string;
+  /** What weighs: its files and folders, and the packages it alone imports, from the root. */
+  readonly sources: readonly string[];
+  /** The features it runs on, by id. */
+  readonly needs: readonly string[];
+  /** Absent for one that puts nothing in a scene. */
+  readonly bench?: ModuleBench;
+}

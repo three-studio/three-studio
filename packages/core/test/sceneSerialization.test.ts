@@ -1,33 +1,23 @@
-import {
-  assertDefined,
-  componentsOfType,
-  colliderType,
-  createCameraEntity,
-  createComponent,
-  createEmptyScene,
-  createEntity,
-  createEnvironment,
-  createLightEntity,
-  createMeshComponent,
-  createMeshEntity,
-  createPrefabInstance,
-  rigidbodyType,
-  decodeScene,
-  fixedId,
-  insertEntity,
-  jsonOf,
-  putComponent,
-  serializeScene,
-  stableJson,
-  unwrap,
-  SCENE_FORMAT_VERSION,
-  type SceneDoc,
-} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { assertDefined } from '../src/assert';
+import { createComponent } from '../src/components';
+import { createPrefabInstance } from '../src/components/prefabInstance/defaults';
+import { SCENE_FORMAT_VERSION } from '../src/constants';
+import { unwrap } from '../src/decoded';
+import { fixedId } from '../src/ids';
+import { jsonOf, stableJson } from '../src/json';
+import { componentsOfType, putComponent } from '../src/scene/components';
+import { createEmptyScene } from '../src/scene/defaults';
+import { createEntity } from '../src/scene/entity';
+import { insertEntity } from '../src/scene/graph';
+import type { SceneDoc } from '../src/scene/schema';
+import { decodeScene, serializeScene } from '../src/scene/serialization';
+import * as samples from '../../../test/samples/core';
 import { sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 /** Every type this build knows, in the order it registered them. */
 const TYPES = registries.components.values().map((definition) => definition.id);
 
@@ -66,30 +56,30 @@ const where = (file: unknown): string[] => faults(file).map((fault) => fault.sli
 function bothWays(): [SceneDoc, SceneDoc] {
   const alpha = createEntity('Alpha').entity;
   const beta = createEntity('Beta').entity;
-  const meshOnAlpha = createMeshComponent('box');
-  const meshOnBeta = createMeshComponent('box');
+  const boxOnAlpha = samples.boxType.create();
+  const boxOnBeta = samples.boxType.create();
   // Two of one type on one entity: the only object key order in this format
   // that anything ever read back.
-  const hullOne = colliderType.create();
-  const hullTwo = colliderType.create();
+  const relayOne = samples.relayType.create();
+  const relayTwo = samples.relayType.create();
 
   const rootOrder = [alpha.id, beta.id];
 
   const first: SceneDoc = { ...createEmptyScene(), id: fixedId('scene', 'scene'), rootOrder };
   first.entities.set(alpha.id, alpha);
   first.entities.set(beta.id, beta);
-  putComponent(first, alpha.id, meshOnAlpha);
-  putComponent(first, beta.id, meshOnBeta);
-  putComponent(first, alpha.id, hullOne);
-  putComponent(first, alpha.id, hullTwo);
+  putComponent(first, alpha.id, boxOnAlpha);
+  putComponent(first, beta.id, boxOnBeta);
+  putComponent(first, alpha.id, relayOne);
+  putComponent(first, alpha.id, relayTwo);
 
   const second: SceneDoc = { ...createEmptyScene(), id: fixedId('scene', 'scene'), rootOrder };
   second.entities.set(beta.id, beta);
   second.entities.set(alpha.id, alpha);
-  putComponent(second, alpha.id, hullTwo);
-  putComponent(second, alpha.id, hullOne);
-  putComponent(second, beta.id, meshOnBeta);
-  putComponent(second, alpha.id, meshOnAlpha);
+  putComponent(second, alpha.id, relayTwo);
+  putComponent(second, alpha.id, relayOne);
+  putComponent(second, beta.id, boxOnBeta);
+  putComponent(second, alpha.id, boxOnAlpha);
 
   return [first, second];
 }
@@ -196,8 +186,8 @@ describe('a scene through a file', () => {
    * written as a file.
    */
   function written(): { json: string; unknownOn: string } {
-    const parent = createEntity('Parent', [createMeshComponent('box'), colliderType.create()]);
-    const child = createEntity('Child', [rigidbodyType.create()]);
+    const parent = createEntity('Parent', [samples.boxType.create(), samples.relayType.create()]);
+    const child = createEntity('Child', [samples.beaconType.create()]);
     const crate = createEntity('Crate', [createPrefabInstance(fixedId('asset', 'prefab-1'))]);
     const everything = createEntity(
       'Everything',
@@ -283,7 +273,7 @@ describe('a scene through a file', () => {
   it('is not reshaped by a table a file names like a prototype', () => {
     const file = JSON.parse(serializeScene(registries, createEmptyScene()));
     // JSON.parse makes it an own key, which is what a hostile file would write.
-    file.components = JSON.parse('{"__proto__": {"mesh": {"x": {"y": {}}}}}');
+    file.components = JSON.parse('{"__proto__": {"sample.box": {"x": {"y": {}}}}}');
     file.componentVersions = JSON.parse('{"__proto__": 1}');
 
     const scene = read(JSON.stringify(file));
@@ -291,7 +281,7 @@ describe('a scene through a file', () => {
     // A table of a type nobody defines, kept under the name the file gave it:
     // a Map takes any key, and nothing is assigned to an object's prototype.
     expect(Object.getPrototypeOf(scene.components)).toBe(Map.prototype);
-    expect(componentsOfType(scene, 'mesh').size).toBe(0);
+    expect(componentsOfType(scene, 'sample.box').size).toBe(0);
     expect(scene.unknownComponents.has(fixedId('componentType', '__proto__'))).toBe(true);
     expect(Object.getPrototypeOf(JSON.parse(serializeScene(registries, scene)).components)).toBe(Object.prototype);
   });
@@ -311,7 +301,7 @@ describe('a scene of another format', () => {
     file.entities = 'none';
 
     expect(() => read(JSON.stringify(file))).toThrow(
-      new RegExp(`^Scene file\\nversion: written in .*; this build reads format ${SCENE_FORMAT_VERSION} and does not convert it$`),
+      new RegExp(`^Scene file\\nversion: written in .*; this version reads format ${SCENE_FORMAT_VERSION} and does not convert it$`),
     );
   });
 
@@ -325,54 +315,57 @@ describe('a scene of another format', () => {
  * component of: a type's fields move with its version, and a component written
  * with other fields is refused by name rather than read as if it were this
  * build's. Once per type, not per component — a ten-thousand-entity scene
- * would write the mesh's number ten thousand times.
+ * would write the same number ten thousand times.
  */
 describe('the versions a scene records of its types', () => {
   it('names each type it holds a component of, and no other, in id order', () => {
-    const file = fileOf(sceneWith([createMeshEntity('box'), createLightEntity('point'), createCameraEntity()]));
+    const file = fileOf(sceneWith([samples.relayAt([0, 0, 0]), samples.boxEntity(), samples.beaconEntity()]));
 
-    expect(file.componentVersions).toEqual({ camera: 1, light: 1, mesh: 1 });
-    expect(Object.keys(file.componentVersions)).toEqual(['camera', 'light', 'mesh']);
-    expect(Object.keys(file.components)).toEqual(['camera', 'light', 'mesh']);
+    expect(file.componentVersions).toEqual({ 'sample.beacon': 1, 'sample.box': 1, 'sample.relay': 1 });
+    expect(Object.keys(file.componentVersions)).toEqual(['sample.beacon', 'sample.box', 'sample.relay']);
+    expect(Object.keys(file.components)).toEqual(['sample.beacon', 'sample.box', 'sample.relay']);
   });
 
   it('writes no table and no version for a type it holds nothing of, though the document kept its table', () => {
-    const scene = sceneWith([createLightEntity('point')]);
+    const scene = sceneWith([samples.beaconEntity()]);
     // A table once made stays in the document, even emptied.
-    scene.components.set('mesh', new Map());
+    scene.components.set('sample.box', new Map());
 
-    expect(fileOf(scene)).toMatchObject({ componentVersions: { light: 1 }, components: { light: expect.any(Object) } });
-    expect(Object.keys(fileOf(scene).components)).toEqual(['light']);
+    expect(fileOf(scene)).toMatchObject({
+      componentVersions: { 'sample.beacon': 1 },
+      components: { 'sample.beacon': expect.any(Object) },
+    });
+    expect(Object.keys(fileOf(scene).components)).toEqual(['sample.beacon']);
     expect(fileOf(createEmptyScene())).toMatchObject({ componentVersions: {}, components: {} });
   });
 
   it('refuses a type written at another version, naming it and both versions, before reading its table', () => {
-    const lamp = createLightEntity('point');
+    const lamp = samples.beaconEntity();
     const file = fileOf(sceneWith([lamp]));
-    file.componentVersions.light = 2;
+    file.componentVersions['sample.beacon'] = 2;
     // Not read: a component of another version is no component of this one.
-    const lights = file.components.light[lamp.entity.id];
-    for (const key of Object.keys(lights)) lights[key].intensity = 'bright';
+    const beacons = file.components['sample.beacon'][lamp.entity.id];
+    for (const key of Object.keys(beacons)) beacons[key].strength = 'bright';
 
     expect(faults(file)).toEqual([
-      'type.version componentVersions.light: light written at version 2; this build reads version 1 and does not convert it',
+      'type.version componentVersions.sample.beacon: sample.beacon written at version 2; this version reads version 1 and does not convert it',
     ]);
   });
 
   it('refuses a table it records no version for, and a version it holds no table for', () => {
-    const file = fileOf(sceneWith([createLightEntity('point')]));
-    delete file.componentVersions.light;
-    file.componentVersions.camera = 1;
+    const file = fileOf(sceneWith([samples.beaconEntity()]));
+    delete file.componentVersions['sample.beacon'];
+    file.componentVersions['sample.relay'] = 1;
 
     expect(faults(file)).toEqual([
-      'table.unversioned components.light: has no version in componentVersions',
-      'table.unversioned componentVersions.camera: names no table in components',
+      'table.unversioned components.sample.beacon: has no version in componentVersions',
+      'table.unversioned componentVersions.sample.relay: names no table in components',
     ]);
   });
 
   it('keeps a type no module here defines at the version its file gives, and writes both back byte for byte', () => {
     const torch = createEntity('Torch');
-    const file = fileOf(sceneWith([torch, createLightEntity('point')]));
+    const file = fileOf(sceneWith([torch, samples.beaconEntity()]));
     const FLICKER = { id: 'flicker-1', type: 'plugin.flicker', rate: 3, nested: { kept: [1, 2] } };
     file.components['plugin.flicker'] = { [torch.entity.id]: { [FLICKER.id]: FLICKER } };
     file.componentVersions['plugin.flicker'] = 3;
@@ -386,14 +379,13 @@ describe('the versions a scene records of its types', () => {
 });
 
 /*
- * A scene is read whole: its shell, every entity, every component and its
- * environment, each field checked, and every fault named where it sits. A file
- * this build cannot read is refused rather than mended, so that what opens is
- * what the file says.
+ * A scene is read whole: its shell, every entity and every component, each
+ * field checked, and every fault named where it sits. A file this build cannot
+ * read is refused rather than mended, so that what opens is what the file says.
  */
 describe('a scene decoded whole', () => {
   it('refuses an entity\'s malformed fields where they sit, one fault each', () => {
-    const box = createMeshEntity('box');
+    const box = samples.boxEntity();
     const file = fileOf(sceneWith([box]));
     const entity = file.entities[box.entity.id];
     entity.parent = 42;
@@ -413,42 +405,28 @@ describe('a scene decoded whole', () => {
   });
 
   it('refuses an entity whose id is not its key, and a component whose id or type is not its keys', () => {
-    const lamp = createLightEntity('point');
-    const box = createMeshEntity('box');
+    const lamp = samples.beaconEntity();
+    const box = samples.boxEntity();
     const file = fileOf(sceneWith([lamp, box]));
     file.entities[lamp.entity.id].id = 'elsewhere';
-    const [lightKey] = Object.keys(file.components.light[lamp.entity.id]);
-    file.components.light[lamp.entity.id][lightKey ?? ''].id = 'other';
-    const [meshKey] = Object.keys(file.components.mesh[box.entity.id]);
-    file.components.mesh[box.entity.id][meshKey ?? ''].type = 'light';
+    const { 'sample.beacon': beacons, 'sample.box': boxes } = file.components;
+    const [beaconKey] = Object.keys(beacons[lamp.entity.id]);
+    beacons[lamp.entity.id][beaconKey ?? ''].id = 'other';
+    const [boxKey] = Object.keys(boxes[box.entity.id]);
+    boxes[box.entity.id][boxKey ?? ''].type = 'sample.beacon';
 
     expect(faults(file)).toEqual([
       `key.mismatch entities.${lamp.entity.id}.id: is "elsewhere", where its key is "${lamp.entity.id}"`,
-      `key.mismatch components.light.${lamp.entity.id}.${lightKey}.id: is "other", where its key is "${lightKey}"`,
-      `field.invalid components.mesh.${box.entity.id}.${meshKey}.type: expected "mesh", found "light"`,
+      `key.mismatch components.sample.beacon.${lamp.entity.id}.${beaconKey}.id: is "other", where its key is "${beaconKey}"`,
+      `field.invalid components.sample.box.${box.entity.id}.${boxKey}.type: expected "sample.box", found "sample.beacon"`,
     ]);
   });
 
-  it.each(Object.keys(createEnvironment()))('refuses an environment whose %s is not one', (key) => {
+  it('refuses what its shell holds and no reader names, as what surrounds a scene was once held', () => {
     const file = fileOf(createEmptyScene());
-    file.environment[key] = [];
+    file.environment = { background: '#2b2f33' };
 
-    expect(where(file)).toEqual([`field.invalid environment.${key}`]);
-  });
-
-  it.each(Object.keys(createEnvironment().sky))('refuses a sky whose %s is not one', (key) => {
-    const file = fileOf(createEmptyScene());
-    file.environment.sky[key] = [];
-
-    expect(where(file)).toEqual([`field.invalid environment.sky.${key}`]);
-  });
-
-  it('refuses an environment missing a field, or holding one this build does not read', () => {
-    const file = fileOf(createEmptyScene());
-    delete file.environment.fogDensity;
-    file.environment.sky.rain = 1;
-
-    expect(where(file).sort()).toEqual(['field.missing environment.fogDensity', 'field.unexpected environment.sky.rain']);
+    expect(where(file)).toEqual(['field.unexpected environment']);
   });
 
   it('is refused in one line when it is not JSON, or not an object', () => {

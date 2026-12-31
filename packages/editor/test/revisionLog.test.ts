@@ -27,7 +27,7 @@ describe('what the log says a patch set touched', () => {
   it('names the entity of a component, which sits one segment further along', () => {
     const seen = now();
 
-    revisionLog.note([{ op: 'replace', path: ['components', 'mesh', 'cube', 'c1', 'castShadow'], value: true }]);
+    revisionLog.note([{ op: 'replace', path: ['components', 'sample.box', 'cube', 'c1', 'castShadow'], value: true }]);
 
     expect(revisionLog.since(seen).entities).toEqual(new Set(['cube']));
   });
@@ -43,7 +43,7 @@ describe('what the log says a patch set touched', () => {
   it('reads a patch that replaces a whole component table as everything', () => {
     const seen = now();
 
-    revisionLog.note([replacing('components', 'mesh')]);
+    revisionLog.note([replacing('components', 'sample.box')]);
 
     expect(revisionLog.since(seen).entities).toBe('*');
   });
@@ -55,7 +55,7 @@ describe('what the log says a patch set touched', () => {
     // the first light of a scene adds the lights' table with that light in it.
     // Nothing was drawn for the type before: what the table holds is all of it.
     revisionLog.note([
-      { op: 'add', path: ['components', 'light'], value: new Map([['lamp', new Map()], ['torch', new Map()]]) },
+      { op: 'add', path: ['components', 'sample.beacon'], value: new Map([['lamp', new Map()], ['torch', new Map()]]) },
     ]);
 
     expect(revisionLog.since(seen).entities).toEqual(new Set(['lamp', 'torch']));
@@ -64,7 +64,7 @@ describe('what the log says a patch set touched', () => {
   it('reads a table taken out whole as everything: the patch does not say what it held', () => {
     const seen = now();
 
-    revisionLog.note([{ op: 'remove', path: ['components', 'light'] }]);
+    revisionLog.note([{ op: 'remove', path: ['components', 'sample.beacon'] }]);
 
     expect(revisionLog.since(seen).entities).toBe('*');
   });

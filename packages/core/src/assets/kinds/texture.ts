@@ -78,6 +78,7 @@ export const textureSettings = {
       { value: 'ultrahdr', label: 'Ultra HDR' },
     ],
     shown: false,
+    fromFile: true,
   },
 } as const satisfies Schema;
 
@@ -95,5 +96,6 @@ export const textureKind = defineAssetKind({
   version: 1,
   label: 'Texture',
   plural: 'Textures',
+  order: 20,
   settings: textureSettings,
 });

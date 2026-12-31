@@ -1,24 +1,31 @@
-import type { Disposable, EntityId, EnvironmentDef, SceneDoc, SceneId } from '@three-studio/core';
-import { Group } from 'three/webgpu';
+import type { Disposable, EntityId, SceneDoc, SceneId } from '@three-studio/core';
+import { Group, type Object3D } from 'three/webgpu';
 import type { SceneApi } from '../sceneApi';
 
 /*
- * Imported by `World.ts` and `cameras.ts`, importing neither: the claims ask
- * whether a camera hangs under a hidden scene, and the world makes the scenes.
+ * Imported by `World.ts`, `cameras.ts` and `slots.ts`, importing none of them:
+ * the claims ask which scene theirs hang in, and the world makes the scenes.
  */
 
 /**
  * A loaded scene's own root under the binder's: hidden until its scene starts,
  * so that three draws nothing of it — meshes, lights, shadows, water's
- * reflection — and the batcher, which leaves out what is hidden in the
- * hierarchy, groups none of it.
+ * reflection, and the batches, which hang from it for that.
  */
 export class SceneRoot extends Group {
   constructor(name: string) {
     super();
     this.name = name;
     this.visible = false;
+    // It never moves, and composed at each walk it would have three walk again everything it holds.
+    this.matrixAutoUpdate = false;
   }
+}
+
+/** The root of the scene `object` hangs in; `null` for what hangs in none, as everything does in the edit view. */
+export function sceneRootOf(object: Object3D): SceneRoot | null {
+  for (let at: Object3D | null = object; at !== null; at = at.parent) if (at instanceof SceneRoot) return at;
+  return null;
 }
 
 /**
@@ -36,18 +43,19 @@ export class SceneRoot extends Group {
 export class LoadedScene {
   readonly root: SceneRoot;
   /**
-   * Settles once it is built with nothing of it in flight. Rejects if it is
-   * refused, or unloaded or its world disposed first.
+   * Settles once it is built with nothing of it in flight, and what it needs
+   * started. Rejects if that cannot start, if it is refused, or unloaded or its
+   * world disposed first.
    */
   readonly ready: Promise<void>;
-  /** Its environment, which the world's document takes while it is the active scene. */
-  readonly environment: EnvironmentDef;
 
   /** Its own document while it builds, the world's to write; empty once it has started. */
   readonly document: SceneDoc;
   /** Its entities in tree order, as its build syncs them, and how many it has synced. */
   order: readonly EntityId[] = [];
   built = 0;
+  /** Settles once every subsystem it needs has started (`World.prepare`). */
+  prepared: Promise<void> = Promise.resolve();
   /** What a frame gives its build, in ms; `undefined`, built at once. */
   readonly budgetMs: number | undefined;
   /** Given back at its unload. */
@@ -67,7 +75,6 @@ export class LoadedScene {
     holds: readonly Disposable[],
   ) {
     this.document = document;
-    this.environment = document.environment;
     this.root = new SceneRoot(document.name);
     this.budgetMs = budgetMs;
     this.holds = holds;

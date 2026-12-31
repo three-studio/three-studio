@@ -74,8 +74,8 @@ describe('Three Studio’s settings', () => {
     ).rejects.toThrow(
       [
         'Three Studio settings',
-        'rendering.shadows: is no application setting this build registers',
-        'weather.wind: is no application setting this build registers',
+        'rendering.shadows: is no application setting this version registers',
+        'weather.wind: is no application setting this version registers',
         'editor.snap.move: must be more than zero',
       ].join('\n'),
     );

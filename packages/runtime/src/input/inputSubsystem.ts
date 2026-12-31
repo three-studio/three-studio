@@ -10,6 +10,7 @@ import { provideInput } from './inputOf';
  */
 export const inputSubsystem: SubsystemDefinition = {
   id: fixedId('subsystem', 'input'),
+  order: 10,
   create(world) {
     const { element, input } = world.options;
     // Nothing to listen on: a test that presses nothing. `inputOf` answers

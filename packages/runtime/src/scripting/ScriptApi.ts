@@ -2,6 +2,7 @@ import type { FieldDef } from '@three-studio/core';
 import type { Input } from '../input/Input';
 import type { SceneApi } from '../sceneApi';
 import type { Entity, EntityTransform, Message, ScriptWorld } from './Entity';
+import { ScriptTimers, type TimerGuard } from './timers';
 
 /**
  * Declared shape of one editable property. Drives the inspector.
@@ -15,12 +16,18 @@ export type ScriptPropertyDef = FieldDef;
 
 export type ScriptProperties = Record<string, ScriptPropertyDef>;
 
+/** A script as whoever runs it holds it: made with no argument, once per entity it is on. */
+export interface ScriptClass {
+  new (): Behaviour;
+  properties?: ScriptProperties;
+}
+
 /**
  * What the features give every script besides what the host gives it:
  * physics' `body`, `physics` and collision hooks, audio's `audio`.
  *
  * Empty here, and augmented by each feature in a file of its own
- * (`declare module '…/scripting/ScriptApi'`), so `this.body` is typed
+ * (`declare module '@three-studio/runtime'`), so `this.body` is typed
  * wherever physics is compiled while this folder names no feature. What a
  * feature gives is its contribution (`ScriptMembersDefinition`), which installs
  * the members, reserves their names and publishes their typings.
@@ -116,41 +123,49 @@ export abstract class Behaviour {
   onSceneUnload?(): void;
   onDestroy?(): void;
 
-  /** Timers owned by this script, cancelled when it is destroyed. */
-  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  /**
+   * Made at its first timer: most scripts ask for none. Private as it runs too,
+   * as what starts one is: a script's own `timers` or `startTimer`, which its
+   * typings cannot warn it of, would replace this one.
+   */
+  #timers: ScriptTimers | null = null;
 
   /**
-   * `setTimeout` scoped to this script's lifetime.
+   * Calls `callback` once this many seconds of the game have passed, just
+   * before `onUpdate`: `0` is the next frame.
    *
-   * A raw `setTimeout` keeps running after Stop — the script is gone, the scene
-   * is restored, and the callback still fires against a dead world. These are
-   * cancelled automatically, the way Unity ties a coroutine to its object.
+   * The game's rather than the page's, whose `setTimeout` fires in a paused
+   * game and keeps firing after Stop, on a scene that is gone. Pause holds
+   * these, the time scale slows them, Step moves them, and they go with the
+   * script, the way Unity ties a coroutine to its object.
    */
-  protected wait(callback: () => void, ms: number): void {
-    const id = setTimeout(() => {
-      this.timers.delete(id);
-      callback();
-    }, ms);
-    this.timers.add(id);
+  protected wait(seconds: number, callback: () => void): void {
+    this.#startTimer('wait', seconds, callback);
   }
 
-  /** `setInterval` scoped to this script's lifetime. */
-  protected repeat(callback: () => void, ms: number): () => void {
-    const id = setInterval(callback, ms);
-    this.timers.add(id);
-    return () => {
-      clearInterval(id);
-      this.timers.delete(id);
-    };
+  /**
+   * Calls `callback` every so many seconds of the game, until what it returns
+   * is called. Once a frame at most: beats a slow frame missed are not caught
+   * up.
+   */
+  protected repeat(seconds: number, callback: () => void): () => void {
+    return this.#startTimer('repeat', seconds, callback);
   }
 
-  /** Called by the host after `onDestroy`; not part of the script surface. */
-  cancelTimers(): void {
-    for (const id of this.timers) {
-      clearTimeout(id);
-      clearInterval(id);
+  #startTimer(name: 'wait' | 'repeat', seconds: number, callback: () => void): () => void {
+    // The types say it, and a script is not typechecked where it runs. Both
+    // took the callback first, then milliseconds: a call left that way would be
+    // due at no time at all, and never come.
+    if (!Number.isFinite(seconds) || typeof callback !== 'function') {
+      throw new Error(`${name} takes the seconds first, then what to do: this.${name}(0.5, () => …)`);
     }
-    this.timers.clear();
+    const wait = Math.max(seconds, 0);
+    return (this.#timers ??= new ScriptTimers()).start(wait, name === 'repeat' ? wait : null, callback);
+  }
+
+  /** Called by the host at each frame, before `onUpdate`; not part of the script surface. */
+  advanceTimers(delta: number, guard: TimerGuard): void {
+    this.#timers?.advance(delta, guard);
   }
 
   /** Prints to the editor console, tagged with the entity it came from. */

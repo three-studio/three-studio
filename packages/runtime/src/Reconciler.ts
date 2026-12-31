@@ -7,14 +7,9 @@ import type {
   EntityId,
   Registry,
 } from '@three-studio/core';
-import { Group, type Object3D } from 'three/webgpu';
-import type {
-  AnySystem,
-  BatchableHandle,
-  SystemContext,
-  SystemDefinition,
-  SystemHandle,
-} from './systems/ComponentSystem';
+import type { Object3D } from 'three/webgpu';
+import { EntityObject } from './EntityObject';
+import type { AnySystem, SystemContext, SystemDefinition, SystemHandle } from './systems/ComponentSystem';
 import { ENTITY_ID_KEY } from './systems/identity';
 
 /*
@@ -22,8 +17,8 @@ import { ENTITY_ID_KEY } from './systems/identity';
  *
  * It knows nothing about any component type: it pairs what is mounted against
  * what the document now holds, **by component id**, and hands each pair to the
- * system that claims its type. Adding a renderable type is a folder under
- * `components/`, and this file does not change.
+ * system that claims its type. Adding a renderable type is a system its module
+ * registers, and this file does not change.
  *
  * The pairing key is the id every component carries, which is also the key it
  * is stored under. Before it, builds were keyed by *position* in an array, so
@@ -43,7 +38,7 @@ interface Mounted {
 /** Everything one entity has in the three graph. */
 export interface EntityView {
   /** Carries the entity transform; every component object is its child. */
-  container: Group;
+  container: EntityObject;
   /** By component id, so a removal cannot slide the others along. */
   mounted: Map<ComponentId, Mounted>;
   /** The document's components as of the last sync, compared element by element. */
@@ -63,9 +58,9 @@ export class Reconciler {
    *
    * A `switch` returning `null` for nine of eleven used to stand here; a table
    * of five `new XSystem()` replaced it, and this replaces that. The names are
-   * gone: each type's system is defined in `components/<type>/` and arrives
-   * through the registry, and the only thing this file still knows is that
-   * some types have a system and most do not.
+   * gone: each type's system is its module's and arrives through the registry,
+   * and the only thing this file still knows is that some types have a system
+   * and most do not.
    */
   private readonly systems: ReadonlyMap<ComponentType, AnySystem>;
 
@@ -90,7 +85,7 @@ export class Reconciler {
    * What one component contributed to the graph, by its own id.
    *
    * The per-component sibling of `view()`, and it exists for the editor's
-   * overlay: a `CameraHelper` needs *the* camera `CameraSystem` built, and a
+   * overlay: a `CameraHelper` needs *the* camera the camera's system built, and a
    * light helper needs *the* light — which is a different class per `kind`, so
    * a `children.find(instanceof …)` over the entity's container does not
    * generalise. It also misses one of two components of the same type on an
@@ -111,16 +106,16 @@ export class Reconciler {
    * a view into existence — that would mount a container for an id the document
    * has already dropped, and nothing would ever take it down again.
    */
-  peekContainer(entityId: EntityId): Group | undefined {
+  peekContainer(entityId: EntityId): EntityObject | undefined {
     return this.views.get(entityId)?.container;
   }
 
   /** The container an entity's objects hang under, made on first sight. */
-  containerFor(entityId: EntityId): Group {
+  containerFor(entityId: EntityId): EntityObject {
     const existing = this.views.get(entityId);
     if (existing) return existing.container;
 
-    const container = new Group();
+    const container = new EntityObject();
     container.userData[ENTITY_ID_KEY] = entityId;
     this.views.set(entityId, {
       container,
@@ -170,27 +165,18 @@ export class Reconciler {
   }
 
   /**
-   * Hands one mounted component back to its system as it is, for what it was
-   * built with outside itself to be read again: the light a water is lit by,
-   * which changed while the water did not.
+   * Has one mounted component load again what changed under it — an asset's
+   * settings applied —, its cache having forgotten the asset: by its system's
+   * own `reload`, or dropped and mounted again as it is.
    */
-  reread(entityId: EntityId, componentId: ComponentId, ctx: SystemContext): void {
+  reload(entityId: EntityId, componentId: ComponentId, ctx: SystemContext): void {
     const view = this.views.get(entityId);
     const mounted = view?.mounted.get(componentId);
     if (view === undefined || mounted === undefined) return;
-    if (this.patchInPlace(view, mounted, mounted.doc, ctx)) return;
-    this.mount(view, entityId, mounted.system, mounted.doc, ctx);
-  }
-
-  /**
-   * Drops one mounted component and mounts it again as it is: what it loaded
-   * changed under it — an asset's settings applied —, and its system takes
-   * new holds, which load afresh from a cache that forgot the asset.
-   */
-  remount(entityId: EntityId, componentId: ComponentId, ctx: SystemContext): void {
-    const view = this.views.get(entityId);
-    const mounted = view?.mounted.get(componentId);
-    if (view === undefined || mounted === undefined) return;
+    if (mounted.system.reload !== undefined) {
+      mounted.system.reload(mounted.handle, ctx);
+      return;
+    }
     this.drop(view, componentId, ctx);
     this.mount(view, entityId, mounted.system, mounted.doc, ctx);
   }
@@ -260,16 +246,6 @@ export class Reconciler {
     return false;
   }
 
-  /** Every live build that can be drawn in a batch, which is what the batcher groups. */
-  *batchableHandles(): Generator<BatchableHandle> {
-    for (const view of this.views.values()) {
-      for (const mounted of view.mounted.values()) {
-        const batchable = mounted.system.batchable?.(mounted.handle);
-        if (batchable) yield batchable;
-      }
-    }
-  }
-
   /**
    * Resolves once everything in flight has landed or failed.
    *
@@ -286,24 +262,6 @@ export class Reconciler {
   diagnose(): readonly string[] {
     return [...this.systems.values()].flatMap((system) => system.diagnose?.() ?? []);
   }
-
-  /**
-   * Invalidates every build whose material comes from an asset, so each
-   * re-reads what the pool now holds.
-   *
-   * @returns The entity ids this touched, so the caller can sync exactly those.
-   */
-  entitiesUsingMaterialAssets(): Set<EntityId> {
-    const found = new Set<EntityId>();
-    for (const [entityId, view] of this.views) {
-      for (const mounted of view.mounted.values()) {
-        const asset = mounted.system.materialAsset?.(mounted.handle) ?? null;
-        if (asset !== null) found.add(entityId);
-      }
-    }
-    return found;
-  }
-
 
   private drop(view: EntityView, componentId: ComponentId, ctx: SystemContext): void {
     const mounted = view.mounted.get(componentId);

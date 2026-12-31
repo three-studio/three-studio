@@ -11,8 +11,10 @@ import {
   isRecord,
   type ComponentOfType,
   type ComponentType,
+  type ComponentTypeId,
   type EntityDoc,
   type EntityId,
+  type SceneDoc,
 } from '@three-studio/core';
 import { Quaternion, Vector3, type Euler, type Object3D } from 'three/webgpu';
 import type { QuatLike, Vec3Like } from '../vectors';
@@ -62,6 +64,17 @@ export interface Envelope extends Message {
 /** What a handle reaches its world's scripts through: the handles, and the queue its messages wait in. */
 export interface HandleHost extends ScriptWorld {
   post(envelope: Envelope): void;
+}
+
+/** The first entity holding a component of `type`, in the Hierarchy's order: `id`, or one under it. */
+function firstHolding(document: SceneDoc, id: EntityId, type: ComponentType): EntityId | null {
+  if (findComponent(document, id, type) !== undefined) return id;
+  // One already dropped is still named by a list nobody has swept: see `dropSubtree`.
+  for (const child of document.entities.get(id)?.children ?? []) {
+    const found = firstHolding(document, child, type);
+    if (found !== null) return found;
+  }
+  return null;
 }
 
 /*
@@ -182,6 +195,20 @@ export class Entity {
   }
 
   /**
+   * The first entity holding a component of `type`, in the Hierarchy's order:
+   * itself, or one under it. What `instantiate` answers only places a prefab,
+   * whose script is one entity further in, two for a variant. `null` when none
+   * holds one, and once it is destroyed.
+   */
+  find(type: ComponentType): Entity | null {
+    if (!this.alive) return null;
+    const found = firstHolding(this.world.document, this.id, type);
+    if (found !== null) return this.scripts.entity(found);
+    this.tellIfUnknown(type);
+    return null;
+  }
+
+  /**
    * Its first component of `type`, as the document holds it: frozen, so a
    * write throws rather than changing the scene behind the pass. `null` when it
    * holds none, and once it is destroyed.
@@ -189,7 +216,9 @@ export class Entity {
   getComponent<K extends ComponentType>(type: K): ComponentOfType<K> | null {
     if (!this.alive) return null;
     const found = findComponent(this.world.document, this.id, type);
-    return found === undefined ? null : deepFreeze(found);
+    if (found !== undefined) return deepFreeze(found);
+    this.tellIfUnknown(type);
+    return null;
   }
 
   /**
@@ -209,7 +238,7 @@ export class Entity {
     }
     const definition = this.world.options.registries.components.get(type);
     if (definition === undefined) {
-      this.world.warn(`"${this.name}": setComponent was handed a component of type "${type}", which this build does not define.`);
+      this.tellIfUnknown(type);
       return false;
     }
     const id = component['id'];
@@ -248,11 +277,29 @@ export class Entity {
     });
     const first = added?.[0];
     if (added === null || first === undefined || !isComponentOfType(first, type)) {
-      this.world.warn(`"${this.name}": addComponent("${type}") added nothing: it does not fit beside what the entity holds.`);
+      if (!this.tellIfUnknown(type)) {
+        this.world.warn(`"${this.name}": addComponent("${type}") added nothing: it does not fit beside what the entity holds.`);
+      }
       return null;
     }
     for (const component of added) this.world.putComponent(this.id, deepFreeze(component));
     return first;
+  }
+
+  /**
+   * Tells the script when nothing here registers `type`, once for all that ask,
+   * and answers whether that was it. A `null` alone reads as an entity that
+   * holds none, and a build carries only the modules its game is seen to use: a
+   * script that puts a type's name together is seen to use none.
+   */
+  private tellIfUnknown(type: ComponentTypeId): boolean {
+    const { options, warnings } = this.world;
+    if (options.registries.components.get(type) !== undefined) return false;
+    const said =
+      ` asked for a "${type}", a component type this game does not have: misspelled, or its module left out of this build, ` +
+      'which takes what its scenes hold and its scripts name in quotes.';
+    if (!warnings.some((warning) => warning.endsWith(said))) this.world.warn(`"${this.name}"${said}`);
+    return true;
   }
 
   /**
@@ -279,8 +326,9 @@ export class Entity {
   /**
    * Tells its scripts `name`, with `payload` as it is: heard by each defining
    * `onMessage` at the start of the next frame, before any `onUpdate`, and not
-   * inside the sender's hook. Dropped once it is destroyed, and when it is
-   * destroyed before the message is heard.
+   * inside the sender's hook; once they have started, where the entity was just
+   * created. Dropped once it is destroyed, and when it is destroyed before the
+   * message is heard.
    */
   send(name: string, payload?: unknown): void {
     if (this.alive) this.scripts.post({ to: this.id, name, payload });

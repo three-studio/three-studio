@@ -1,6 +1,5 @@
 import {
-  componentsOfType,
-  materialKind,
+  documentsOf,
   prefabKind,
   type AssetId,
   type EntityId,
@@ -9,8 +8,8 @@ import {
   type SceneDoc,
 } from '@three-studio/core';
 import { World, forgetRenderLists, type SceneBinder, type WorldOptions } from '@three-studio/runtime';
-import { DirectionalLight, GridHelper, Group, HemisphereLight, type Scene } from 'three/webgpu';
-import { reloadedSince, type AssetsService } from '../services/assets';
+import { GridHelper, Group, type Scene } from 'three/webgpu';
+import { reloadedSince, type AssetReloads, type AssetsService } from '../services/assets';
 import type { ConsoleService } from '../services/console';
 import type { DocumentsService } from '../services/documents';
 import type { ViewportRegistries } from './viewportRegistries';
@@ -18,19 +17,21 @@ import { SelectionOutline } from './SelectionOutline';
 import { ViewportOverlay } from './overlay/ViewportOverlay';
 
 /**
- * Everything the edit view puts in front of the author that a build will not.
+ * Everything this projection lays over the scene, and a build will not.
  *
  * The list is the deliverable, not a convenience. Three modes project the same
- * `SceneDoc` — the edit view, Play, and an exported build — and until this
+ * `SceneDoc` — the edit view, Play, and a build — and until this
  * existed the difference between the first and the other two was not written
  * down anywhere: it had to be deduced by reading a thousand lines of viewport.
  * A difference that is **stated** is a decision; a difference that has to be
  * **discovered** is what a bug report looks like.
  *
- * Each name is a `Group` parented directly to the projection's `Scene`, so the
- * whole of the editor's addition is `scene.children` minus the binder's root.
- * Anything that differs between the modes and is not on this list is a bug, and
- * the parity test is what says so.
+ * Each name is a `Group` parented directly to the projection's `Scene`. The
+ * edit view has one more thing to itself: what the drawings registered for it
+ * alone (`only: 'edit'`) put there — the default lights, which change what is
+ * *lit*. Together they are `scene.children` minus the binder's root. Anything
+ * that differs between the modes and is neither is a bug, and the parity test
+ * is what says so.
  */
 export const EDITOR_OVERLAYS = [
   'EditorGrid', // The two GridHelpers, the ground plane.
@@ -39,7 +40,6 @@ export const EDITOR_OVERLAYS = [
   'SelectionOutline',
   'TransformGizmo',
   'ToolDrawing', // What the active tool draws: a brush's ring. Empty under the kernel's tools.
-  'FallbackLighting', // The only one that changes what is *lit*.
 ] as const;
 
 /**
@@ -54,6 +54,8 @@ export interface EditorProjectionOptions extends WorldOptions {
   registries: WorldOptions['registries'] & Pick<ViewportRegistries, 'overlays'>;
   /** Where a helper that throws is said. */
   console: ConsoleService;
+  /** The assets loaded again when `libraries` was read: `follow` mounts again what names one counted since. */
+  reloads: AssetReloads;
 }
 
 /**
@@ -65,9 +67,9 @@ export interface EditorProjectionOptions extends WorldOptions {
  * therefore cannot be built in a test — while everything worth comparing
  * against a running `World` is right here, and builds under bare Node.
  *
- * `renderer` stays optional, which is the type saying the same thing: the one
- * job that needs a device is capturing an analytic sky, and a projection built
- * without one is left on its background colour rather than failing.
+ * `renderer` stays optional, which is the type saying the same thing: what needs
+ * a device draws ahead of the frame, as a sky captures its light, and a
+ * projection built without one goes without rather than failing.
  */
 export interface EditorProjection {
   /** The edit view's world: the document drawn, nothing simulated. */
@@ -84,7 +86,6 @@ export interface EditorProjection {
   readonly transformGizmo: Group;
   /** What the active tool draws, in the edit view only: never in Play or a build. */
   readonly toolDrawing: Group;
-  readonly fallbackLighting: Group;
   /**
    * Held on to, unlike the other overlays the scene owns outright, for the Scene
    * view's Grid toggle. Hiding it is a choice about the view and leaves the
@@ -95,8 +96,7 @@ export interface EditorProjection {
    * Brings what is drawn to the window's active document: what changed since
    * the last call, and the libraries by identity — a material or a prefab
    * edited moves no entity, yet what is drawn changed, and the assets service
-   * makes a new table whenever one moves. Switches the fallback pair, and
-   * answers whether the scene drawn has a light of its own.
+   * makes new ones whenever a document moves.
    *
    * Another document made active — a prefab opened or left, another scene
    * loaded — reads as a whole-document change: the binder unmounts whatever
@@ -107,14 +107,14 @@ export interface EditorProjection {
    * there so that a test can drive it under Node: what the edit world holds
    * after ten switches is this projection's state and nothing else's.
    */
-  follow(documents: DocumentsService, assets: AssetsService): boolean;
+  follow(documents: DocumentsService, assets: AssetsService): void;
 }
 
 export function createEditorProjection(options: EditorProjectionOptions): EditorProjection {
   // A world that runs no simulation: the drawing mounts as it does in Play,
   // and nothing else is built. Its binder puts `binder.root` into its scene,
-  // which is why the overlays go in afterwards: the six that remain, in
-  // order, are exactly `EDITOR_OVERLAYS`.
+  // then what the drawings add, which is why the overlays go in afterwards: the
+  // six that remain, in order, are exactly `EDITOR_OVERLAYS`.
   const world = World.edit(options);
   const { scene, binder } = world;
 
@@ -124,7 +124,6 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
   transformGizmo.name = 'TransformGizmo';
   const toolDrawing = new Group();
   toolDrawing.name = 'ToolDrawing';
-  const fallbackLighting = buildFallbackLighting();
   const grid = buildGrid();
 
   /*
@@ -142,42 +141,36 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
     outline.root,
     transformGizmo,
     toolDrawing,
-    fallbackLighting,
   );
 
   /** This consumer's own place in the documents' revision log. */
   let seen = 0;
-  /** The libraries as the last call read them; the prefabs unread, so the first call makes a full pass. */
-  let materials = options.materials;
+  /** The prefabs as the last call read them: unread, so the first call makes a full pass. */
   let prefabs: ReadonlyMap<AssetId, PrefabDoc> | null = null;
   /** What the last expansion produced; see `expandDirty`. */
   let sources: ExpandedScene['sources'] = new Map();
-  let lit = false;
   /** The assets' reload count this view has followed to. */
-  let reloadsSeen = 0;
+  let reloadsSeen = options.reloads.count;
 
-  const follow = (documents: DocumentsService, assets: AssetsService): boolean => {
+  const follow = (documents: DocumentsService, assets: AssetsService): void => {
     // Its own place in the log, asked for and never cleared. The old channel was
     // a shared buffer that the first consumer to run emptied for everyone else,
     // which is why there could only ever be one viewport.
     const changes = documents.changesSince(seen);
     seen = changes.revision;
-    // By each kind's handle: a map lookup and an identity each, every frame.
-    const shared = assets.library(materialKind).documents;
-    const placed = assets.library(prefabKind).documents;
-    const materialsMoved = shared !== materials;
+    // An identity, a map lookup and a count compared, every frame.
+    const { libraries, reloads } = assets.store.getState();
+    const librariesMoved = libraries !== world.libraries;
+    const placed = documentsOf(libraries, prefabKind);
     const prefabsMoved = placed !== prefabs;
-    materials = shared;
     prefabs = placed;
-
-    // An asset applied with new settings: a count compared, each frame.
-    const { reloads } = assets.store.getState();
+    // Assets that came, or applied with new settings.
     const reloaded = reloads.count === reloadsSeen ? null : reloadedSince(reloads, reloadsSeen);
     reloadsSeen = reloads.count;
 
     const entities = changes.entities === '*' ? undefined : changes.entities;
     const touchedEntities = entities === undefined || entities.size > 0;
-    if (!touchedEntities && !changes.environment && !materialsMoved && !prefabsMoved && reloaded === null) return lit;
+    if (!touchedEntities && !librariesMoved && !prefabsMoved && reloaded === null) return;
 
     // The binder, the picker and the physics world all take a plain `SceneDoc`.
     // Expanding here is what keeps them from each needing to know what a prefab
@@ -191,25 +184,19 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
      * point of carrying it separately.
      *
      * Editing a material or a prefab touches no entity, yet changes what is
-     * drawn — the expansion reads the prefab table as well as the document. It
-     * used to be handled by two out-of-band `binder.sync(expandedScene().scene)`
-     * calls with no dirty set at all, i.e. a full reconcile per material tint;
-     * and the assets service's `refresh` fires both in one microtask, so the
-     * second freed what the first had retired.
-     *
-     * A material edit names no entity, and it does not have to: the binder knows
-     * exactly which bindings it just invalidated and hands them back. A prefab
-     * edit is the other case. It changes what the *expansion produces*, so
-     * entities appear and vanish and there is nothing to name: the pass stays
-     * full. Which is why the two tables are compared apart.
+     * drawn. A material is brought up to date by the drawing that holds it, and
+     * no entity is read again: a full reconcile per material tint is what it
+     * once cost. A prefab changes what the *expansion produces*, so entities
+     * appear and vanish and there is nothing to name: the pass is full. Which
+     * is why the prefabs are compared apart.
      */
-    const invalidated = new Set<EntityId>(materialsMoved ? binder.setMaterialLibrary(shared) : []);
-    // What names an asset applied anew, mounted again — the cache forgot it
-    // when it was applied, so it loads afresh —, and synced with the rest.
-    if (reloaded !== null) for (const id of binder.remountNaming(reloaded)) invalidated.add(id);
+    if (librariesMoved) binder.setLibraries(libraries);
+    // What names one loads it again — the cache forgot what it had of it —, and
+    // is synced with the rest.
+    const reloading = reloaded === null ? [] : binder.reloadNaming(reloaded);
 
     const dirty = prefabsMoved ? undefined : expandDirty(entities, sources, expanded.sources);
-    const merged = dirty === undefined ? undefined : new Set([...dirty, ...invalidated]);
+    const merged = dirty === undefined ? undefined : new Set([...dirty, ...reloading]);
     // Recorded after the dirty set is built: a deleted instance is only in the
     // previous expansion, and that is where its contents are named.
     sources = expanded.sources;
@@ -229,22 +216,9 @@ export function createEditorProjection(options: EditorProjectionOptions): Editor
     // carries a marker means reading the entity table, which is exactly the scan the
     // component tables kept out of the frame loop. What runs per frame is only the placing.
     overlay.sync(drawn, merged);
-    if (changes.environment) binder.syncEnvironment(scene, drawn);
-
-    // A scene with no lights of its own would render black, which reads as a
-    // bug rather than as "you have not added a light yet".
-    //
-    // Asked of the *expanded* scene, and that is the whole of it: a level whose
-    // lights all come from prefab instances has none in the document, so the
-    // fallback pair stayed on over the real ones and every such scene was lit
-    // twice. A table lookup: it used to walk every entity and every component
-    // of each, once per sync.
-    lit = componentsOfType(drawn, 'light').size > 0;
-    fallbackLighting.visible = !lit;
-    return lit;
   };
 
-  return { world, scene, binder, overlay, outline, transformGizmo, toolDrawing, fallbackLighting, grid, follow };
+  return { world, scene, binder, overlay, outline, transformGizmo, toolDrawing, grid, follow };
 }
 
 /**
@@ -295,24 +269,4 @@ function buildGrid(): Group {
     grid.add(helper);
   }
   return grid;
-}
-
-/**
- * The pair a scene with no lights of its own is lit by.
- *
- * Switched on and off as the projection follows the document. A
- * scene that renders black reads as a broken editor rather than as "you have
- * not added a light yet", which is why this exists at all, and it is the one
- * overlay that changes what a build would *show* rather than what it draws on
- * top, which is why the viewport's stats say "Editor default" while it is on.
- */
-function buildFallbackLighting(): Group {
-  const group = new Group();
-  group.name = 'FallbackLighting';
-
-  const sky = new HemisphereLight(0xbfd4e8, 0x3a3428, 1.1);
-  const sun = new DirectionalLight(0xffffff, 2.2);
-  sun.position.set(12, 18, 8);
-  group.add(sky, sun);
-  return group;
 }

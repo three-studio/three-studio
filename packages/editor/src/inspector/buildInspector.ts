@@ -16,8 +16,6 @@ import type { FolderApi } from 'tweakpane';
 import {
   renameEntity,
   setEntityVisible,
-  setEnvironmentField,
-  setSkyField,
   setTransform,
   writePath,
 } from '../commands/sceneCommands';
@@ -31,12 +29,13 @@ import {
   type ComponentTarget,
   type EntityTarget,
 } from './target';
-import { selectPrefabOpen, type DocumentsService } from '../services/documents';
+import type { DocumentsService } from '../services/documents';
 import type { EditorRegistries } from '../registries';
 import type { PlayService } from '../services/play';
 import type { EditorServices } from '../services/services';
+import { isAction, isSeparator, type FieldSpec } from './fields';
 import { paneEntriesFor, unknownTypesOn } from './panes';
-import { SCENE_SCHEMA, isAction, isSeparator, sceneFieldPath, type FieldSpec } from './schema';
+import { sceneRows } from './scenePane';
 import { shapeOf } from './signature';
 
 /**
@@ -99,7 +98,7 @@ export class InspectorBinding {
     target: InspectorTarget,
     actions: AssetFieldActions,
   ) {
-    this.binder = new PaneBinder(container, [assetFieldBundle(actions)], () => services.documents.content());
+    this.binder = new PaneBinder(container, [assetFieldBundle(actions)], () => services.documents.expanded().scene);
 
     if (target.kind === 'scene') {
       this.buildScene();
@@ -165,69 +164,23 @@ export class InspectorBinding {
     }
   }
 
-  /**
-   * The scene's own properties, shown when nothing is selected.
-   *
-   * Every field here already had a command, a default and a binder path; the
-   * panel is what was missing, so this is a table walk and nothing more.
-   */
+  /** The scene's own, shown when nothing is selected: its name, then what it draws one of. */
   private buildScene(): void {
-    // In Prefab Mode the document is the prefab, and the pane is the prefab's.
-    const { documents } = this.services;
-    const subject = {
-      environment: documents.content().environment,
-      prefabOpen: selectPrefabOpen(documents.store.getState()),
-    };
-
-    for (const section of SCENE_SCHEMA) {
-      if (section.visibleWhen && !section.visibleWhen(subject)) continue;
-      const folder = this.binder.pane.addFolder({ title: section.label });
-
-      for (const spec of section.fields) {
-        if (spec.visibleWhen && !spec.visibleWhen(subject)) continue;
-
-        const path = sceneFieldPath(spec);
-        const coalesceBase = `inspector:scene:${spec.on}:${spec.key}`;
-
-        this.binder.bind(folder, { ...spec, path }, {
-          read: () =>
-            // A scene's name is its file name, not the label inside the
-            // document — the file name is the name — so this one field reads the address.
-            spec.on === 'scene' ? currentSceneName(this.services.project) : readPath(documents.content(), path),
-          write: (value, { last, generation }) => {
-            switch (spec.on) {
-              case 'scene':
-                // Renaming moves the file and rewrites nothing else: the
-                // start scene, the build profiles and the loading scene all
-                // hold ids, and an id does not change when a name does.
-                //
-                // On blur rather than per keystroke: renaming once per letter
-                // would leave a trail of scenes called `A`, `Ar`, `Are`.
-                //
-                // Refreshed afterwards either way. A refused rename — the name
-                // is already taken — changes nothing in the document, so
-                // nothing else would pull the field back off the name that was
-                // typed, and the panel would go on showing a name no scene has.
-                if (last) void renameCurrentScene(this.services, String(value)).then(() => this.refresh());
-                return;
-              case 'environment':
-                this.binder.edit(() =>
-                  setEnvironmentField(documents, spec.key, value, {
-                    coalesceKey: `${coalesceBase}:${generation}`,
-                  }),
-                );
-                return;
-              case 'sky':
-                this.binder.edit(() =>
-                  setSkyField(documents, spec.key, value, {
-                    coalesceKey: `${coalesceBase}:${generation}`,
-                  }),
-                );
-                return;
-            }
-          },
-        });
-      }
+    const folder = this.binder.pane.addFolder({ title: 'Scene' });
+    this.binder.bind(folder, { path: ['name'], label: 'Name' }, {
+      // Its file's name, not the label inside the document.
+      read: () => currentSceneName(this.services.project),
+      write: (value, { last }) => {
+        // On blur rather than per keystroke: renaming once per letter would
+        // leave a trail of scenes called `A`, `Ar`, `Are`. Refreshed either way:
+        // a refused rename — the name is already taken — changes nothing that
+        // would pull the field back off the name that was typed.
+        if (last) void renameCurrentScene(this.services, String(value)).then(() => this.refresh());
+      },
+    });
+    for (const { label, title, edits, run } of sceneRows(this.registries, this.services.documents)) {
+      const button = folder.addButton({ label, title }).on('click', run);
+      if (!edits) this.binder.leaveEnabled(button);
     }
   }
 

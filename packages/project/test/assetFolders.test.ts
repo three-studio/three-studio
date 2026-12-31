@@ -74,8 +74,8 @@ describe('createAssetFolder', () => {
 describe('renameAssetFolder', () => {
   it('carries every asset id with it', async () => {
     const root = await project();
-    await writeAsset(root, 'models', 'tree.glb');
-    await writeAsset(root, 'models/props', 'crate.glb');
+    await writeAsset(root, 'models', 'tree.png');
+    await writeAsset(root, 'models/props', 'crate.png');
     const before = await scanAssets(registries, root);
 
     const change = await renameAssetFolder(root, 'models', 'meshes');
@@ -85,12 +85,12 @@ describe('renameAssetFolder', () => {
     // folder, listed before the rename while the paths were still the ones the
     // manifest holds.
     expect(change.moved.map((move) => move.from).sort()).toEqual([
-      'assets/models/props/crate.glb',
-      'assets/models/tree.glb',
+      'assets/models/props/crate.png',
+      'assets/models/tree.png',
     ]);
     expect(change.moved.map((move) => move.to).sort()).toEqual([
-      'assets/meshes/props/crate.glb',
-      'assets/meshes/tree.glb',
+      'assets/meshes/props/crate.png',
+      'assets/meshes/tree.png',
     ]);
     expect([...change.removedFolders].sort()).toEqual(['models', 'models/props']);
 
@@ -169,10 +169,10 @@ describe('removeAssetFolder', () => {
 
   it('refuses a folder holding an asset', async () => {
     const root = await project();
-    await writeAsset(root, 'models', 'tree.glb');
+    await writeAsset(root, 'models', 'tree.png');
 
     await expect(removeAssetFolder(root, 'models')).rejects.toThrow(/not empty/);
-    expect(await exists(join(root, ASSETS_DIR, 'models/tree.glb'))).toBe(true);
+    expect(await exists(join(root, ASSETS_DIR, 'models/tree.png'))).toBe(true);
   });
 
   it('refuses a folder holding another folder', async () => {
@@ -192,7 +192,7 @@ describe('removeAssetFolder', () => {
 describe('deleting an asset', () => {
   it('takes the folders it emptied with it', async () => {
     const root = await project();
-    await writeAsset(root, 'models/props', 'crate.glb');
+    await writeAsset(root, 'models/props', 'crate.png');
     const [asset] = (await scanAssets(registries, root)).assets;
 
     await removeAsset(registries, root, asset!.path);
@@ -207,8 +207,8 @@ describe('deleting an asset', () => {
 
   it('leaves a folder that still holds something', async () => {
     const root = await project();
-    await writeAsset(root, 'models', 'crate.glb');
-    await writeAsset(root, 'models', 'tree.glb');
+    await writeAsset(root, 'models', 'crate.png');
+    await writeAsset(root, 'models', 'tree.png');
     const crate = (await scanAssets(registries, root)).assets.find((asset) => asset.name === 'crate');
 
     await removeAsset(registries, root, crate!.path);

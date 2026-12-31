@@ -1,16 +1,16 @@
 import type {
-  AssetId,
   ComponentDoc,
   ComponentOfType,
   ComponentType,
   EntityId,
-  MaterialDef,
+  Libraries,
+  SettingsValues,
 } from '@three-studio/core';
-import type { BufferGeometry, Material, Mesh, Object3D } from 'three/webgpu';
+import type { Group, Object3D, Renderer, Scene } from 'three/webgpu';
 import type { AssetCache } from '../assets/AssetCache';
 import type { StudioTime } from '../time/StudioTime';
 import type { CameraClaims } from '../world/cameras';
-import type { SunService } from '../world/sun';
+import type { SceneSlots } from '../world/slots';
 import type { ResourceArena } from './ResourceArena';
 
 /*
@@ -37,35 +37,29 @@ export interface SystemHandle {
 }
 
 /**
- * A build that can be drawn in one call alongside others like it.
+ * What every system and every drawing of a world may reach, and nothing that
+ * belongs to one of them: what a feature gives the others is read by its
+ * accessor, `batchesOf(ctx)`, and a new feature adds no line here.
  *
- * The four fields `MeshBatcher` reads, and nothing else of the mesh it came
- * from. Named here rather than taken as a `MeshHandle` because the batcher's
- * claim is about *batchable builds*, not about meshes: it grouped by
- * `batchKey`, compared materials and uploaded a geometry, and never once
- * needed to know which system had produced them.
+ * One per world, for as long as the world lives: an accessor finds what it
+ * gives by it.
  */
-export interface BatchableHandle extends SystemHandle {
-  readonly mesh: Mesh;
-  readonly geometry: BufferGeometry;
-  readonly material: Material;
-  /**
-   * What this build can be drawn alongside. Two builds share a batch when they
-   * share this string; the system that made them decides what goes into it.
-   */
-  readonly batchKey: string;
-}
-
-/** What every system may reach, and nothing more. */
 export interface SystemContext {
-  readonly arena: ResourceArena;
-  /** Shared material definitions, by asset id. */
-  readonly materials: ReadonlyMap<AssetId, MaterialDef>;
+  /** What is drawn. A drawing hangs there what belongs to no entity. */
+  readonly scene: Scene;
+  /** What the world's entities hang from, at the origin and never moved. */
+  readonly root: Group;
+  /** The device, for what draws ahead of the frame, as a sky does its cubemap; `null` where there is none, as in a test. */
+  readonly renderer: Renderer | null;
   /**
    * The project's loaded files. A system holds what it draws — a model, an
    * image — and gives it back when it stops; the cache alone frees.
    */
   readonly assets: AssetCache;
+  /** The project's documents by kind, as they are now: a kind's handle reads its own (`documentsOf`). */
+  readonly libraries: Libraries;
+  /** The project's settings, each read by its handle. */
+  readonly settings: SettingsValues;
   /**
    * The one clock. A system that animates reads `time.elapsed` here rather than
    * three's global node, so what it draws obeys Pause and the timescale like
@@ -73,32 +67,15 @@ export interface SystemContext {
    */
   readonly time: StudioTime;
   /**
-   * Per-light shadow map resolution, from the project settings. Square and a
-   * power of two; 4096 costs four times the memory of 2048.
-   */
-  readonly shadowMapSize: number;
-  /**
    * Who the view is drawn through, which a camera claims as it mounts and gives
    * back as it goes: the world's, so the world never asks the scene which
    * camera it holds.
    */
   readonly cameras: CameraClaims;
-  /**
-   * Where a component that shades itself takes its light from: a light
-   * entity's, or the scene's sky for `null`, each provided by what knows it —
-   * the light system as a light mounts, the environment as the scene's sky is
-   * read. Answers `null` when nothing provides it, and the caller falls back.
-   */
-  readonly sun: SunService;
-  /**
-   * Says that what a batch could hold may have changed.
-   *
-   * A mount or an unmount changes the membership of a group; a `setTransform`
-   * does not, which is why regrouping is not simply done every sync — that
-   * walked every binding and every mesh build once per frame of a drag to
-   * arrive at the same answer.
-   */
-  invalidate(): void;
+  /** What is behind the world, the image that lights it and its fog, claimed the same way: a world draws one of each. */
+  readonly slots: SceneSlots;
+  /** What the world's builds share, and what is freed once the frame in flight is over. */
+  readonly arena: ResourceArena;
   /**
    * Adds an object that only exists now, after the mount that asked for it.
    *
@@ -142,33 +119,25 @@ export abstract class ComponentSystem<T extends ComponentDoc, H extends SystemHa
   abstract unmount(handle: H, ctx: SystemContext): void;
 
   /*
-   * The four capabilities below, and no fifth "in case".
+   * The three capabilities below, and no fourth "in case".
    *
-   * Each replaces a place that named a type. Three were walks in `Reconciler`
-   * that asked `doc.type === 'mesh'` or `=== 'model'` and then cast the handle
-   * they found — the reconciler was the one file written to know about no type
-   * in particular, and it knew about two —, and `diagnose` the world's own
-   * checks, which asked the document for its cameras and its lights.
+   * Two replace a place that named a type: `whenLoaded` a walk in
+   * `Reconciler`, the one file written to know about no type in particular,
+   * that asked `doc.type === 'model'` and cast the handle it found; `diagnose`
+   * the world's own checks, which asked the document for its cameras and its
+   * lights.
    *
-   * **Optional, and declaring one is what claims it.** A system that does not
-   * implement `whenLoaded` does not load, which is what the reconciler waits
-   * on; the two that implement `materialAsset` are the two that can draw with
-   * a shared material. Nothing is cast: a system proves its
-   * handle is batchable by handing it back as one.
+   * **Optional, and declaring one is what claims it**: a system that does not
+   * implement `whenLoaded` does not load, which is what the reconciler waits on.
    */
-
-  /** What this build can be drawn in a batch as, when it can be at all. */
-  batchable?(handle: H): BatchableHandle;
 
   /**
-   * The asset id of the shared material this build draws with, or `null` for
-   * one it owns.
-   *
-   * A model answers as well as a mesh, since it can override the material its
-   * file shipped with. Asking only meshes left an edit to a shared material
-   * reaching every cube in the scene and none of the imported models using it.
+   * Takes again what the component loaded, which the asset cache has forgotten:
+   * its file or its settings changed. Without it, the component is unmounted and
+   * mounted again: nothing is drawn of it until its file has landed, which for a
+   * sky is a flash of the whole view.
    */
-  materialAsset?(handle: H): AssetId | null;
+  reload?(handle: H, ctx: SystemContext): void;
 
   /** Resolves once everything this system has in flight has landed or failed. */
   whenLoaded?(): Promise<void>;
@@ -214,10 +183,9 @@ export interface SystemDefinition {
 /**
  * The definition of the system that draws `id`.
  *
- * A type that has something to show is its own folder under `components/`,
- * whose `index.ts` exports this, and nothing in the reconciler learns that it
- * exists: the runtime's activation registers it, and each reconciler builds one
- * from the registry.
+ * A type that has something to show has one, in its module's runtime part, and
+ * nothing in the reconciler learns that it exists: the part's activation
+ * registers it, and each reconciler builds one from the registry.
  */
 export function defineSystem<T extends ComponentType, H extends SystemHandle>(
   id: T,

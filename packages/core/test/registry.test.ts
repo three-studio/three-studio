@@ -1,34 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import {
-  SCENE_FORMAT_VERSION,
-  Registry,
-  combineDisposables,
-  componentAssets,
-  conformPhysicsMaterial,
-  createComponent,
-  createComponentForEntity,
-  createCoreRegistries,
-  createEntity,
-  createEnvironment,
-  createLight,
-  createMeshComponent,
-  createMeshEntity,
-  createPhysicsMaterial,
-  rigidbodyType,
-  decodeScene,
-  fixedId,
-  lightType,
-  serializeScene,
-  typesWithoutRuntime,
-  type ComponentDoc,
-  type ComponentType,
-  type SceneDoc,
-  unwrap,
-} from '../src/index';
-import { componentsOf, setComponentsOf } from '../src/scene/components';
+import { Registry } from '../src/Registry';
+import { activateCore } from '../src/activate';
+import { componentAssets, createComponent, createComponentForEntity } from '../src/components';
+import { unwrap } from '../src/decoded';
+import { combineDisposables } from '../src/disposable';
+import { fixedId } from '../src/ids';
+import { createCoreRegistries } from '../src/registries';
+import { createEntity } from '../src/scene/entity';
+import type { ComponentDoc, ComponentType } from '../src/scene/schema';
+import { decodeScene, serializeScene } from '../src/scene/serialization';
+import { componentsOf } from '../src/scene/components';
+import * as samples from '../../../test/samples/core';
+import { sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * The one registry every table of definitions is: component types, systems,
@@ -79,6 +66,21 @@ describe('Registry', () => {
     registration.dispose();
     expect(registry.values()).not.toBe(relisted);
     expect(registry.values().map(({ id }) => id)).toEqual(['b', 'c']);
+  });
+
+  it('lists by the order its entries declare, where it is told one: equal ranks as registered, one array until a change', () => {
+    const registry = new Registry<string, { readonly id: string; readonly order: number }>('widget', ({ order }) => order);
+    registry.register({ id: 'last', order: 30 });
+    registry.register({ id: 'b', order: 10 });
+    registry.register({ id: 'a', order: 10 });
+    const late = registry.register({ id: 'between', order: 20 });
+
+    const listed = registry.values();
+    expect(listed.map(({ id }) => id)).toEqual(['b', 'a', 'between', 'last']);
+    expect(registry.values()).toBe(listed);
+
+    late.dispose();
+    expect(registry.values().map(({ id }) => id)).toEqual(['b', 'a', 'last']);
   });
 
   it('removes an entry when its registration is disposed, and a second disposal does nothing', () => {
@@ -150,8 +152,8 @@ describe('component registry', () => {
   });
 
   /*
-   * The chain this replaced ended in `playerControllerType.create()`, so a component
-   * from a plugin or a hand-edited file came back as a player controller with the
+   * The chain this replaced ended in one type's `create()`, so a component from
+   * a plugin or a hand-edited file came back as a player controller with the
    * original's fields glued on — and the migration then wrote that to disk.
    */
   it('refuses a type it has never heard of', () => {
@@ -164,34 +166,27 @@ describe('component registry', () => {
    * root activated, and to no others. A built-in type is no exception, and
    * registries nobody activated answer for it what they answer for a plugin's.
    */
-  it('treats a type the registries do not hold as unknown, though the kernel defines it', () => {
+  it('treats a type the registries do not hold as unknown, whoever defines it', () => {
     const empty = createCoreRegistries();
-    const light = createLight('point');
+    const beacon = samples.beaconType.create();
 
-    expect(() => createComponent(empty, 'light')).toThrow(/Unknown component type/);
-    expect(empty.components.get(light.type)).toBeUndefined();
-    expect(componentAssets(empty, light)).toEqual([]);
+    expect(() => createComponent(empty, 'sample.beacon')).toThrow(/Unknown component type/);
+    expect(empty.components.get(beacon.type)).toBeUndefined();
+    expect(componentAssets(empty, beacon)).toEqual([]);
   });
 
   it('gives two components of a type distinct ids', () => {
-    expect(createComponent(registries, 'light').id).not.toBe(createComponent(registries, 'light').id);
+    expect(createComponent(registries, 'sample.beacon').id).not.toBe(createComponent(registries, 'sample.beacon').id);
   });
 });
 
 describe('a stored component', () => {
   it('is refused when written before a field of its type existed, naming the field', () => {
-    const { intensity: _intensity, ...older } = createLight('point');
-    const decoded = lightType.decode(older, []);
+    const { heading: _heading, ...older } = samples.beaconType.create();
+    const decoded = samples.beaconType.decode(older, []);
     expect(decoded.ok ? [] : decoded.diagnostics.map(({ code, path }) => `${code} ${path.join('.')}`)).toEqual([
-      'field.missing intensity',
+      'field.missing heading',
     ]);
-  });
-
-  it('reads a material naming a rule this build does not know as Average', () => {
-    for (const rule of ['sum', 'constructor']) {
-      const stored = { friction: 0.3, frictionCombine: rule, restitutionCombine: rule };
-      expect(conformPhysicsMaterial(stored)).toEqual({ ...createPhysicsMaterial(), friction: 0.3 });
-    }
   });
 
   /*
@@ -200,28 +195,17 @@ describe('a stored component', () => {
    * is deprecated, never lost.
    */
   it('of a type no module here defines is kept apart, and written back as found', () => {
-    const entity = createEntity('Thing', [createLight('point')]);
-    const scene: SceneDoc = {
-      version: SCENE_FORMAT_VERSION,
-      id: fixedId('scene', 's1'),
-      name: 'Main',
-      entities: new Map([[entity.entity.id, entity.entity]]),
-      components: new Map(),
-      unknownComponents: new Map(),
-      rootOrder: [entity.entity.id],
-      environment: createEnvironment(),
-    };
-    setComponentsOf(scene, entity.entity.id, entity.components);
+    const entity = createEntity('Thing', [samples.beaconType.create()]);
     // A type no module here defines cannot be filed by `putComponent`: it
     // arrives from a file's own table, so that is where this one is put.
-    const file = JSON.parse(serializeScene(registries, scene));
+    const file = JSON.parse(serializeScene(registries, sceneWith([entity])));
     const stored = { id: 'c2', type: 'teleporter', target: 'x' };
     file.components['teleporter'] = { [entity.entity.id]: { c2: stored } };
     file.componentVersions['teleporter'] = 1;
 
     const loaded = unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file');
-    const [light] = componentsOf(registries, loaded, entity.entity.id);
-    expect(light).toMatchObject({ type: 'light', intensity: expect.any(Number) });
+    const [beacon] = componentsOf(registries, loaded, entity.entity.id);
+    expect(beacon).toMatchObject({ type: 'sample.beacon', strength: expect.any(Number) });
 
     // Kept apart, since no type here claims it — and copied through byte for
     // byte, which is the rule that matters.
@@ -236,23 +220,19 @@ describe('a stored component', () => {
 });
 
 describe('assets', () => {
-  it('names the material and every texture slot of a mesh', () => {
-    const colour = fixedId('asset', 'tex-colour');
-    const normal = fixedId('asset', 'tex-normal');
-    const material = fixedId('asset', 'mat-1');
-    const mesh = createMeshComponent('box');
-    mesh.material.colorMap = colour;
-    mesh.material.normalMap = normal;
-    mesh.materialId = material;
+  it('names the asset in each slot: a box\'s image, a relay\'s tuning and the signal its own values name', () => {
+    const image = fixedId('asset', 'brick');
+    const tuningId = fixedId('asset', 'slow');
+    const signal = fixedId('asset', 'horn');
 
-    const named = componentAssets(registries, mesh);
-    expect(named).toContain(material);
-    expect(named).toContain(colour);
-    expect(named).toContain(normal);
+    expect(componentAssets(registries, { ...samples.boxType.create(), imageId: image })).toEqual([image]);
+    const named = componentAssets(registries, { ...samples.relayType.create(), tuningId, tuning: samples.tuningOf(signal) });
+    expect(named).toContain(tuningId);
+    expect(named).toContain(signal);
   });
 
   it('names nothing for a type that points at no asset', () => {
-    expect(componentAssets(registries, rigidbodyType.create())).toEqual([]);
+    expect(componentAssets(registries, samples.eyeType.create())).toEqual([]);
   });
 
   it('names nothing for an unknown type rather than guessing', () => {
@@ -262,15 +242,15 @@ describe('assets', () => {
 });
 
 describe('createComponentForEntity', () => {
-  it('shapes a collider from the mesh it joins', () => {
-    const entity = createMeshEntity('sphere');
-    const collider = createComponentForEntity(registries, 'collider', entity.components);
-    expect(collider).toMatchObject({ shape: { kind: 'sphere', radius: 0.5 } });
+  it('shapes a relay from the beacon it joins', () => {
+    const entity = createEntity('Tower', [{ ...samples.beaconType.create(), strength: 0.25 }]);
+    const relay = createComponentForEntity(registries, 'sample.relay', entity.components);
+    expect(relay).toMatchObject({ type: 'sample.relay', tuning: { gain: 0.25 } });
   });
 
   it('is the plain factory for every other type', () => {
-    const entity = createMeshEntity('box');
-    expect(createComponentForEntity(registries, 'light', entity.components).type).toBe('light');
+    const entity = samples.boxEntity();
+    expect(createComponentForEntity(registries, 'sample.beacon', entity.components).type).toBe('sample.beacon');
   });
 });
 
@@ -280,17 +260,19 @@ describe('createComponentForEntity', () => {
  * `audioSource` and `audioListener` were in the schema, in the defaults, in the
  * inspector and in reference extraction — and nothing played a sound. The
  * components were editable and did nothing. Eight separate files cannot show
- * that; a value can, and this test is what makes the list impossible to grow
- * quietly: a type added with no system either arrives here or arrives claiming a
- * system it does not have, and `componentCoverage.test.ts` catches that.
- *
- * Audio was that gap, and it is closed: both types now build a voice
- * through a behaviour of their own. The list is empty, and the test stays — it is
- * what will name the next type someone adds to the schema and forgets to give a
- * runtime, which is the failure this whole registry exists to make visible.
+ * that; a value can. A type that says it has a runtime and has none is caught by
+ * `componentRegistration.test.ts`, over every module on disk.
  */
 describe('types with no runtime', () => {
   it('is empty: every authorable component builds something', () => {
-    expect([...typesWithoutRuntime(registries)].sort()).toEqual([]);
+    expect(registries.components.values().filter(({ runtime }) => !runtime)).toEqual([]);
+  });
+});
+
+describe('the kernel’s activation', () => {
+  it('takes all it registered out again once disposed', () => {
+    const own = createCoreRegistries();
+    activateCore(own).dispose();
+    expect(Object.entries(own).filter(([, registry]) => registry.values().length > 0).map(([name]) => name)).toEqual([]);
   });
 });

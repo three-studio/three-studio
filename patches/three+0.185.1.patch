@@ -13,6 +13,36 @@ an editor switching scenes in place kept every departed light, its shadow and
 its camera through them. Not checked against three's dev branch.
 packages/runtime/test/bindGroupsPatch.test.ts says the rest.
 
+The WebGPUBackend hunk (2026-12-29, three 0.185.1): the members of a BatchedMesh
+side by side that draw one geometry are the instances of one call, where three
+made a call for each. Three does it from r187 on, by lists its BatchedMesh keeps:
+drop the hunk with that version. packages/runtime/test/batchPatch.test.ts.
+
+The Textures, Info and getTextureCacheKey hunks (2026-12-29, three 0.185.1): the
+textures of one image share its copy on the GPU, freed with the last of them,
+where three sent and kept one for each. They are mrdoob/three.js#36168, merged
+the same day for r189, on r185's lines: drop them with that version. The fix it
+makes to batches and morphs is for code r185 does not have.
+packages/runtime/test/texturesPatch.test.ts.
+
+The SpotLightNode hunk (2026-12-30, three 0.185.1): a projector's image is
+chosen by a branch, which held the light's colour too, and so what that colour
+is the first to compute, the normal its shadow is biased along. Every light made
+after the projector read zero for it wherever the image is not. The branch also
+held the image to its shadow's depth, and closer than its near plane the light
+came without the image. Checked against three's dev branch the same day: still
+so upstream, both. No issue on mrdoob/three.js reports it, and none was filed
+from here. modules/render3d/test/projectorPatch.test.ts.
+
+The Batch, RenderObject and NodeMaterialObserver hunks (2026-12-30, three
+0.185.1): batches of a kind share their shader, each lending it its textures as
+it is drawn, where three wrote it again for every batch and every pass, 3 to 5 ms
+each: 500 of a first frame of 36 batches. They are mrdoob/three.js#35981, merged
+on 2026-12-15 for r188, on r185's lines: drop them with that version. r185's
+observer compares nothing of a batch, so a batch is refreshed at each draw, as
+each was when it had an observer of its own.
+packages/runtime/test/batchPatch.test.ts.
+
 diff --git a/node_modules/three/examples/jsm/loaders/FBXLoader.js b/node_modules/three/examples/jsm/loaders/FBXLoader.js
 index 7a78f38..ea83a2f 100644
 --- a/node_modules/three/examples/jsm/loaders/FBXLoader.js
@@ -27,10 +57,81 @@ index 7a78f38..ea83a2f 100644
  			geoInfo.normal = this.parseNormals( geoNode.LayerElementNormal[ 0 ] );
  
 diff --git a/node_modules/three/build/three.webgpu.js b/node_modules/three/build/three.webgpu.js
-index 2e49079..2643d62 100644
+index 2e49079..40300c7 100644
 --- a/node_modules/three/build/three.webgpu.js
 +++ b/node_modules/three/build/three.webgpu.js
-@@ -32897,6 +32897,13 @@ class Bindings extends DataMap {
+@@ -724,7 +724,8 @@ class NodeMaterialObserver {
+ 	 */
+ 	needsRefresh( renderObject, nodeFrame ) {
+ 
+-		if ( this.hasNode || this.hasAnimation || this.firstInitialization( renderObject ) || this.needsVelocity( nodeFrame.renderer ) )
++		// patched: batches share this monitor, which compares nothing that says a member moved
++		if ( this.hasNode || this.hasAnimation || renderObject.object.isBatchedMesh === true || this.firstInitialization( renderObject ) || this.needsVelocity( nodeFrame.renderer ) )
+ 			return true;
+ 
+ 		const { renderId } = nodeFrame;
+@@ -18596,9 +18597,20 @@ const batch = /*@__PURE__*/ Fn( ( [ batchMesh ], builder ) => {
+ 
+ 	const batchingIdNode = builder.getDrawIndex() === null ? instanceIndex : drawIndex;
+ 
+-	const indirectId = getIndirectIndex( batchMesh._indirectTexture, int( batchingIdNode ) );
++	// patched: the textures of the batch drawn, not of the first one, so that all of a kind share this
++	const indirectTexture = texture( batchMesh._indirectTexture );
++	const matricesTexture = texture( batchMesh._matricesTexture );
++	const colorsTexture = batchMesh._colorsTexture !== null ? texture( batchMesh._colorsTexture ) : null;
+ 
+-	const matricesTexture = batchMesh._matricesTexture;
++	OnObjectUpdate( ( { object } ) => {
++
++		indirectTexture.value = object._indirectTexture;
++		matricesTexture.value = object._matricesTexture;
++		if ( colorsTexture !== null ) colorsTexture.value = object._colorsTexture;
++
++	} );
++
++	const indirectId = getIndirectIndex( indirectTexture, int( batchingIdNode ) );
+ 
+ 	const size = int( textureSize( textureLoad( matricesTexture ), 0 ).x ).toConst();
+ 	const j = float( indirectId ).mul( 4 ).toInt().toConst();
+@@ -18612,8 +18624,6 @@ const batch = /*@__PURE__*/ Fn( ( [ batchMesh ], builder ) => {
+ 		textureLoad( matricesTexture, ivec2( x.add( 3 ), y ) )
+ 	);
+ 
+-	const colorsTexture = batchMesh._colorsTexture;
+-
+ 	if ( colorsTexture !== null ) {
+ 
+ 		const color = getBatchingColor( colorsTexture, indirectId );
+@@ -30432,13 +30442,8 @@ class RenderObject {
+ 
+ 		if ( object.isBatchedMesh ) {
+ 
+-			cacheKey += object._matricesTexture.uuid + ',';
+-
+-			if ( object._colorsTexture !== null ) {
+-
+-				cacheKey += object._colorsTexture.uuid + ',';
+-
+-			}
++			// patched: `batch` reads the textures of the one drawn
++			cacheKey += ( object._colorsTexture !== null ) + ',';
+ 
+ 		}
+ 
+@@ -31638,10 +31643,10 @@ class Info {
+ 	 *
+ 	 * @param {Texture} texture
+ 	 */
+-	createTexture( texture ) {
++	createTexture( texture, resource = texture ) { // patched: see Textures.updateTexture
+ 
+ 		const size = this._getTextureMemorySize( texture );
+-		this.memoryMap.set( texture, size );
++		this.memoryMap.set( resource, size );
+ 
+ 		this.memory.textures ++;
+ 		this.memory.total += size;
+@@ -32897,6 +32902,13 @@ class Bindings extends DataMap {
  
  							this.backend.destroySampler( binding );
  
@@ -44,7 +145,7 @@ index 2e49079..2643d62 100644
  						}
  
  						binding.release();
-@@ -32905,6 +32912,10 @@ class Bindings extends DataMap {
+@@ -32905,6 +32917,10 @@ class Bindings extends DataMap {
  
  				}
  
@@ -55,7 +156,133 @@ index 2e49079..2643d62 100644
  				this.backend.deleteBindGroupData( bindGroup );
  				this.delete( bindGroup );
  
-@@ -51101,6 +51112,7 @@ class NodeBuilder {
+@@ -34309,22 +34325,53 @@ class Textures extends DataMap {
+ 
+ 					}
+ 
+-					if ( textureData.isDefaultTexture === undefined || textureData.isDefaultTexture === true ) {
++					// patched: the textures of one image share its copy on the GPU, as from r189
++					const source = texture.source;
++					const nativeTextures = this.get( source );
++					const cacheKey = backend.getTextureCacheKey( texture, options );
++
++					let nativeTexture = nativeTextures[ cacheKey ];
++
++					if ( textureData.cacheKey !== cacheKey || textureData.sourceUuid !== source.uuid ) {
++
++						if ( textureData.initialized === true ) this._releaseTexture( texture );
++
++						if ( nativeTexture === undefined ) {
++
++							backend.createTexture( texture, options );
++
++							nativeTexture = { data: backend.get( texture ), version: - 1, usedTimes: 0 };
++							nativeTextures[ cacheKey ] = nativeTexture;
+ 
+-						backend.createTexture( texture, options );
++							this.info.createTexture( texture, nativeTexture );
+ 
++						} else {
++
++							backend.set( texture, nativeTexture.data );
++
++						}
++
++						nativeTexture.usedTimes ++;
++
++						textureData.sourceUuid = source.uuid;
++						textureData.nativeTextures = nativeTextures;
++						textureData.cacheKey = cacheKey;
+ 						textureData.isDefaultTexture = false;
+ 						textureData.generation = texture.version;
+ 
+ 					}
+ 
+-					if ( texture.source.dataReady === true ) backend.updateTexture( texture, options );
++					if ( nativeTexture.version !== source.version ) {
++
++						if ( source.dataReady === true ) {
+ 
+-					const skipAutoGeneration = texture.isStorageTexture === true && texture.mipmapsAutoUpdate === false;
++							backend.updateTexture( texture, options );
+ 
+-					if ( options.needsMipmaps && texture.mipmaps.length === 0 && ! skipAutoGeneration ) {
++							nativeTexture.version = source.version;
+ 
+-						backend.generateMipmaps( texture );
++						}
++
++						if ( options.needsMipmaps && texture.mipmaps.length === 0 ) backend.generateMipmaps( texture );
+ 
+ 					}
+ 
+@@ -34355,7 +34402,7 @@ class Textures extends DataMap {
+ 
+ 			//
+ 
+-			this.info.createTexture( texture );
++			if ( textureData.nativeTextures === undefined ) this.info.createTexture( texture );
+ 
+ 			//
+ 
+@@ -34565,13 +34612,7 @@ class Textures extends DataMap {
+ 
+ 			texture.removeEventListener( 'dispose', textureData.onDispose );
+ 
+-			// if a texture is not ready for use, it falls back to a default texture so it's possible
+-			// to use it for rendering. If a texture in this state is disposed, it's important to
+-			// not destroy/delete the underlying GPU texture object since it is cached and shared with
+-			// other textures.
+-
+-			const isDefaultTexture = textureData.isDefaultTexture;
+-			this.backend.destroyTexture( texture, isDefaultTexture );
++			this._releaseTexture( texture ); // patched
+ 
+ 			// delete cached bind groups so they don't point to destroyed textures
+ 
+@@ -34611,7 +34652,41 @@ class Textures extends DataMap {
+ 
+ 			this.delete( texture );
+ 
++		}
++
++	}
++
++	/**
++	 * patched: takes a texture off the copy it shows, which goes with the last of them.
++	 */
++	_releaseTexture( texture ) {
++
++		const { nativeTextures, cacheKey, isDefaultTexture } = this.get( texture );
++
++		if ( nativeTextures === undefined ) {
++
++			// if a texture is not ready for use, it falls back to a default texture so it's possible
++			// to use it for rendering. If a texture in this state is disposed, it's important to
++			// not destroy/delete the underlying GPU texture object since it is cached and shared with
++			// other textures.
++
++			this.backend.destroyTexture( texture, isDefaultTexture );
+ 			this.info.destroyTexture( texture );
++			return;
++
++		}
++
++		const nativeTexture = nativeTextures[ cacheKey ];
++
++		if ( -- nativeTexture.usedTimes > 0 ) {
++
++			this.backend.delete( texture );
++
++		} else {
++
++			this.backend.destroyTexture( texture );
++			this.info.destroyTexture( nativeTexture );
++			delete nativeTextures[ cacheKey ];
+ 
+ 		}
+ 
+@@ -51101,6 +51176,7 @@ class NodeBuilder {
  				bindGroup = new BindGroup( groupName, bindings );
  
  				bindingGroupsCache.set( cacheKey, bindGroup );
@@ -63,3 +290,90 @@ index 2e49079..2643d62 100644
  
  			}
  
+@@ -54509,9 +54585,12 @@ class SpotLightNode extends AnalyticLightNode {
+ 
+ 		if ( projected ) {
+ 
+-			const inSpotLightMap = lightCoord.mul( 2. ).sub( 1. ).abs().lessThan( 1. ).all();
++			// patched: the branch chooses the image alone. It held the light's colour, and with it what that colour
++			// is the first to compute: the normal, which the lights made after this one then read as zero.
++			// And an image is thrown at any depth: closer than the shadow's near plane, the light came without it
++			const inSpotLightMap = lightCoord.xy.mul( 2. ).sub( 1. ).abs().lessThan( 1. ).all();
+ 
+-			lightColor = inSpotLightMap.select( lightColor.mul( projected ), lightColor );
++			lightColor = lightColor.mul( inSpotLightMap.select( projected, vec4( 1 ) ) );
+ 
+ 		}
+ 
+@@ -72431,6 +72510,22 @@ class WebGLBackend extends Backend {
+ 
+ 	// textures
+ 
++	/**
++	 * patched: what a texture must have in common with another of its image to share its copy on the GPU, as from r189.
++	 */
++	getTextureCacheKey( texture, options ) {
++
++		return [
++			options.width, options.height, options.depth,
++			texture.internalFormat, texture.format, texture.type, texture.normalized, texture.colorSpace,
++			texture.mipmaps.length, texture.generateMipmaps,
++			texture.premultiplyAlpha, texture.flipY,
++			texture.unpackAlignment, texture.wrapS, texture.wrapT, texture.wrapR,
++			texture.magFilter, texture.minFilter, texture.anisotropy, texture.compareFunction
++		].join();
++
++	}
++
+ 	/**
+ 	 * Creates a default texture for the given texture that can be used
+ 	 * as a placeholder until the actual texture is ready for usage.
+@@ -85529,19 +85624,23 @@ class WebGPUBackend extends Backend {
+ 
+ 			}
+ 
+-			for ( let i = 0; i < drawCount; i ++ ) {
++			for ( let i = 0, n; i < drawCount; i += n ) {
++
++				// patched: members side by side that draw one geometry are the instances of one call, as from r187
++				n = 1;
++				while ( i + n < drawCount && starts[ i + n ] === starts[ i ] && counts[ i + n ] === counts[ i ] ) n ++;
+ 
+ 				if ( hasIndex === true ) {
+ 
+-					passEncoderGPU.drawIndexed( counts[ i ], 1, starts[ i ] / bytesPerElement, 0, i );
++					passEncoderGPU.drawIndexed( counts[ i ], n, starts[ i ] / bytesPerElement, 0, i );
+ 
+ 				} else {
+ 
+-					passEncoderGPU.draw( counts[ i ], 1, starts[ i ], i );
++					passEncoderGPU.draw( counts[ i ], n, starts[ i ], i );
+ 
+ 				}
+ 
+-				info.update( object, counts[ i ], 1 );
++				info.update( object, counts[ i ], n );
+ 
+ 			}
+ 
+@@ -85879,6 +85978,20 @@ class WebGPUBackend extends Backend {
+ 
+ 	}
+ 
++	/**
++	 * patched: what a texture must have in common with another of its image to share its copy on the GPU, as from r189.
++	 */
++	getTextureCacheKey( texture, options ) {
++
++		return [
++			options.width, options.height, options.depth,
++			texture.internalFormat, texture.format, texture.type, texture.normalized, texture.colorSpace,
++			texture.mipmaps.length, texture.generateMipmaps,
++			texture.premultiplyAlpha, texture.flipY
++		].join();
++
++	}
++
+ 	/**
+ 	 * Creates a default texture for the given texture that can be used
+ 	 * as a placeholder until the actual texture is ready for usage.

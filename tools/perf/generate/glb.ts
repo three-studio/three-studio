@@ -1,9 +1,8 @@
-import type { GlbContents, GltfAccessor, GltfJson } from '../../../packages/project/src/copies/glb';
 import { encodePng } from './png';
 
 /*
  * The two models of the big-assets scenario, built in memory as a glTF
- * document and its binary blob. `writeGlb`, the app's own, puts them in a file.
+ * document and its binary blob.
  *
  * Deterministic in everything the numbers depend on: the grids, the
  * displacement, the images. Each function answers its counts without encoding
@@ -15,13 +14,34 @@ import { encodePng } from './png';
 const FLOAT = 5126;
 const UNSIGNED_SHORT = 5123;
 
-/**
- * A mesh as these files write one. `GltfJson` declares only what the
- * container code reads, and a primitive's material is not among it.
- */
-interface Mesh {
-  name: string;
-  primitives: { attributes: Record<string, number>; indices: number; material: number }[];
+/** A stretch of the blob. */
+interface View {
+  readonly buffer: 0;
+  readonly byteOffset: number;
+  readonly byteLength: number;
+}
+
+/** What a view's bytes are numbers of. */
+interface Accessor {
+  readonly bufferView: number;
+  readonly componentType: typeof FLOAT | typeof UNSIGNED_SHORT;
+  readonly count: number;
+  readonly type: 'SCALAR' | 'VEC2' | 'VEC3';
+  readonly min?: readonly number[];
+  readonly max?: readonly number[];
+}
+
+/** An entry of the document's nodes: a group, or the place of a mesh. */
+interface Node {
+  readonly name: string;
+  readonly mesh?: number;
+  readonly children?: readonly number[];
+  readonly translation: readonly number[];
+}
+
+/** A mesh of one primitive, as these two files write them. */
+function meshOf(name: string, attributes: Readonly<Record<string, number>>, indices: number, material: number) {
+  return { name, primitives: [{ attributes, indices, material }] };
 }
 
 /** glTF requires every view to start on a four-byte boundary. */
@@ -159,7 +179,7 @@ function fillGrid(bin: Buffer, at: number, side: number, mesh: number): { min: n
 }
 
 /** The 340 MB model, as a document and its blob. */
-export function geometryGlb(recipe: GeometryRecipe): GlbContents {
+export function geometryGlb(recipe: GeometryRecipe) {
   const { gridSide: side } = recipe;
   const counts = geometryCounts(recipe);
   const bytes = gridBytes(side);
@@ -167,10 +187,10 @@ export function geometryGlb(recipe: GeometryRecipe): GlbContents {
   const vertices = side * side;
   const bin = Buffer.alloc(counts.binBytes);
 
-  const bufferViews: NonNullable<GltfJson['bufferViews']> = [];
-  const accessors: GltfAccessor[] = [];
-  const meshes: Mesh[] = [];
-  const nodes: NonNullable<GltfJson['nodes']> = [];
+  const bufferViews: View[] = [];
+  const accessors: Accessor[] = [];
+  const meshes: ReturnType<typeof meshOf>[] = [];
+  const nodes: Node[] = [];
   const groupNodes: number[] = [];
 
   for (let group = 0; group < recipe.groups; group += 1) {
@@ -198,12 +218,8 @@ export function geometryGlb(recipe: GeometryRecipe): GlbContents {
         { bufferView: view + 2, componentType: FLOAT, count: vertices, type: 'VEC2' },
         { bufferView: view + 3, componentType: UNSIGNED_SHORT, count: 6 * (side - 1) ** 2, type: 'SCALAR' },
       );
-      const primitive = {
-        attributes: { POSITION: accessor, NORMAL: accessor + 1, TEXCOORD_0: accessor + 2 },
-        indices: accessor + 3,
-        material: mesh % recipe.materials,
-      };
-      meshes.push({ name: `Grid ${mesh}`, primitives: [primitive] });
+      const attributes = { POSITION: accessor, NORMAL: accessor + 1, TEXCOORD_0: accessor + 2 };
+      meshes.push(meshOf(`Grid ${mesh}`, attributes, accessor + 3, mesh % recipe.materials));
 
       children.push(nodes.length);
       nodes.push({
@@ -229,7 +245,7 @@ export function geometryGlb(recipe: GeometryRecipe): GlbContents {
     },
   }));
 
-  const json: GltfJson = {
+  const json = {
     asset: { version: '2.0', generator: 'three-studio tools/perf' },
     scene: 0,
     scenes: [{ nodes: groupNodes }],
@@ -313,7 +329,7 @@ export function baseColorPng(side: number): Buffer {
 }
 
 /** The texture-heavy model, as a document and its blob. Encoding the images is most of its cost. */
-export function texturesGlb(recipe: TexturesRecipe): GlbContents {
+export function texturesGlb(recipe: TexturesRecipe) {
   // One quad, standing up and facing +z, shared by every mesh: the images are
   // what this model is about, and four vertices are nothing beside them.
   const quad = Buffer.alloc(4 * 12 + 4 * 12 + 4 * 8 + 6 * 2 + 2);
@@ -322,13 +338,13 @@ export function texturesGlb(recipe: TexturesRecipe): GlbContents {
   [0, 1, 1, 1, 0, 0, 1, 0].forEach((value, at) => quad.writeFloatLE(value, 96 + at * 4));
   [0, 1, 2, 2, 1, 3].forEach((value, at) => quad.writeUInt16LE(value, 128 + at * 2));
 
-  const bufferViews: NonNullable<GltfJson['bufferViews']> = [
+  const bufferViews: View[] = [
     { buffer: 0, byteOffset: 0, byteLength: 48 },
     { buffer: 0, byteOffset: 48, byteLength: 48 },
     { buffer: 0, byteOffset: 96, byteLength: 32 },
     { buffer: 0, byteOffset: 128, byteLength: 12 },
   ];
-  const accessors: GltfAccessor[] = [
+  const accessors: Accessor[] = [
     { bufferView: 0, componentType: FLOAT, count: 4, type: 'VEC3', min: [-1, -1, 0], max: [1, 1, 0] },
     { bufferView: 1, componentType: FLOAT, count: 4, type: 'VEC3' },
     { bufferView: 2, componentType: FLOAT, count: 4, type: 'VEC2' },
@@ -337,7 +353,7 @@ export function texturesGlb(recipe: TexturesRecipe): GlbContents {
 
   const pieces: Buffer[] = [quad];
   let offset = quad.length;
-  const images: NonNullable<GltfJson['images']> = [];
+  const images: { readonly bufferView: number; readonly mimeType: 'image/png' }[] = [];
   for (let primitive = 0; primitive < recipe.primitives; primitive += 1) {
     for (const role of IMAGE_ROLES) {
       const seed = images.length * 7919;
@@ -355,7 +371,7 @@ export function texturesGlb(recipe: TexturesRecipe): GlbContents {
   }
 
   const primitives = Array.from({ length: recipe.primitives }, (_, index) => index);
-  const json: GltfJson = {
+  const json = {
     asset: { version: '2.0', generator: 'three-studio tools/perf' },
     scene: 0,
     scenes: [{ nodes: primitives }],
@@ -364,10 +380,7 @@ export function texturesGlb(recipe: TexturesRecipe): GlbContents {
       mesh: index,
       translation: [(index - (recipe.primitives - 1) / 2) * 2.5, 1, 0],
     })),
-    meshes: primitives.map((index) => {
-      const primitive = { attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3, material: index };
-      return { name: `Quad ${index}`, primitives: [primitive] };
-    }),
+    meshes: primitives.map((index) => meshOf(`Quad ${index}`, { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, 3, index)),
     materials: primitives.map((index) => ({
       name: `Textured ${index}`,
       pbrMetallicRoughness: {

@@ -30,7 +30,7 @@ import { animationFrames, waitFrames } from '../page/frames';
 import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/results';
 import { longestInside } from '../report/stats';
 import { type ScenarioContext, finished, prepared } from './context';
-import { exportProject } from './export';
+import { buildGame } from './build';
 import {
   MISSED_START,
   captureView,
@@ -46,10 +46,10 @@ import {
 /*
  * S1 — Big assets: a 331 MB model loaded as written, and a model of 24
  * 4096² images capped at 2 048, each in the edit view, in Play, after its
- * entity is deleted, once the delete is undone, and in an exported build.
+ * entity is deleted, once the delete is undone, and in a build.
  *
- * One recipe at a time, its project and export removed before the next is
- * written, so the disk's peak is the big model beside its exported copy.
+ * One recipe at a time, its project and build removed before the next is
+ * written, so the disk's peak is the big model beside its built copy.
  * Displayed launches, as shipped: what is measured is loading, not frames.
  */
 
@@ -225,7 +225,7 @@ async function measureEditor(
   });
 }
 
-/** Every `.glb` under a folder, with its size: what an export ships of the models. */
+/** Every `.glb` under a folder, with its size: what a build ships of the models. */
 async function modelFiles(folder: string): Promise<string[]> {
   const found: string[] = [];
   for (const entry of await readdir(folder, { withFileTypes: true, recursive: true })) {
@@ -240,9 +240,9 @@ async function modelFiles(folder: string): Promise<string[]> {
 interface RecipeSubject {
   readonly project: string;
   readonly entityId: EntityId;
-  /** The exported build. */
+  /** The build. */
   readonly out: string;
-  /** What was read while preparing: the file the model loads from, what the export ships, the disk's peak. */
+  /** What was read while preparing: the file the model loads from, what the build ships, the disk's peak. */
   readonly notes: readonly string[];
 }
 
@@ -256,16 +256,16 @@ function decodeSubject(value: unknown): RecipeSubject {
   };
 }
 
-/** A model written, opened once to warm the caches, and exported. */
+/** A model written, opened once to warm the caches, and built. */
 async function prepareRecipe(context: ScenarioContext, recipe: Recipe, folder: string): Promise<RecipeSubject> {
   const project = await recipe.write(folder);
   const entityId = await modelEntityOf(project);
   await measureEditor(context, recipe, project, entityId, `S1-${recipe.name}-warmup`);
   const model = (await (await openProject(projectHost(), project)).listAssets()).manifest.assets.find((asset) => asset.kind === 'model');
   const out = join(folder, 'export');
-  await exportProject(context.repo, project, out);
+  await buildGame(context.repo, project, out);
   // Read where the disk is fullest: the model, its copy if it has one, the
-  // export beside them, and the harness's application data. The run's own
+  // build beside them, and the harness's application data. The run's own
   // folder, not the volume's free space: with the system swapping, that moved
   // by gigabytes the run did not write.
   const peakBytes = await folderBytes(context.runDir);
@@ -275,7 +275,7 @@ async function prepareRecipe(context: ScenarioContext, recipe: Recipe, folder: s
     out,
     notes: [
       `${recipe.name}: loaded from ${model?.importedPath ?? 'its source'}, ${model?.sizeBytes ?? 0} B as written`,
-      `${recipe.name}: the export ships ${(await modelFiles(out)).join(', ')} of models`,
+      `${recipe.name}: the build ships ${(await modelFiles(out)).join(', ')} of models`,
       `${recipe.name}: the run's folder holds ${(peakBytes / 1024 ** 2).toFixed(0)} MB at the peak`,
     ],
   };

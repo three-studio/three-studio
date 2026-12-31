@@ -87,8 +87,8 @@ export interface AssetEntry {
    * source".
    *
    * Derived, and it lives on the entry rather than being worked out by each
-   * consumer because only the main process can see the disk: the editor and an
-   * exported build both turn an asset into a URL, and neither can stat a file.
+   * consumer because only the main process can see the disk: the editor and a
+   * build both turn an asset into a URL, and neither can stat a file.
    *
    * `null` is the ordinary answer. Most assets are already small enough, and a
    * scaled copy that is the same size as its source would double the project on
@@ -134,12 +134,6 @@ export interface AssetImportResult {
   duplicates: { fileName: string; existingPath: string }[];
   /** No importer claims that extension. */
   unsupported: string[];
-}
-
-/** True for material assets authored as a TSL module rather than a preset. */
-export function isTslMaterial(fileName: string): boolean {
-  const lower = fileName.toLowerCase();
-  return lower.endsWith('.material.ts') || lower.endsWith('.material.js');
 }
 
 /**

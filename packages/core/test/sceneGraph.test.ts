@@ -1,28 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { assertDefined } from '../src/assert';
+import { unwrap } from '../src/decoded';
+import { fixedId } from '../src/ids';
+import { createEntity, type EntityTemplate } from '../src/scene/entity';
 import {
-  assertDefined,
   cloneSubtree,
-  createEntity,
-  createMeshEntity,
-  cycles,
-  collectDescendants,
-  decodeScene,
-  fixedId,
+  dropSubtree,
   insertEntity,
-  isAncestorOf,
   linkEntity,
   removeSubtree,
+  removeSubtrees,
   reparentEntity,
-  serializeScene,
+  sweepLists,
   unlinkEntity,
   validateHierarchy,
-  type EntityTemplate,
-  unwrap,
-} from '@three-studio/core';
-import { describe, expect, it } from 'vitest';
-import { sceneWith } from './fixtures';
+  type ListsToSweep,
+} from '../src/scene/graph';
+import { collectDescendants, cycles, firstShown, hierarchyOrder, isAncestorOf } from '../src/scene/query';
+import { decodeScene, serializeScene } from '../src/scene/serialization';
+import * as samples from '../../../test/samples/core';
+import { nest, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * The hierarchy is stored three times over — `child.entity.parent`, `parent.entity.children[]`
@@ -47,7 +48,7 @@ function pair(): { parent: EntityTemplate; child: EntityTemplate } {
 
 describe('refusing an edit rather than corrupting the tree', () => {
   it('refuses a parent the document does not contain', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
 
     // The hierarchy shows rows prefab expansion produced, and their ids
@@ -80,7 +81,7 @@ describe('refusing an edit rather than corrupting the tree', () => {
   });
 
   it('refuses to make an entity its own parent', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
 
     expect(reparentEntity(scene, cube.entity.id, cube.entity.id)).toBe(false);
@@ -99,7 +100,7 @@ describe('refusing an edit rather than corrupting the tree', () => {
   });
 
   it('refuses to insert an id the document already holds', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
 
     expect(insertEntity(scene, cube)).toBe(false);
@@ -107,7 +108,7 @@ describe('refusing an edit rather than corrupting the tree', () => {
   });
 
   it('refuses to insert under a parent that is not there, and adds nothing', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([]);
 
     expect(insertEntity(scene, cube, fixedId('entity', 'gone'))).toBe(false);
@@ -186,9 +187,73 @@ describe('removing a subtree', () => {
   });
 
   it('refuses an id the document does not hold, and says so', () => {
-    const scene = sceneWith([createMeshEntity('box')]);
+    const scene = sceneWith([samples.boxEntity()]);
     expect(removeSubtree(scene, fixedId('entity', 'gone'))).toEqual([]);
     expect(removeSubtree(scene, fixedId('entity', 'someInstance/root'))).toEqual([]);
+  });
+});
+
+describe('removing many at once', () => {
+  it('takes a hundred of two hundred out of their list, the others left in their order', () => {
+    const parent = createEntity('Parent');
+    const children = Array.from({ length: 200 }, () => createEntity('Child'));
+    const scene = sceneWith([nest(parent, ...children), ...children]);
+    const going = parent.entity.children.filter((_, index) => index % 2 === 0);
+    const staying = parent.entity.children.filter((_, index) => index % 2 === 1);
+
+    expect(removeSubtrees(scene, going)).toEqual(going);
+
+    expect(scene.entities.get(parent.entity.id)?.children).toEqual(staying);
+    expect(validateHierarchy(scene)).toEqual([]);
+  });
+
+  it('says once each what went, an entity named after its parent or before it', () => {
+    for (const named of ['parent first', 'child first']) {
+      const { parent, child } = pair();
+      const other = createEntity('Other');
+      const scene = sceneWith([parent, child, other]);
+      const ids = [parent.entity.id, child.entity.id];
+      if (named === 'child first') ids.reverse();
+
+      expect(removeSubtrees(scene, ids)).toEqual(ids);
+
+      expect(scene.rootOrder).toEqual([other.entity.id]);
+      expect(validateHierarchy(scene)).toEqual([]);
+    }
+  });
+});
+
+/* A running world's: a game destroys one entity a call, and the lists are swept once, at the frame's pass. */
+describe('dropping, then sweeping the lists', () => {
+  it('passes over what was dropped and is still named', () => {
+    const { parent, child } = pair();
+    const scene = sceneWith([parent, child]);
+    const toSweep: ListsToSweep = new Map();
+
+    expect(dropSubtree(scene, child.entity.id, toSweep)).toEqual([child.entity.id]);
+
+    expect(collectDescendants(scene, parent.entity.id)).toEqual([]);
+    expect(dropSubtree(scene, parent.entity.id, toSweep)).toEqual([parent.entity.id]);
+    expect(dropSubtree(scene, parent.entity.id, toSweep)).toEqual([]);
+    sweepLists(scene, toSweep);
+    expect(scene.rootOrder).toEqual([]);
+    expect(toSweep.size).toBe(0);
+  });
+
+  it('leaves one linked again since where it was linked last', () => {
+    const [a, b, c] = [createEntity('A'), createEntity('B'), createEntity('C')];
+    const scene = sceneWith([a, b, c]);
+    const toSweep: ListsToSweep = new Map();
+
+    dropSubtree(scene, a.entity.id, toSweep);
+    dropSubtree(scene, b.entity.id, toSweep);
+    insertEntity(scene, a);
+    insertEntity(scene, b, c.entity.id);
+    sweepLists(scene, toSweep);
+
+    expect(scene.rootOrder).toEqual([c.entity.id, a.entity.id]);
+    expect(scene.entities.get(c.entity.id)?.children).toEqual([b.entity.id]);
+    expect(validateHierarchy(scene)).toEqual([]);
   });
 });
 
@@ -219,7 +284,7 @@ describe('cloning a subtree', () => {
   });
 
   it('copies deeply, so editing the copy does not reach the original', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
 
     const copyId = cloneSubtree(scene, cube.entity.id, null, 'Copy');
@@ -236,6 +301,61 @@ describe('cloning a subtree', () => {
  * hand: writing them in the shape a bug produces is the only way to know the
  * check would have caught it.
  */
+describe('the order of the Hierarchy', () => {
+  /** A hall with a lamp, itself with a bulb, and a chair; a yard with a tree. Held in another order, as a file read by id holds them. */
+  function rooms() {
+    const [hall, lamp, bulb, chair, yard, tree] = [
+      samples.boxEntity('Hall'),
+      samples.boxEntity('Lamp'),
+      samples.boxEntity('Bulb'),
+      createEntity('Chair'),
+      createEntity('Yard'),
+      samples.boxEntity('Tree'),
+    ];
+    nest(hall, nest(lamp, bulb), chair);
+    nest(yard, tree);
+    const scene = sceneWith([tree, bulb, yard, chair, lamp, hall]);
+    scene.rootOrder = [hall.entity.id, yard.entity.id];
+    return { scene, hall, lamp, bulb, chair, yard, tree };
+  }
+
+  it('is each root in turn, its children under it, whatever order the table is in', () => {
+    const { scene } = rooms();
+    const names = hierarchyOrder(scene).map((id) => scene.entities.get(id)?.name);
+    expect(names).toEqual(['Hall', 'Lamp', 'Bulb', 'Chair', 'Yard', 'Tree']);
+  });
+
+  it('ends with what no root reaches, and passes over an id the table lacks', () => {
+    const { scene, yard, tree } = rooms();
+    scene.rootOrder = [fixedId('entity', 'gone'), tree.entity.id];
+    const order = hierarchyOrder(scene);
+    expect(order[0]).toBe(tree.entity.id);
+    expect(new Set(order)).toEqual(new Set(scene.entities.keys()));
+    expect(order.indexOf(yard.entity.id)).toBeGreaterThan(0);
+  });
+
+  it('says which entity shown holds a type first', () => {
+    const { scene, hall, lamp, bulb, tree } = rooms();
+    const first = () => firstShown(scene, samples.boxType.id);
+    expect(first()).toBe(hall.entity.id);
+
+    // Another one of the type above it, and the same one once it is hidden.
+    reparentEntity(scene, tree.entity.id, null, 0);
+    expect(first()).toBe(tree.entity.id);
+    tree.entity.visible = false;
+    expect(first()).toBe(hall.entity.id);
+
+    // Everything under what is hidden is hidden with it.
+    hall.entity.visible = false;
+    expect(first()).toBeNull();
+    reparentEntity(scene, bulb.entity.id, null);
+    expect(first()).toBe(bulb.entity.id);
+    expect(lamp.entity.visible).toBe(true);
+
+    expect(firstShown(scene, samples.relayType.id)).toBeNull();
+  });
+});
+
 describe('validating a document broken by hand', () => {
   it('is silent on a sound one', () => {
     const { parent, child } = pair();
@@ -243,7 +363,7 @@ describe('validating a document broken by hand', () => {
   });
 
   it('names an entity that is in no list at all', () => {
-    const cube = createMeshEntity('box');
+    const cube = samples.boxEntity();
     const scene = sceneWith([cube]);
     scene.rootOrder = [];
 

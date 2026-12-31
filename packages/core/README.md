@@ -5,7 +5,7 @@ editor built on Three.js, React and Electron.
 
 Scene documents, project files, prefabs, the component tables, the asset manifest, and the
 serialization that reads and writes all of it. **It depends on nothing** — not three, not React, not
-Node — which is what lets the editor, the runtime, the Electron main process and an exported web
+Node — which is what lets the editor, the runtime, the Electron main process and a web
 build all agree on one shape for a scene.
 
 ```bash
@@ -29,7 +29,7 @@ import {
 const registries = createCoreRegistries();
 activateCore(registries);
 
-const scene = createStarterScene();
+const scene = createStarterScene(registries);
 const json = serializeScene(registries, scene);
 
 // Takes the text, not a parsed object: reading is where the format is checked.
@@ -45,9 +45,9 @@ const restored = unwrap(decoded, 'main.scene.json');
 | | |
 | --- | --- |
 | **Scene** | `SceneDoc`, the entity hierarchy, the component tables (`componentsOf`, `putComponent`, …), the graph edits (`insertEntity`, `reparentEntity`, `removeSubtree`) |
-| **Components** | `mesh` · `model` · `camera` · `light` · `collider` · `rigidbody` · `script` · `audioSource` · `audioListener` · `playerController` · `prefabInstance`, each with a declared schema |
+| **Components** | a type is a declared schema (`defineComponent`): its own here is `prefabInstance`, and every other — a mesh, a light, a body — is a module's |
 | **Prefabs** | `prefabFromEntities`, `expandPrefabs`, `applyPrefabOverride`, variants |
-| **Project** | `ProjectFile`, scene registry, build profiles, physics and rendering settings |
+| **Project** | `ProjectFile`, build profiles, the settings and their registry, the manifest of a build |
 | **Assets** | the manifest, `.meta.json` sidecars, the importer registry and its per-format settings |
 | **Serialization** | versioned read/write for scenes, prefabs and projects |
 

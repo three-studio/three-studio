@@ -93,7 +93,7 @@ export interface ProjectFile {
    * How the project behaves, as against what is in it: the values of its
    * registered project settings that differ from their default, by id. Read
    * with the registries (`readSettings`) wherever they are — the main process
-   * at open, an export, the player, each window —, so that an id no part of
+   * at open, a build, the player, each window —, so that an id no part of
    * this build registers is kept as found, and a value its setting refuses
    * refuses the project.
    */
@@ -158,54 +158,15 @@ export function resolveScene(
  * The one way a name is derived, and since the list of scenes is the directory
  * it is now the only way a scene has a name at all.
  *
- * Names rather than paths, because a path does not survive an export: a build
+ * Names rather than paths, because a path does not survive a build: a build
  * files every scene under its own id and carries the names beside them as an
  * alias table. A script saying `load('Level2')` has to mean the same thing in
- * the editor and in an exported game, and a path cannot. Unity addresses scenes
+ * the editor and in a built game, and a path cannot. Unity addresses scenes
  * the same way, and for the same reason.
  */
 export function sceneName(path: string): string {
   const file = path.split('/').at(-1) ?? path;
   return file.replace(/\.scene\.json$/i, '').replace(/\.json$/i, '');
-}
-
-/**
- * What `<base href>` will carry, or `''` when the page should get no tag.
- *
- * The trailing slash is not cosmetic: `/games/demo` resolves `assets/x.png` to
- * `/games/assets/x.png`, one level too high. It is added rather than demanded
- * of the author — Vite's own `base` enforces the same rule for the same reason.
- *
- * `.`, `./` and `''` all say "relative to the document", which is what the page
- * already does with no tag at all. They collapse to `''` so the output stays
- * byte for byte what it was before this field existed, and so the dialog can
- * show the author that the three are one thing.
- */
-export function normalizeBasePath(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed === '' || trimmed === '.' || trimmed === './') return '';
-  return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
-}
-
-/**
- * Why this base cannot be written, or `null` when it can.
- *
- * `?` and `#` are refused because normalizing would run straight through them:
- * `http://host/app?v=1` would become `http://host/app?v=1/`, a request for a
- * path that does not exist. Quotes, angle brackets and whitespace are refused
- * because the value ends up inside an HTML attribute — escaped, they would
- * produce a quietly broken URL instead of a message the author can read.
- */
-export function basePathProblem(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (trimmed === '') return null;
-  if (trimmed.includes('?') || trimmed.includes('#')) {
-    return 'A base URL cannot carry a query or a fragment; it is a folder, not a request.';
-  }
-  if (/["'<>`\s]/.test(trimmed)) {
-    return 'A base URL cannot contain spaces, quotes or angle brackets.';
-  }
-  return null;
 }
 
 /** What the launcher lists. Kept small so the recents file stays cheap to read. */
@@ -228,6 +189,11 @@ export interface OpenProject extends ProjectContents {
 }
 
 export const PROJECT_FILE_NAME = 'project.json';
+
+/** What to say of a scene `project.json` names, `how` it does: nothing of one the project has. */
+export function missingScene(scenes: ReadonlySet<SceneId>, id: SceneId, how: string): readonly string[] {
+  return scenes.has(id) ? [] : [`${PROJECT_FILE_NAME} names the scene ${id} ${how}, which is not in the project.`];
+}
 export const SCENES_DIR = 'scenes';
 /**
  * What makes a file under `scenes/` a scene.

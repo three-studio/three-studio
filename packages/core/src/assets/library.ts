@@ -2,6 +2,7 @@ import { isRecord } from '../conform';
 import { checks, RecordReader, versionRefusal, type Decoded } from '../decoded';
 import { planFields, type Infer, type Schema } from '../fieldSchema';
 import type { AssetId } from '../ids';
+import type { ComponentDoc } from '../scene/schema';
 
 /*
  * The documents of a library kind — a material, a physics material, a prefab:
@@ -36,17 +37,22 @@ export interface LibraryFormat<D, R = unknown> {
   encode(registries: R, document: D): unknown;
   /** Set when a document is a schema's value, which a component's object may be filled by (`linkedBy`). */
   readonly values?: Schema;
+  /** The assets a document names, one per asset field. Left out, it names none of its own. */
+  assets?(document: D): readonly (AssetId | null)[];
+  /** The components a document holds, whose own assets are followed: a prefab's. */
+  components?(document: D): Iterable<ComponentDoc>;
 }
 
 /**
- * A library whose documents are a schema's values, filed `{ version, material }`
- * — the key every material and physics material file was written under — and
- * read strictly: another version refused before anything else, a field missing
- * or unknown refused at its path, nothing filled.
+ * A library whose documents are a schema's values, filed `{ version, <key> }`
+ * and read strictly: another version refused before anything else, a field
+ * missing or unknown refused at its path, nothing filled.
  */
 export function valueLibrary<const S extends Schema>(spec: {
   readonly suffix: string;
   readonly version: number;
+  /** What a file holds its values under. Part of the format, like the version. */
+  readonly key: string;
   readonly values: S;
 }): LibraryFormat<Infer<S>> {
   const plan = planFields(spec.values);
@@ -58,9 +64,10 @@ export function valueLibrary<const S extends Schema>(spec: {
       if (isRecord(value) && value['version'] !== spec.version) return versionRefusal(value['version'], spec.version);
       const file = new RecordReader(value);
       file.read('version', checks.number);
-      const values = file.decode('material', plan.decode);
+      const values = file.decode(spec.key, plan.decode);
       return values === undefined ? file.refused() : file.done(values);
     },
-    encode: (_registries, document) => ({ version: spec.version, material: document }),
+    encode: (_registries, document) => ({ version: spec.version, [spec.key]: document }),
+    assets: plan.assets,
   };
 }

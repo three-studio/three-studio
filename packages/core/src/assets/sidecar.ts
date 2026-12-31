@@ -65,7 +65,7 @@ export function decodeAssetMeta(registries: CoreRegistries, value: unknown, path
     meta.refuse(
       'kindVersion',
       'type.version',
-      `the ${shown(definition.id)} kind written at version ${kindVersion}; this build reads version ${definition.version} and does not convert it`,
+      `the ${shown(definition.id)} kind written at version ${kindVersion}; this version reads version ${definition.version} and does not convert it`,
     );
   }
   const settings = meta.decode('settings', definition.decode);

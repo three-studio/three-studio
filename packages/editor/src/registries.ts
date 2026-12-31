@@ -12,6 +12,7 @@ import {
   type SettingsCategoryId,
   type ToolbarItemId,
   type ViewportToolId,
+  type WindowServiceId,
 } from '@three-studio/core';
 import { createRuntimeRegistries } from '@three-studio/runtime';
 import type { Icon, MenuEntry } from '@three-studio/ui';
@@ -21,6 +22,7 @@ import type { Command, EditorContext } from './commands/command';
 import type { AddMenuGroup, HierarchyIcon } from './components/registry';
 import type { PaneExtension } from './inspector/fields';
 import type { HierarchyDecoration, RowButton } from './panels/hierarchyContributions';
+import type { WindowServiceDefinition } from './services/defineWindowService';
 import type { SettingDrawer } from './settings/drawer';
 import type { Panel } from './shell/panel';
 import type { ViewportTool } from './tools/tool';
@@ -85,10 +87,13 @@ export interface MenuSection {
  * Where a toolbar item sits: a closed set, since each bar knows where its groups
  * go. The main toolbar's centre (the transport, dead centre), off the centre's
  * right edge (which keeps the centre centred) and its end; the edit view's
- * header, its tools and its right; the play bar's left and right; the status
- * bar's start and end; and over the Viewport's stage — a bar across its top,
- * its corners, its centre and its foot —, where each item reads `useStage()`
- * to decide whether it shows.
+ * header, its tools and its right; the play bar's left and right; the Project
+ * panel's bar, after Import — what makes an asset, in the open folder — and
+ * before its grid and list buttons; the status bar's start and end;
+ * over the Viewport's stage — a bar across its top, its corners, its centre
+ * and its foot —, where each item reads `useStage()` to decide whether it shows;
+ * and the last lines of the stats box there, about the scene being edited
+ * (`StatsLine`), which the game does not show.
  */
 export type ToolbarPlace =
   | 'main.centre'
@@ -98,6 +103,8 @@ export type ToolbarPlace =
   | 'edit.view'
   | 'play.status'
   | 'play.view'
+  | 'project.create'
+  | 'project.view'
   | 'status.start'
   | 'status.end'
   | 'stage.bar'
@@ -105,7 +112,8 @@ export type ToolbarPlace =
   | 'stage.top'
   | 'stage.topRight'
   | 'stage.centre'
-  | 'stage.bottom';
+  | 'stage.bottom'
+  | 'stage.stats';
 
 /**
  * A control in one of the editor's bars: a command's button — its label, key,
@@ -151,7 +159,7 @@ export interface EditorRegistries extends ViewportRegistries {
   readonly menuBar: Registry<MenuId, MenuBarMenu>;
   /** What every menu holds — the bar's, their submenus, the context menus — by section. */
   readonly menuSections: Registry<MenuSectionId, MenuSection>;
-  /** What the main toolbar, the edit view's header, the play bar, the status bar and the stage hold, by place. */
+  /** What the main toolbar, the edit view's header, the play bar, the Project panel's bar, the status bar and the stage hold, by place. */
   readonly toolbar: Registry<ToolbarItemId, ToolbarItem>;
   /** The dock's panels, the kernel's first: the Window menu lists them in this order. */
   readonly panels: Registry<PanelId, Panel>;
@@ -169,6 +177,8 @@ export interface EditorRegistries extends ViewportRegistries {
   readonly rowButtons: Registry<RowButtonId, RowButton>;
   /** How each asset kind shows in the Project panel and the import dialog: its icon, thumbnail, line, preview, open. */
   readonly assetKindViews: Registry<AssetKind, AssetKindView>;
+  /** What a module makes once for each window, after the kernel's services: its audition, its compiled scripts. */
+  readonly windowServices: Registry<WindowServiceId, WindowServiceDefinition>;
 }
 
 /** The editor's registries, empty. A root fills them by activating, layer by layer. */
@@ -190,5 +200,6 @@ export function createEditorRegistries(): EditorRegistries {
     hierarchyDecorations: new Registry('Hierarchy decoration'),
     rowButtons: new Registry('row button'),
     assetKindViews: new Registry('asset kind view'),
+    windowServices: new Registry('window service'),
   };
 }

@@ -1,18 +1,22 @@
 import type { Disposable } from '@three-studio/core';
-import type { World } from '../world/World';
 import { pass } from 'three/tsl';
 import {
-  Box3,
+  Light,
+  LinearSRGBColorSpace,
+  Object3D,
   OrthographicCamera,
+  PerspectiveCamera,
   RenderPipeline,
+  RenderTarget,
   Scene,
-  Sphere,
   type Camera,
   type Node,
-  type Object3D,
   type PassNode,
   type WebGPURenderer,
 } from 'three/webgpu';
+import type { LoadedScene } from '../world/scenes';
+import { surround, type Surroundings } from '../world/slots';
+import type { World } from '../world/World';
 
 /** What drawing a frame in layers needs of a renderer: `WebGPURenderer` is one, and a test's recorder too. */
 export interface LayerRenderer {
@@ -47,48 +51,100 @@ export function drawLayers(renderer: LayerRenderer, scene: Scene, camera: Camera
   }
 }
 
-/** What compiling ahead needs of a renderer: `WebGPURenderer` is one, and a test's recorder too. */
-export interface CompileRenderer {
-  compileAsync(scene: Object3D, camera: Camera, targetScene?: Scene | null): Promise<void>;
+/** How far a compile sees, and from how far, in metres: past all that a scene holds, so that none is measured. */
+const SIGHT = 1e6;
+
+/**
+ * Builds ahead what drawing `scene` — built, hidden — takes once it is up: its
+ * geometry and textures uploaded, its shaders written, and the programs and GPU
+ * pipelines made of them, its shadows' included. A scene built behind the
+ * loading scene used to pay them all in its first frame, 650 ms for S6's.
+ *
+ * three takes again what it built only for what is lit, surrounded and seen in
+ * the same way, so the scene is compiled on a stage of its own:
+ *
+ * - With what will surround it (`around`), not what surrounds the one on the
+ *   screen: under a light, a fog of another kind, it was built for nothing.
+ * - With its own lights and no other's: one of a scene on the screen, listed
+ *   there, would have its shadows drawn from the stage, and shown.
+ * - Through a camera of the kind of `view`: three writes the way an orthographic
+ *   one looks into the shader, and draws with it through any other (three
+ *   0.185.1, mended in r187), its highlights and its reflections wrong.
+ * - Stage and camera made for the call: three keeps its render lists by them, and
+ *   nothing outlives the scene through these.
+ *
+ * The scene stays where it hangs, and is shown only as three lists it and as its
+ * shadows are drawn, each in one go: no frame drawn meanwhile shows it.
+ *
+ * Left to its first frame: what is drawn again in its reflections, and what its
+ * lights and those of the scenes beside it make of each other.
+ */
+export async function compileHidden(renderer: WebGPURenderer, scene: LoadedScene, around: Surroundings, view: Camera): Promise<void> {
+  const { root } = scene;
+  const stage = new Scene();
+  surround(stage, around);
+  // Listed and not added, which would take them out of the world that draws meanwhile, and which has just placed them.
+  stage.matrixWorldAutoUpdate = false;
+  stage.children.push(root);
+  if (around.background instanceof Object3D) stage.children.push(around.background);
+  const camera = overlooking(view);
+
+  await shown(root, () => renderer.compileAsync(stage, camera));
+  if (!scene.unloaded && root.children.some(castsShadow)) shown(root, () => drawShadows(renderer, stage, camera));
+}
+
+/** What `draw` answers with `root` shown, which it is for no longer than that. */
+function shown<T>(root: Object3D, draw: () => T): T {
+  const { visible } = root;
+  root.visible = true;
+  try {
+    return draw();
+  } finally {
+    root.visible = visible;
+  }
+}
+
+/** A camera of the kind of `view` that sees all of a scene: three compiles nothing of what its camera does not see. */
+function overlooking(view: Camera): Camera {
+  const camera =
+    view instanceof OrthographicCamera
+      ? new OrthographicCamera(-SIGHT, SIGHT, SIGHT, -SIGHT, 0, 2 * SIGHT)
+      : new PerspectiveCamera(90, 1, 1, 2 * SIGHT);
+  camera.position.z = SIGHT;
+  return camera;
+}
+
+/** Whether a light that casts shadows is shown in `object`, itself included. */
+function castsShadow(object: Object3D): boolean {
+  return object.visible && ((object instanceof Light && object.castShadow) || object.children.some(castsShadow));
 }
 
 /**
- * Builds ahead what drawing `root` — built, hidden — will take: its geometry
- * and textures uploaded, and the programs and GPU pipelines for the shader
- * text it draws with, which is the costly part. A scene built behind the
- * loading scene used to pay them all in its first frame, ~700 ms for S6's.
- *
- * - Against a fresh stage carrying `shown`'s environment and fog and no light:
- *   the lights are the root's own, projected with it, so their key is the one
- *   the scene is drawn with once it is up; the environment and fog stand in
- *   for the target's, and match when they are of the same kind.
- * - Through a fresh orthographic camera framing the root's bounds: three
- *   skips what its camera does not see.
- * - Stage and camera fresh because the compile's render list is keyed by them:
- *   nothing outlives the scene through it.
- * - The root is shown for the call alone: three projects it synchronously, as
- *   the call starts, and a frame drawn while the rest compiles must not draw it.
- *
- * Still built in the start frame: the node graphs for the scene the world
- * draws (three keys them by node id), and the draws of batches formed when the
- * scene starts.
+ * Has three draw the shadows of `stage`, and so build what their pass draws
+ * with, which no compile reaches: it draws them all before the first mesh one
+ * falls on. So that mesh is drawn, where nobody sees it, and nothing after it.
  */
-export function compileHidden(renderer: CompileRenderer, root: Object3D, shown: Scene): Promise<void> {
-  const stage = new Scene();
-  stage.environment = shown.environment;
-  stage.fog = shown.fog;
-  const bounds = new Box3().setFromObject(root).getBoundingSphere(new Sphere());
-  const radius = Math.max(bounds.radius, 1);
-  const camera = new OrthographicCamera(-radius, radius, radius, -radius, 0.01, radius * 4);
-  camera.position.copy(bounds.center).setZ(bounds.center.z + radius * 2);
-  camera.lookAt(bounds.center);
-  camera.updateMatrixWorld();
-  const visible = root.visible;
-  root.visible = true;
+function drawShadows(renderer: WebGPURenderer, stage: Scene, camera: Camera): void {
+  // Of the format and the colour space three draws a view in, for which the mesh is compiled already: a pipeline is kept by both.
+  const target = new RenderTarget(4, 4, {
+    type: renderer.getOutputBufferType(),
+    colorSpace: LinearSRGBColorSpace,
+    samples: renderer.samples,
+  });
+  let drawn = false;
+  renderer.setRenderTarget(target);
+  // Not called for what a shadow is drawn from, which three draws by a function of its own.
+  renderer.setRenderObjectFunction((object, ...rest) => {
+    if (drawn || !object.receiveShadow) return;
+    drawn = true;
+    renderer.renderObject(object, ...rest);
+  });
   try {
-    return renderer.compileAsync(root, camera, stage);
+    renderer.render(stage, camera);
   } finally {
-    root.visible = visible;
+    renderer.setRenderObjectFunction(null);
+    renderer.setRenderTarget(null);
+    target.dispose();
   }
 }
 
@@ -186,11 +242,33 @@ export class RenderHost implements Disposable {
     this.restackLayers();
   }
 
-  /** Builds ahead what drawing a built, hidden scene root takes, against the shown world (`compileHidden`). */
-  async compile(root: Object3D): Promise<void> {
-    if (this.shown !== null) await compileHidden(this.renderer, root, this.shown.scene);
+  /**
+   * Builds ahead what drawing `scene`, built and hidden in the shown world, takes
+   * once it is up (`compileHidden`): in the active one's place with `active`,
+   * else beside it.
+   */
+  async compile(scene: LoadedScene, active: boolean): Promise<void> {
+    const world = this.shown;
+    if (world === null) return;
+    const around = world.slots.drawnIn(scene, active);
+    const view = world.cameras.drawnIn(scene.root, active ? (world.activeScene?.root ?? null) : null);
+    // After what surrounds it was asked for: a light is captured here, as its batches are formed and all of it placed.
+    world.prepareDraw();
+    await compileHidden(this.renderer, scene, around, view);
   }
 
+  /**
+   * Draws a world, through its own camera unless given another: the edit view,
+   * a game. The one way to, since a world's matrices are walked for the draw
+   * (`World.prepareDraw`) and by no pass of three's: drawn through `draw`, it
+   * would stand where it last was.
+   */
+  drawWorld(world: World, camera: Camera = world.cameras.active): void {
+    world.prepareDraw();
+    this.draw(world.scene, camera);
+  }
+
+  /** Draws a scene of the host's own, which three walks at each pass: a preview, the launcher's. */
   draw(scene: Scene, camera: Camera): void {
     if (this.effects.length === 0) {
       drawLayers(this.renderer, scene, camera, this.overlayScene);

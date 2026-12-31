@@ -41,6 +41,18 @@ export type ImporterId = Id<'importer'>;
  */
 export type SubsystemId = Id<'subsystem'>;
 /**
+ * A drawing's: what draws beside the component systems, in every world. Named
+ * with `fixedId('drawing', …)`, as a subsystem is; no file or message carries
+ * one, so there is no check.
+ */
+export type DrawingId = Id<'drawing'>;
+/**
+ * A starter's: what a core part puts in a project's first scene. Named with
+ * `fixedId('starter', …)`, as a subsystem is; no file or message carries one,
+ * so there is no check.
+ */
+export type StarterId = Id<'starter'>;
+/**
  * A contribution's to scripts: what a feature gives every script, `this.body`
  * physics', `this.audio` audio's. Named with `fixedId('scriptMembers', …)`, as
  * a subsystem is; no file or message carries one, so there is no check.
@@ -78,9 +90,8 @@ export type PanelId = Id<'panel'>;
  */
 export type ViewportToolId = Id<'viewportTool'>;
 /**
- * A world overlay's: what the editor lays over the running game, Rapier's debug
- * view first. The kernel's under plain names (`physicsDebug`), a module's
- * prefixed by its id; no file or message carries one, so there is no check.
+ * A world overlay's: what the editor lays over the running game. Prefixed by
+ * its module's id; no file or message carries one, so there is no check.
  */
 export type WorldOverlayId = Id<'worldOverlay'>;
 /**
@@ -91,6 +102,12 @@ export type WorldOverlayId = Id<'worldOverlay'>;
 export type HierarchyDecorationId = Id<'hierarchyDecoration'>;
 /** A Hierarchy row button's: the eye, the trash, a module's lock. Unchecked, as a decoration's is. */
 export type RowButtonId = Id<'rowButton'>;
+/**
+ * A window service's: what a module makes once for each editor window, beside
+ * the kernel's services. Reached by its definition, never by this, and no file
+ * or message carries one, so there is no check.
+ */
+export type WindowServiceId = Id<'windowService'>;
 /**
  * A setting's: its owner's namespace and its name, dotted (`rendering.shadows`,
  * a module's `particles.budget`). What `project.json` and `settings.json` key
@@ -103,7 +120,7 @@ export type SettingId = Id<'setting'>;
 export type SettingsCategoryId = Id<'settingsCategory'>;
 /**
  * A contributed channel's or event's, between a window and the desktop app's
- * main process: dotted and prefixed by its owner (`scripts.build`), as a
+ * main process: dotted and prefixed by its owner (`scripting.build`), as a
  * command's is. No file carries one, and the main answers those it registered
  * and no other, so there is no check.
  */

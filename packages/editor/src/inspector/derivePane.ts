@@ -98,13 +98,10 @@ function bounds(field: { readonly min?: number; readonly max?: number; readonly 
 }
 
 /** A field that holds one value, which one row edits: no object, union or data shaped elsewhere. */
-export type LeafField = Exclude<SchemaField, { readonly type: 'object' | 'union' | 'custom' | 'list' }>;
+type LeafField = Exclude<SchemaField, { readonly type: 'object' | 'union' | 'custom' | 'list' }>;
 
-/**
- * A leaf as the row that edits it, for whatever pane it sits in: a
- * component's, or the scene's, whose rows are the environment schema's.
- */
-export function leafRow<Subject = ComponentDoc>(field: LeafField, path: readonly string[]): FieldSpec<Subject> {
+/** A leaf as the row that edits it. */
+function leafRow<Subject = ComponentDoc>(field: LeafField, path: readonly string[]): FieldSpec<Subject> {
   const { label } = field;
   switch (field.type) {
     case 'number':

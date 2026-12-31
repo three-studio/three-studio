@@ -3,13 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fixedId } from '@three-studio/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildScripts } from '../../../packages/project/test/scan';
 import { writeDynamicsProject } from '../generate/projects';
-import { builtInRegistries } from '../registries';
 import { metricsOf } from '../report/results';
 import { DYNAMICS_METRICS, decodeDynamicsSubject, dynamicsMetrics } from '../scenarios/dynamics';
-
-const registries = builtInRegistries();
+import { compiledScripts } from './compiledScripts';
 
 /*
  * Scenario 4: a thousand scripted bodies at rest, a thousand Crates spawned and
@@ -22,6 +19,7 @@ describe('scenario 4’s metrics', () => {
   it('judge the frames and the passes as timings and the heap after the churn as memory, and report the rest', () => {
     expect(Object.fromEntries([...DYNAMICS_METRICS].map(([name, spec]) => [name, spec.kind]))).toEqual({
       'scripted.frameMs': 'timing',
+      'scripted.cpuMs': 'timing',
       'scripted.frameMsP95': 'reported',
       'scripted.frameMsMax': 'reported',
       'scripted.allocBytesPerFrame': 'reported',
@@ -38,7 +36,8 @@ describe('scenario 4’s metrics', () => {
 
   it('are made of a launch’s readings: every one the table declares, and nothing else', () => {
     const metrics = dynamicsMetrics({
-      scripted: [4, 6, 5, 9, 5],
+      scripted: { frameMs: 5.5, cpuMs: 3.25 },
+      scriptedDeltas: [4, 6, 5, 9, 5],
       allocBytesPerFrame: 3100,
       spawnMs: 210,
       destroyMs: 95,
@@ -51,7 +50,8 @@ describe('scenario 4’s metrics', () => {
     });
 
     expect(metrics).toEqual({
-      'scripted.frameMs': 5,
+      'scripted.frameMs': 5.5,
+      'scripted.cpuMs': 3.25,
       'scripted.frameMsP95': 9,
       'scripted.frameMsMax': 9,
       'scripted.allocBytesPerFrame': 3100,
@@ -91,8 +91,6 @@ describe('the dynamics project’s script', () => {
 
   it('builds without an error, as Play builds it: the boxes’ Spin and the Spawner', async () => {
     const { path } = await writeDynamicsProject(parent, { boxes: 4, columns: 2 });
-    const built = await buildScripts(registries, path, 'play');
-    expect(built.errors).toEqual([]);
-    expect(built.scriptCount).toBe(2);
+    expect((await compiledScripts(path)).count).toBe(2);
   });
 });

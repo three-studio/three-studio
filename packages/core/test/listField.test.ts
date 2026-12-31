@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { fixedId, planFields, planValue, type FieldValue, type Schema, type SchemaField } from '../src/index';
+import { planFields, planValue, type FieldValue, type Schema, type SchemaField } from '../src/fieldSchema';
+import { fixedId } from '../src/ids';
 import { schemaTypeText } from '../src/schemaTypes';
 
 /*
@@ -32,7 +33,7 @@ const ground = { id: 'ground', name: 'Ground', solid: true, friction: 1, ignores
 
 describe('a list field', () => {
   it('decodes an array item by item', () => {
-    const value = { layers: [ground, { ...ground, id: 'water', ignores: ['ground'] }], textures: [], targets: [] };
+    const value = { layers: [ground, { ...ground, id: 'crates', ignores: ['ground'] }], textures: [], targets: [] };
     const decoded = plan.decode(value, []);
     expect(decoded).toEqual({ ok: true, value });
   });

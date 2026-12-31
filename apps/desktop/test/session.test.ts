@@ -7,8 +7,8 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createSession, type Session } from '../src/main/session';
 import { builtInRegistries } from './registries';
 
-/** What every project a session opens is given: these open none that exports. */
-const host: ProjectHost = { registries: builtInRegistries(), playerRoots: [], onAssetsChanged: () => undefined };
+/** What every project a session opens is given: these open none to build. */
+const host: ProjectHost = { registries: builtInRegistries(), onAssetsChanged: () => undefined };
 
 /*
  * What the main process remembers between calls, and the refusals built on it.
@@ -212,27 +212,5 @@ describe('unsaved work', () => {
     session.forgetWindow(3);
 
     expect(session.isDirty(3)).toBe(false);
-  });
-});
-
-describe('the folders this session produced', () => {
-  it('refuses one it never handed back, then accepts it once exported to', () => {
-    // The renderer naming a path and the main process opening it in the file
-    // manager is a hole. This is the token that closes it.
-    const session = createSession(host);
-    expect(session.wasExported('/builds/Races')).toBe(false);
-
-    session.noteExport('/builds/Races');
-    expect(session.wasExported('/builds/Races')).toBe(true);
-  });
-
-  it('compares the whole path, not a prefix of it', () => {
-    // `startsWith` here would hand back the parent of every export, and the
-    // parent of a build folder is usually somebody's home directory.
-    const session = createSession(host);
-    session.noteExport('/builds/Races');
-
-    expect(session.wasExported('/builds')).toBe(false);
-    expect(session.wasExported('/builds/Races/dist')).toBe(false);
   });
 });

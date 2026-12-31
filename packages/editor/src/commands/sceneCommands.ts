@@ -6,12 +6,15 @@ import {
   createEntity,
   deleteComponent,
   findComponentById,
+  firstShown,
   insertEntity,
   putComponent,
-  removeSubtree,
+  removeSubtrees,
+  renamedId,
   renameEntityReferences,
   reparentEntity as reparentInScene,
   setComponentsOf,
+  type ComponentDefinition,
   type ComponentDoc,
   type ComponentId,
   type ComponentTypeId,
@@ -25,7 +28,7 @@ import type { Matrix4 } from 'three/webgpu';
 import { selectSelection, type DocumentsService } from '../services/documents';
 import { Selection } from '../state/selection';
 import type { NotificationsService } from '../services/notifications';
-import { editInstance, overrideComponentPath } from './prefabOverrides';
+import { editInstance, recordChanges } from './prefabOverrides';
 import {
   localTransformAfterDelta,
   localTransformUnder,
@@ -59,8 +62,7 @@ import {
  * By that line: `addEntity`, `renameEntity`, `reparentSelection` and
  * `addComponentWithDependencies` stay functions, as does everything the gizmo
  * and the Tweakpane Inspector drive — `setTransform`, `transformSelection`,
- * `setComponentNestedField`, `setEnvironmentField` and `setSkyField`, several
- * of them sixty times a second during a drag.
+ * `setComponentNestedField`, sixty times a second during a drag.
  * `setEntityVisible` is the exception, because "hide it" needs a target and
  * nothing else, and it is behind `toggleVisibility` in `editCommands.ts`.
  */
@@ -111,7 +113,7 @@ export function deleteSelection(documents: DocumentsService, notifications: Noti
     (scene) => {
       // Deleting a parent deletes its subtree; leaving orphans behind would
       // strand geometry the user can no longer reach.
-      for (const id of ids) removeSubtree(scene, id);
+      removeSubtrees(scene, ids);
     },
     // Only the ids named here: a descendant that went with them is dropped by
     // the store's own pruning, which knows what the recipe actually removed.
@@ -426,6 +428,36 @@ export function addComponentWithDependencies(documents: DocumentsService, regist
   });
 }
 
+/**
+ * Adds one of a type a scene draws one of, to a scene that draws none, and
+ * selects its entity: the one that already holds another such type, so that
+ * what surrounds a scene stands in one place, its fog with its sky. An entity
+ * of its own where there is none, or where that one is locked, a prefab's, or
+ * holds what the type cannot sit beside.
+ */
+export function addOnePerScene(documents: DocumentsService, registries: CoreRegistries, { id: type, label }: ComponentDefinition): void {
+  const { scene } = documents.expanded();
+  const toAdd = (entityId: EntityId): readonly ComponentDoc[] | null =>
+    componentsToAdd(registries, { scene, entityId, type, held: componentsOf(registries, documents.content(), entityId) });
+
+  const beside = registries.components
+    .values()
+    .flatMap((other) => (other.onePerScene ? (firstShown(scene, other.id) ?? []) : []))
+    .find((id) => scene.entities.get(id)?.locked === false && splitInstancedId(id) === null && toAdd(id) !== null);
+  const apart = createEntity(label);
+  const id = beside ?? apart.entity.id;
+  const components = toAdd(id);
+  if (components === null) return;
+  documents.mutate(
+    `Add ${label}`,
+    (draft) => {
+      if (beside === undefined) insertEntity(draft, apart);
+      for (const component of components) putComponent(draft, id, component);
+    },
+    { select: [id] },
+  );
+}
+
 export function removeComponent(documents: DocumentsService, id: EntityId, componentId: ComponentId): void {
   documents.mutate('Remove component', (scene) => {
     deleteComponent(scene, id, componentId);
@@ -520,7 +552,11 @@ export function writeComponentPath(
   const component = findComponentById(scene, entityId, componentId);
   if (!component) {
     editInstance(registries, expanded, scene, entityId, (override, current) => {
-      overrideComponentPath(override, current, componentId, path, value);
+      const drawn = current.find((held) => held.id === componentId);
+      if (drawn === undefined) return;
+      const edited = structuredClone(drawn);
+      writePath(edited, path, value);
+      recordChanges(registries, override, drawn, edited);
     });
     return;
   }
@@ -550,63 +586,6 @@ export function writePath(target: object, path: readonly string[], value: unknow
   }
 }
 
-/*
- * The two setters below take `unknown` and write it, and the cast each of them
- * needs is the whole of what used to be `sameShape` — a per-keystroke
- * `typeof` comparison against the value already in the document.
- *
- * It was there because "the Inspector schema pairing a field with a control
- * that fits it is a promise the compiler cannot check". Most of that promise is
- * checked now, once, in `inspectorSchema.test.ts`: every declared control is
- * held against the value the document actually keeps at its path, and a
- * dropdown's choices come from the union they show rather than from a literal
- * beside it. What a guard on every drag was standing in for, a test states.
- *
- * The entity panes never had the guard at all — `setComponentNestedField`
- * writes through `Record<string, unknown>` and needs no cast — so this was one
- * pane's belt, not a boundary. The boundary that does matter, a file written by
- * an older version, is the format migration's, and that has not moved.
- */
-
-export function setEnvironmentField<K extends keyof SceneDoc['environment']>(
-  documents: DocumentsService,
-  field: K,
-  value: unknown,
-  options?: { coalesceKey?: string },
-): void {
-  documents.mutate(
-    'Edit environment',
-    (scene) => {
-      // Under its key, by a spread: the Inspector hands over what its control
-      // holds, unknown here, and the environment's pane is what knows the field.
-      scene.environment = { ...scene.environment, [field]: value };
-    },
-    options?.coalesceKey === undefined ? undefined : { coalesceKey: options.coalesceKey },
-  );
-}
-
-/**
- * The same, one level down.
- *
- * Its own function rather than a path walk, because a walk would have to write
- * through `Record<string, unknown>` and lose the typing this exists to keep:
- * `field` names a real uniform of the sky, and the compiler says so.
- */
-export function setSkyField<K extends keyof SceneDoc['environment']['sky']>(
-  documents: DocumentsService,
-  field: K,
-  value: unknown,
-  options?: { coalesceKey?: string },
-): void {
-  documents.mutate(
-    'Edit sky',
-    (scene) => {
-      scene.environment.sky = { ...scene.environment.sky, [field]: value };
-    },
-    options?.coalesceKey === undefined ? undefined : { coalesceKey: options.coalesceKey },
-  );
-}
-
 /**
  * The name inside the document, which is a copy of the file's.
  *
@@ -623,8 +602,10 @@ export function setSceneName(documents: DocumentsService, name: string): void {
 
 export function duplicateSelection(documents: DocumentsService, registries: CoreRegistries, selection: Selection): void {
   // Same reason as `deleteSelection`: a copy of something a prefab produced has
-  // nowhere in the document to live.
-  const ids = selection.documentOnly();
+  // nowhere in the document to live. And only the tops: a child selected with its
+  // parent is copied with it, and once more beside the original it would be the
+  // one the copies name.
+  const ids = selection.roots().filter((id) => splitInstancedId(id) === null);
   if (ids.length === 0) return;
   const created: EntityId[] = [];
   // The names in use, read once from the document itself. Every root used to
@@ -655,7 +636,7 @@ export function duplicateSelection(documents: DocumentsService, registries: Core
       // What was not copied keeps the original, as Unity's Duplicate does.
       for (const copyId of renamed.values()) {
         const components = renameEntityReferences(registries, componentsOf(registries, scene, copyId), (id) =>
-          renamed.get(id),
+          renamedId(renamed, id),
         );
         setComponentsOf(scene, copyId, components);
       }

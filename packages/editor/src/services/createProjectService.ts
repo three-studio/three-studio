@@ -5,13 +5,12 @@ import {
   formatDiagnostics,
   sameData,
   serializeScene,
-  type AssetEntry,
   type ProjectContents,
   type RefusedFile,
   type SceneId,
 } from '@three-studio/core';
-import { SCRIPT_CHANNELS, callHost, type StudioBridge } from '@three-studio/host-api';
-import { AssetCache, scriptTypings, type RuntimeRegistries } from '@three-studio/runtime';
+import type { StudioBridge } from '@three-studio/host-api';
+import { AssetCache, type RuntimeRegistries } from '@three-studio/runtime';
 import { createStore } from 'zustand';
 import { ipcErrorMessage } from '../commands/ipcError';
 import { reportBrokenReferences } from '../state/brokenReport';
@@ -22,7 +21,6 @@ import { selectSceneUnsaved, type DocumentsService } from './documents';
 import type { NotificationsService } from './notifications';
 import type { PlayService } from './play';
 import { selectSceneName, type ProjectService, type ProjectState } from './project';
-import type { ScriptsService } from './scripts';
 import type { SettingsService } from './settings';
 
 const MEBIBYTE = 1024 * 1024;
@@ -48,7 +46,6 @@ export function createProjectService(
   host: StudioBridge,
   {
     assets,
-    scripts,
     notifications,
     documents,
     dialogs,
@@ -57,7 +54,6 @@ export function createProjectService(
   }: {
     readonly settings: SettingsService;
     readonly assets: AssetsService;
-    readonly scripts: ScriptsService;
     readonly notifications: NotificationsService;
     readonly documents: DocumentsService;
     readonly dialogs: DialogsService;
@@ -94,21 +90,6 @@ export function createProjectService(
       cache.setIdleBudgetBytes(idleBudgetBytes());
     }
   });
-
-  /** The scripts the last build was asked for, each the entry the assets then held. */
-  let built: readonly AssetEntry[] = [];
-  /**
-   * Compiles the scripts when one came, changed, moved or went, whoever did it:
-   * the Inspector draws a script's declared properties from its compiled class,
-   * so a field declared in another program shows without a Play. An entry
-   * nothing changed is the same object, so this compares no contents.
-   */
-  const buildScripts = (): void => {
-    const listed = assets.byKind('script');
-    if (listed.length === built.length && listed.every((entry, at) => entry === built[at])) return;
-    built = listed;
-    void scripts.build();
-  };
 
   /** The scenes the project lists as unreadable, and every file this window has named as one, as it then was. */
   let refusedScenes: readonly RefusedFile[] = [];
@@ -156,12 +137,9 @@ export function createProjectService(
   /** What follows the assets from the moment the project's are read. */
   const followAssets = (): void => {
     following = true;
-    buildScripts();
     nameRefusals();
     assets.store.subscribe((now, before) => {
-      if (now.manifest === before.manifest && now.libraries === before.libraries) return;
-      buildScripts();
-      nameRefusals();
+      if (now.manifest !== before.manifest || now.libraries !== before.libraries) nameRefusals();
     });
   };
 
@@ -185,7 +163,7 @@ export function createProjectService(
 
     adopt(opened) {
       // Decoded here rather than in the main process keeps the scene format
-      // owned entirely by @three-studio/core, which the web export also uses.
+      // owned entirely by @three-studio/core, which the web build also uses.
       const decoded = decodeScene(registries, opened.sceneJson);
       if (!decoded.ok) {
         // Nothing of the project is taken on: the window has no scene to show,
@@ -194,19 +172,12 @@ export function createProjectService(
         return;
       }
       documents.load(decoded.value);
-      // Chained rather than fired and forgotten: the reports ask what the
-      // project holds, and asking before the manifest lands calls every asset
-      // missing — and knows of no prefab it refused.
+      // Chained rather than fired and forgotten: asked before the manifest
+      // lands, nothing is known of a prefab the project refused.
       refusedScenes = opened.refusedScenes;
-      void assets.refresh().then(() => {
-        reportBrokenReferences(registries, documents, assets.store.getState().manifest);
-        followAssets();
-      });
-      // The scripts' typings, for an editor of the author's own, written from
-      // these registries: the main process activates no runtime part, and cannot
-      // know what a module gives scripts. An aid and not the project: one that
-      // cannot be written leaves the project open, as it always did.
-      void callHost(host, SCRIPT_CHANNELS.writeTypings, scriptTypings(registries)).catch(() => undefined);
+      const listed = assets.refresh();
+      void reportBrokenReferences(registries, { documents, assets });
+      void listed.then(followAssets);
       settings.adoptProject(opened.project.settings);
       set({
         summary: opened.summary,
@@ -277,7 +248,7 @@ export function createProjectService(
         documents.load(decoded.value);
         showInAddress(sceneId);
         set({ sceneId, scenePath: target.path });
-        reportBrokenReferences(registries, documents, assets.store.getState().manifest);
+        void reportBrokenReferences(registries, { documents, assets });
       } catch (cause) {
         notifications.push({ kind: 'error', title: 'Could not open the scene', description: ipcErrorMessage(cause) });
       }

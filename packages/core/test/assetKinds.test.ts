@@ -1,19 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ASSET_META_VERSION,
-  assertDefined,
-  createAssetId,
-  decodeAssetMeta,
-  decodeAssetSettings,
-  defineAssetKind,
-  modelFormat,
-  modelKind,
-  materialKind,
-  prefabKind,
-  textureKind,
-  type Decoded,
-} from '../src/index';
+import { assertDefined } from '../src/assert';
+import { defineAssetKind } from '../src/assets/kindDefinition';
+import { prefabKind, textureKind } from '../src/assets/kinds';
+import { ASSET_META_VERSION } from '../src/assets/schema';
+import { decodeAssetMeta, decodeAssetSettings } from '../src/assets/sidecar';
+import type { Decoded } from '../src/decoded';
+import { createAssetId } from '../src/ids';
 import { createCoreRegistries } from '../src/registries';
+import * as samples from '../../../test/samples/core';
 import { builtInRegistries } from './registries';
 
 /*
@@ -51,27 +45,19 @@ describe('the kernel’s asset kinds', () => {
 
   it('hands out a new object each time', () => {
     expect(textureKind.create()).not.toBe(textureKind.create());
-    expect(modelKind.create().format).not.toBe(modelKind.create().format);
   });
 
   it('refuses a field missing, one extra, one of the wrong kind, and another kind’s settings, each at its path', () => {
     const { anisotropy: _anisotropy, ...without } = textureKind.create();
     expect(faults(textureKind.decode(without, ['settings']))).toEqual(['settings.anisotropy: is missing']);
     expect(faults(textureKind.decode({ ...textureKind.create(), sharpen: true }, ['settings']))).toEqual([
-      'settings.sharpen: is no field this build reads',
+      'settings.sharpen: is no field this version reads',
     ]);
     expect(faults(textureKind.decode({ ...textureKind.create(), wrap: 'tile' }, ['settings']))).toEqual([
       'settings.wrap: expected one of "repeat", "clamp", "mirror", found "tile"',
     ]);
-    expect(faults(textureKind.decode(modelKind.create(), ['settings']))).toEqual(['settings.kind: expected "texture", found "model"']);
-  });
-
-  it('reads a model’s format as a union under `format`', () => {
-    const fbx = { ...modelKind.create(), format: modelFormat('fbx') };
-    expect(modelKind.decode(fbx, [])).toEqual({ ok: true, value: fbx });
-    expect(faults(modelKind.decode({ ...fbx, format: { kind: 'fbx', importCameras: true } }, []))).toEqual([
-      'format.collisionMeshes: is missing',
-      'format.importCameras: is no field this build reads',
+    expect(faults(textureKind.decode(samples.signalKind.create(), ['settings']))).toEqual([
+      'settings.kind: expected "texture", found "sample.signal"',
     ]);
   });
 
@@ -90,6 +76,7 @@ describe('the kernel’s asset kinds', () => {
         version: 1,
         label: 'Broken',
         plural: 'Broken',
+        order: 10,
         settings: { size: { type: 'number', label: 'Size', default: 1, shownWhen: { field: 'none', equals: true } } },
       }),
     ).toThrow(/contradicts itself/);
@@ -117,18 +104,20 @@ describe('a sidecar', () => {
 
   it('refuses another envelope in one line, before anything else in it is read', () => {
     expect(faults(decodeAssetMeta(registries, sidecar({}, { version: 3 })))).toEqual([
-      `version: written in format 3; this build reads format ${ASSET_META_VERSION} and does not convert it`,
+      `version: written in format 3; this version reads format ${ASSET_META_VERSION} and does not convert it`,
     ]);
   });
 
   it('refuses another kind version, named', () => {
     expect(faults(decodeAssetMeta(registries, sidecar(textureKind.create(), { kindVersion: 2 })))).toEqual([
-      'kindVersion: the "texture" kind written at version 2; this build reads version 1 and does not convert it',
+      'kindVersion: the "texture" kind written at version 2; this version reads version 1 and does not convert it',
     ]);
   });
 
   it('refuses settings of another kind than its own, and fills nothing', () => {
-    expect(faults(decodeAssetMeta(registries, sidecar(modelKind.create())))).toEqual(['settings.kind: expected "texture", found "model"']);
+    expect(faults(decodeAssetMeta(registries, sidecar(samples.signalKind.create())))).toEqual([
+      'settings.kind: expected "texture", found "sample.signal"',
+    ]);
     expect(faults(decodeAssetMeta(registries, sidecar({ kind: 'texture' })))).toContain('settings.colorSpace: is missing');
   });
 
@@ -143,14 +132,12 @@ describe('a sidecar', () => {
   });
 });
 
-describe('the kernel’s library kinds', () => {
-  it('are three, and the material ones hold values a component’s object may be filled by', () => {
-    expect(registries.assetKinds.values().flatMap(({ id, library }) => (library === undefined ? [] : [[id, library.suffix]]))).toEqual([
-      ['material', '.material.json'],
-      ['physicsMaterial', '.physics-material.json'],
-      ['prefab', '.prefab.json'],
-    ]);
-    expect(materialKind.library?.values).toBeDefined();
+describe('a kind whose assets are documents', () => {
+  it('says how a file holds one, and the values a component’s object may be filled by: a prefab’s holds none', () => {
+    expect(textureKind.library).toBeUndefined();
+    expect(samples.tuningKind.library?.suffix).toBe('.tuning.json');
+    expect(samples.tuningKind.library?.values).toBeDefined();
+    expect(prefabKind.library?.suffix).toBe('.prefab.json');
     expect(prefabKind.library?.values).toBeUndefined();
   });
 });

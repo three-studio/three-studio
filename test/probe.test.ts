@@ -1,28 +1,39 @@
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ASSET_META_VERSION,
-  BUILD_LAYOUT,
   activateCore,
   assertDefined,
   assetKindForFile,
-  buildProfiles,
   createAssetId,
   createEmptyScene,
+  createNewScene,
+  createStarterScene,
   decodeAssetMeta,
+  decodeScene,
   defaultSettings,
   documentsOf,
   emptyManifest,
+  insertEntity,
+  serializeScene,
+  unwrap,
   writeDocument,
   type AssetEntry,
+  type AssetId,
+  type AssetKind,
+  type AssetSettings,
+  type EntityTemplate,
+  type Libraries,
+  type SceneDoc,
   createEntity,
-  createMeshEntity,
   fixedId,
+  hasComponent,
   noOverrides,
   readSettings,
+  removeSubtree,
   renderingShadows,
   writeSettings,
 } from '@three-studio/core';
@@ -35,29 +46,36 @@ import {
   createEditorRegistries,
   defineCommand,
   type EditorRegistries,
+  type EditorServices,
 } from '@three-studio/editor';
 import { callHost, listenHost } from '@three-studio/host-api';
-import { createProject, type BackendRegistries } from '@three-studio/project';
+import { createProject, type BackendRegistries, type GameAsset, type GameBundle, type GameScene } from '@three-studio/project';
 import type { MenuEntry } from '@three-studio/ui';
-import { AssetCache, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime } from '@three-studio/runtime';
+import { AssetCache, Game, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime, loadBundles } from '@three-studio/runtime';
 import { createElement, isValidElement, type ReactNode } from 'react';
-import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
+import { Color, Group, PerspectiveCamera, Vector3 } from 'three/webgpu';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { builtInRegistries as backendRegistries } from '../apps/desktop/test/registries';
-import { readBuild } from '../apps/web-template/src/manifest';
+import { readBuild, readManifest } from '../apps/player/src/manifest';
 import { contextFor, currentContext } from '../packages/editor/src/commands/command';
 import { addEntity } from '../packages/editor/src/commands/sceneCommands';
+import { startServices } from '../packages/editor/src/services/startServices';
+import { contributedStores, watchServices } from '../packages/editor/src/services/services';
 import { paletteEntries } from '../packages/editor/src/shell/palette';
 import { PanelContext, panelOptions } from '../packages/editor/src/shell/panel';
 import { commandSnapshot, toolbarItems } from '../packages/editor/src/shell/toolbars';
-import { builtInRegistries } from '../packages/editor/test/registries';
+import { builtInRegistries, sampledRegistries } from '../packages/editor/test/registries';
+import { editViewOf, played } from '../packages/editor/test/editRig';
+import { CENTRE, RECT } from '../packages/editor/test/overlayRig';
+import { Picker } from '../packages/editor/src/viewport/Picker';
 import { GameOverlays } from '../packages/editor/src/viewport/worldOverlays';
 import { viewState } from '../packages/editor/src/viewport/viewState';
 import { StageContext } from '../packages/editor/src/panels/stage';
-import { withoutPhysics } from '../packages/runtime/test/registries';
+import { ServicesContext } from '../packages/editor/src/servicesContext';
 import { assetsHost, captureConsole, testHost, testServices } from '../packages/editor/test/services';
-import { sceneWith } from '../packages/core/test/fixtures';
+import { held, sceneWith } from '../packages/core/test/fixtures';
+import { sceneRows } from '../packages/editor/src/inspector/scenePane';
 import { buildRows } from '../packages/editor/src/panels/hierarchyRows';
 import {
   decorateRow,
@@ -67,33 +85,49 @@ import {
 } from '../packages/editor/src/panels/hierarchyContributions';
 import {
   BrushOptions,
-  FlagButton,
   PROBE_MENU,
   activate,
   brush,
   flag,
   lockButton,
   lockRow,
+  openShelf,
   ping,
-  probeOf,
+  probeService,
   ProbeStage,
   ProbeStatus,
   probeOverlay,
   probePanel,
+  shelfDialog,
   toggleProbeOverlay,
   writeHello,
 } from './probe/editor';
 import { activate as activateProbeBackend } from './probe/backend';
-import { noteWritten, writeNote } from './probe/host-api';
-import { activate as activateProbeCore, probeLevel, probeMarks, probeNoteKind } from './probe/core';
+import { noteWritten, pickShelf, shelfRead, writeNote } from './probe/host-api';
+import {
+  activate as activateProbeCore,
+  probeCueKind,
+  probeBuoyType,
+  probeDuskType,
+  probeLevel,
+  probeMarks,
+  probeNoteKind,
+  probeRehearsal,
+  probeSignType,
+  probeTapeKind,
+  type ProbeSign,
+} from './probe/core';
 import { probeNoteView } from './probe/editor';
+import { activate as activateProbeRuntime } from './probe/runtime';
 import { placeAsset } from '../packages/editor/src/commands/placeEntity';
 import { deriveRows } from '../packages/editor/src/inspector/derivePane';
 import { assetFace } from '../packages/editor/src/panels/project/face';
 import { selectSelection } from '../packages/editor/src/services/documents';
 import { seed } from '../packages/editor/test/services';
 import { specifiersIn } from './specifiers';
+import { commandLine } from './samples/commandLine';
 import { openStudio } from './studio';
+import { shownDialog } from '../packages/editor/src/shell/DialogHost';
 import { Contained } from '../packages/editor/src/shell/Contained';
 import { settingRow } from '../packages/editor/src/shell/SettingsDialog';
 import { draftOf } from '../packages/editor/src/settings/draft';
@@ -113,9 +147,23 @@ function withProbe(): EditorRegistries {
   activateEditor(registries);
   // Each part after the kernel's of its layer, as a root activates a module.
   activateProbeCore(registries);
+  activateProbeRuntime(registries);
   activate(registries);
   return registries;
 }
+
+/** A note that says this, and names no tape. */
+const saying = (text: string) => ({ text, tapeId: null });
+
+/** An asset as the project lists it, its file at this path. */
+function entryOf(id: AssetId, path: string, settings: AssetSettings): AssetEntry {
+  const [, folder = '', file = ''] = path.split('/');
+  const [name = ''] = file.split('.');
+  return { id, name, kind: settings.kind, path, folder, sizeBytes: 1, modifiedAt: 1, importedAt: 1, hash: 'h', settings, importedPath: null };
+}
+
+/** What the probe's service holds in a window. */
+const probeIn = (services: EditorServices) => probeService.of(services).store.getState();
 
 /** The main's registries as its root fills them: the kernel's, then the probe's core and backend parts. */
 function mainWithProbe(): BackendRegistries {
@@ -146,7 +194,8 @@ describe('the probe', () => {
     const allowed = {
       core: ['@three-studio/core'],
       'host-api': ['@three-studio/core', '@three-studio/host-api'],
-      editor: ['@three-studio/core', '@three-studio/host-api', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu', './core', './host-api'],
+      runtime: ['@three-studio/core', '@three-studio/runtime', 'three/webgpu', './core'],
+      editor: ['@three-studio/core', '@three-studio/host-api', '@three-studio/editor', 'lucide-react', 'react', 'three/webgpu', 'zustand', './core', './host-api', './runtime'],
       backend: ['@three-studio/core', '@three-studio/project', 'node:fs/promises', 'node:path', './core', './host-api'],
     };
     for (const [part, entries] of Object.entries(allowed)) {
@@ -163,7 +212,7 @@ describe('a module command', () => {
 
     const kernel = builtInRegistries();
     const alone = paletteEntries(kernel, currentContext(kernel, testServices({ registries: kernel })));
-    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag', 'probe.toggleOverlay', 'probe.lock', 'probe.writeHello']);
+    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag', 'probe.toggleOverlay', 'probe.lock', 'probe.writeHello', 'probe.openShelf']);
   });
 
   it('runs on the key it declares, through the window’s table, counted in its own state', () => {
@@ -178,9 +227,9 @@ describe('a module command', () => {
     const command = id === null ? undefined : registries.commands.get(id);
     command?.run(currentContext(registries, services));
 
-    expect(probeOf(services).pings).toBe(1);
+    expect(probeIn(services).pings).toBe(1);
     // The state is the window's: another window's probe has pinged nothing.
-    expect(probeOf(testServices({ registries })).pings).toBe(0);
+    expect(probeIn(testServices({ registries })).pings).toBe(0);
     expect(services.shortcuts.hint(ping.id)).toBe('F7');
   });
 
@@ -225,6 +274,22 @@ describe('a module command’s keys', () => {
   });
 });
 
+describe('a module’s dialog', () => {
+  it('is handed over whole by the command that opens it, and drawn contained, with the window’s services', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+
+    openShelf.run(currentContext(registries, services));
+
+    const { dialog } = services.ui.store.getState();
+    expect(dialog).toBe(shelfDialog);
+    const element = shownDialog(dialog, services.ui.closeDialog);
+    if (!isValidElement<{ contribution: unknown }>(element)) throw new Error('no element');
+    expect(element.props.contribution).toEqual({ kind: 'dialog', id: 'probe.shelf' });
+    expect(renderToStaticMarkup(createElement(ServicesContext.Provider, { value: services }, element))).toContain('No shelf yet');
+  });
+});
+
 describe('a module’s menus', () => {
   const labels = (menu: readonly MenuEntry[]): string[] => menu.map((entry) => entry?.label ?? '─');
 
@@ -264,8 +329,8 @@ describe('a module’s menus', () => {
   it('adds a section to a Hierarchy row, asked whether it applies', () => {
     const registries = withProbe();
     const services = testServices({ registries });
-    const one = addEntity(services.documents, createMeshEntity('box'));
-    const two = addEntity(services.documents, createMeshEntity('sphere'));
+    const one = addEntity(services.documents, createEntity('One'));
+    const two = addEntity(services.documents, createEntity('Two'));
 
     const row = (ids: readonly typeof one[]) => labels(buildMenu(registries, HIERARCHY_ROW_MENU, contextFor(registries, services, ids)));
     expect(row([one]).slice(-2)).toEqual(['─', 'Probe: Flag']);
@@ -281,7 +346,7 @@ describe('a module’s menus', () => {
     expect(flagRow()?.checked).toBe(false);
 
     flagRow()?.onSelect?.();
-    expect(probeOf(services).flagged).toBe(true);
+    expect(probeIn(services).flagged).toBe(true);
     expect(flagRow()?.checked).toBe(true);
     const listed = paletteEntries(registries, currentContext(registries, services)).find((entry) => entry.id === flag.id);
     expect(listed?.checked).toBe(true);
@@ -289,7 +354,7 @@ describe('a module’s menus', () => {
 });
 
 describe('a module’s toolbar items', () => {
-  it('places a command’s button and a control of its own among the kernel’s, by order', () => {
+  it('places a command’s button among the kernel’s, by order, and in the Project panel’s bar', () => {
     const registries = withProbe();
     expect(toolbarItems(registries, 'edit.view').map((item) => item.id)).toEqual([
       'gizmos',
@@ -298,9 +363,25 @@ describe('a module’s toolbar items', () => {
       'animate',
       'edit.stats',
     ]);
-    const end = toolbarItems(registries, 'main.end');
-    expect(end.map((item) => item.id)).toEqual(['backend', 'layouts', 'probe.flag']);
-    expect(end.at(-1)?.show).toEqual({ component: FlagButton });
+    expect(toolbarItems(registries, 'main.end').map((item) => item.id)).toEqual(['backend', 'layouts', 'probe.flag']);
+    // Beside what else makes an asset, and in the palette as each is.
+    const makes = ['newFolder', 'probe.writeHello'];
+    expect(toolbarItems(registries, 'project.create').map((item) => item.id)).toEqual(makes);
+    const listed = paletteEntries(registries, currentContext(registries, testServices({ registries }))).map((entry) => entry.id);
+    expect(listed).toEqual(expect.arrayContaining(makes));
+  });
+
+  it('has its service listen to the window while it is mounted, and no longer', () => {
+    const registries = sampledRegistries();
+    activateProbeCore(registries);
+    activate(registries);
+    const services = testServices({ registries });
+    expect(probeIn(services).listening).toBe(false);
+
+    const stop = startServices(registries, services);
+    expect(probeIn(services).listening).toBe(true);
+    stop();
+    expect(probeIn(services).listening).toBe(false);
   });
 
   it('shows its command’s answers on its button, which move when the command runs', () => {
@@ -310,7 +391,12 @@ describe('a module’s toolbar items', () => {
     const before = snapshot();
     expect(before).toBe(['Probe: Flag', true, false, false].join('\n'));
 
+    // As the button follows the window: the state is the probe's service's, which
+    // the kernel knows by its store alone.
+    const asked = vi.fn();
+    onTestFinished(watchServices(services, asked));
     flag.run(currentContext(registries, services));
+    expect(asked).toHaveBeenCalledTimes(1);
     expect(snapshot()).toBe(['Probe: Flag', true, false, true].join('\n'));
   });
 });
@@ -387,8 +473,9 @@ describe('a module’s viewport tool', () => {
     const registries = withProbe();
     const services = testServices({ registries });
     const drawing = new Group();
+    const camera = new PerspectiveCamera();
     const view = {
-      camera: new PerspectiveCamera(),
+      camera,
       setGizmo: () => {},
       pick: () => null,
       hit: (pointer: { clientX: number }) =>
@@ -427,7 +514,7 @@ describe('a module’s viewport tool', () => {
     // A hover after the release adds nothing.
     handlers.move?.(at(40));
 
-    expect(probeOf(services).strokes).toEqual([3]);
+    expect(probeIn(services).strokes).toEqual([3]);
   });
 
   it('is picked by its key, by position, beside the kernel’s', () => {
@@ -447,12 +534,12 @@ describe('a module’s viewport tool', () => {
 });
 
 describe('a module’s overlay over the game', () => {
-  /** A world running the window's registries without physics: what the probe's overlay is drawn over. */
+  /** A world running the window's registries: what the probe's overlay is drawn over. */
   async function running(registries: EditorRegistries): Promise<World> {
     const world = await World.play({
       time: new StudioTime(),
       document: createEmptyScene(),
-      registries: withoutPhysics(registries),
+      registries,
       assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
       settings: noOverrides(),
     });
@@ -478,12 +565,8 @@ describe('a module’s overlay over the game', () => {
     expect(drawn?.children.filter((root) => root.visible).map((root) => root.name)).toEqual(['Probe overlay']);
   });
 
-  it('puts its toggle on the play bar, after the kernel’s Physics and Stats', () => {
-    expect(toolbarItems(withProbe(), 'play.view').map((item) => item.id)).toEqual([
-      'physics',
-      'play.stats',
-      'probe.overlay',
-    ]);
+  it('puts its toggle on the play bar, after the kernel’s Stats', () => {
+    expect(toolbarItems(withProbe(), 'play.view').map((item) => item.id)).toEqual(['play.stats', 'probe.overlay']);
   });
 });
 
@@ -520,7 +603,11 @@ describe('a module’s marks and buttons on the Hierarchy’s rows', () => {
     expect(registries.rowButtons.values().map(({ id }) => id)).toEqual(['visibility', 'delete', 'probe.lock']);
     expect(rowButtonResting(lockButton, row('Lamp'), context)).toBeNull();
 
+    // What the Hierarchy asks its rows again for.
+    const asked = vi.fn();
+    for (const store of contributedStores(services)) onTestFinished(store.subscribe(asked));
     lockRow.run(contextFor(registries, services, [row('Lamp').entity.id]));
+    expect(asked).toHaveBeenCalledTimes(1);
     expect(rowButtonResting(lockButton, row('Lamp'), context)).toBe(lockButton.shows?.icon);
     expect(rowButtonLabel(lockButton, row('Lamp'), context)).toBe('Unlock');
     expect(rowButtonResting(lockButton, row('Probe'), context)).toBeNull();
@@ -541,6 +628,218 @@ describe('a module’s marks and buttons on the Hierarchy’s rows', () => {
     expect(decorateRow(decorations, row('Probe'), context)).toEqual({ problems: ['Probed'] });
     expect(decorateRow(decorations, row('Lamp'), context)).toBeNull();
     expect(lines().filter((line) => line.includes('probe.faulty'))).toHaveLength(1);
+  });
+});
+
+describe('a module where a world runs', () => {
+  const TAPE = createAssetId();
+
+  /** A game whose one scene holds this sign, the tape a file its page serves, handed these bundles. */
+  async function playing(sign: EntityTemplate, libraries: Libraries = new Map(), bundles?: ReadonlyMap<AssetKind, unknown>) {
+    const registries = withProbe();
+    const assets = new AssetCache(registries, {
+      resolver: {
+        url: (id) => (id === TAPE ? 'data:,two%20words' : null),
+        settings: (id) => (id === TAPE ? probeTapeKind.create() : null),
+      },
+      idleBudgetBytes: 0,
+    });
+    const game = new Game({
+      time: new StudioTime(),
+      source: { read: () => Promise.reject(new Error('it has one scene')) },
+      registries,
+      libraries,
+      bundles,
+      assets,
+      settings: noOverrides(),
+    });
+    onTestFinished(() => game.dispose());
+    const fetched = vi.spyOn(globalThis, 'fetch');
+    onTestFinished(() => fetched.mockRestore());
+
+    await game.start('Entry', sceneWith([sign]));
+    const world = assertDefined(game.world, 'the game’s world');
+    return { game, world, assets, fetched, object: assertDefined(world.binder.getObject(sign.entity.id), 'the sign') };
+  }
+
+  it('has its files read by its own loader, held by its behaviour, and forgotten once nothing names them', async () => {
+    const sign = createEntity('Sign', [{ ...probeSignType.create(), tapeId: TAPE }]);
+    const { game, world, assets, fetched, object } = await playing(sign);
+
+    await vi.waitFor(() => expect(object.userData['says']).toBe('two words'));
+    game.update(0.5);
+    expect(object.rotation.y).toBeCloseTo(0.5);
+    // The scene that names it, and the sign: one file, read once.
+    expect(assets.stats).toMatchObject({ entries: 1, held: 2 });
+    expect(fetched).toHaveBeenCalledTimes(1);
+
+    world.destroy(sign.entity.id);
+    game.update(0);
+    expect(assets.stats).toMatchObject({ entries: 1, held: 1 });
+    game.dispose();
+    expect(assets.stats).toEqual({ entries: 0, held: 0, idleBytes: 0 });
+  });
+
+  it('reads its documents from the libraries its world was handed, and has the file one names held with the scene', async () => {
+    const NOTE = createAssetId();
+    const notes = new Map([held(probeNoteKind, new Map([[NOTE, { text: 'Listen', tapeId: TAPE }]]))]);
+    const { assets, object } = await playing(createEntity('Sign', [{ ...probeSignType.create(), noteId: NOTE }]), notes);
+
+    await vi.waitFor(() => expect(object.userData['says']).toBe('two words'));
+    // The scene, which reaches the tape through the note, and the sign.
+    expect(assets.stats).toMatchObject({ entries: 1, held: 2 });
+  });
+
+  it('reads the one file its kind ships as, loaded by its own part, from the bundles its world was handed', async () => {
+    const CUE = createAssetId();
+    const cues = `data:,${encodeURIComponent(JSON.stringify({ [CUE]: 'on stage' }))}`;
+    const bundles = await loadBundles(withProbe(), { 'probe.cue': 'probe-cues.json' }, () => cues);
+
+    const { object } = await playing(createEntity('Sign', [{ ...probeSignType.create(), cueId: CUE }]), new Map(), bundles);
+
+    expect(object.userData['says']).toBe('on stage');
+  });
+
+  it('is what Play waits for: its window’s service hands the game its bundle, then refuses it', async () => {
+    const CUE = createAssetId();
+    const registries = withProbe();
+    const services = testServices({ registries });
+    const cue = entryOf(CUE, 'assets/probe-cues/Entrance.cue', probeCueKind.create());
+    seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [cue] } });
+    const served = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('on stage'));
+    onTestFinished(() => served.mockRestore());
+    // The probe's answer alone: the window's other services have none to give Play here.
+    const asked = async () =>
+      (await Promise.all(services.contributed.map((service) => service.beforePlay?.()))).filter((given) => given !== undefined);
+
+    const [answer] = await asked();
+    if (answer?.ok !== true) throw new Error('the probe refused');
+    served.mockRestore();
+    const sign = createEntity('Sign', [{ ...probeSignType.create(), cueId: CUE }]);
+    const { object } = await playing(sign, new Map(), new Map([[answer.kind, answer.bundle]]));
+    expect(object.userData['says']).toBe('on stage');
+
+    flag.run(currentContext(registries, services));
+    expect(await asked()).toEqual([{ ok: false, title: 'The probe is flagged', description: 'Take its flag off to play.' }]);
+  });
+
+  it('runs its behaviour at the order it declares, ahead of those it registered after', () => {
+    const registries = sampledRegistries();
+    activateProbeCore(registries);
+    activateProbeRuntime(registries);
+    expect(registries.behaviours.values().map(({ id }) => id)).toEqual(['probeSign', 'sample.runner', 'sample.beacon']);
+  });
+});
+
+describe('a module that draws', () => {
+  const buoy = createEntity('Buoy', [{ ...probeBuoyType.create(), color: '#0088ff', haze: 0.2 }]);
+  buoy.entity.transform.position = [3, 2, 0];
+  const scene = sceneWith([buoy]);
+
+  /** The scene in a world of the window's, its edit view's or the game's, and how each is moved, emptied and drawn. */
+  const VIEWS = {
+    async 'the edit view'() {
+      const registries = withProbe();
+      const services = testServices({ registries });
+      services.documents.load(scene);
+      const { projection, follow } = editViewOf(registries, services);
+      onTestFinished(() => projection.world.dispose());
+      const edit = async (change: (draft: SceneDoc) => void) => {
+        services.documents.mutate('Change', change);
+        await follow();
+      };
+      return {
+        world: projection.world,
+        move: (x: number) => edit((draft) => void (assertDefined(draft.entities.get(buoy.entity.id), 'the buoy').transform.position = [x, 2, 0])),
+        remove: () => edit((draft) => void removeSubtree(draft, buoy.entity.id)),
+      };
+    },
+    async Play() {
+      const registries = withProbe();
+      const assets = new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 });
+      const world = await played(scene, { registries, assets, libraries: new Map(), settings: noOverrides() });
+      return {
+        world,
+        // As a script does: the object itself, never the document.
+        move: async (x: number) => void assertDefined(world.binder.getObject(buoy.entity.id), 'the buoy').position.setX(x),
+        remove: async () => {
+          world.destroy(buoy.entity.id);
+          world.frame(1 / 60);
+        },
+      };
+    },
+  };
+
+  it.each(['the edit view', 'Play'] as const)('is drawn in %s with the ring that follows it and the fog it claims, all three gone with it', async (view) => {
+    const { world, move, remove } = await VIEWS[view]();
+    const ring = () => world.binder.root.getObjectByName('Probe wave');
+    const under = () => ring()?.getWorldPosition(new Vector3()).toArray();
+
+    world.prepareDraw();
+    expect(world.scene.fog).toMatchObject({ density: 0.2, color: new Color('#0088ff') });
+    expect(under()).toEqual([3, 0, 0]);
+
+    await move(5);
+    world.prepareDraw();
+    expect(under()).toEqual([5, 0, 0]);
+
+    // A click on the ring, seen from right above its edge, is one on the buoy.
+    const above = new PerspectiveCamera();
+    above.position.set(5.7, 1, 0);
+    above.lookAt(5.7, 0, 0);
+    above.updateMatrixWorld();
+    expect(new Picker(world.binder).pick(CENTRE.x, CENTRE.y, RECT, above)).toBe(buoy.entity.id);
+
+    await remove();
+    world.prepareDraw();
+    expect(ring()).toBeUndefined();
+    expect(world.scene.fog).toBeNull();
+  });
+});
+
+describe('a module’s type of which a scene draws one', () => {
+  const dusk = (name: string, color: string): EntityTemplate => createEntity(name, [{ ...probeDuskType.create(), color }]);
+
+  it('comes with every new scene, a project’s first and the others, after what the kernel’s parts start them with', () => {
+    const registries = withProbe();
+    for (const scene of [createStarterScene(registries), createNewScene(registries, 'Level')]) {
+      expect(scene.rootOrder.map((id) => scene.entities.get(id)?.name).at(-1)).toBe('Dusk');
+      expect(hasComponent(scene, assertDefined(scene.rootOrder.at(-1), 'its last entity'), probeDuskType.id)).toBe(true);
+    }
+    // A prefab's stage and a world start empty all the same.
+    expect(createEmptyScene().entities.size).toBe(0);
+  });
+
+  it('is named by the Inspector with nothing selected, by the entity that holds the one drawn, or offered', () => {
+    const registries = withProbe();
+    const { documents } = testServices({ registries });
+    const row = () => assertDefined(sceneRows(registries, documents).find(({ label }) => label === 'Probe Dusk'), 'its row');
+    documents.load(sceneWith([createEntity('Hill')]));
+    expect(row().title).toBe('Add');
+
+    row().run();
+    expect(row().title).toBe('Probe Dusk');
+    documents.select([]);
+    row().run();
+    expect(documents.selection().entities().map(({ name }) => name)).toEqual(['Probe Dusk']);
+  });
+
+  it('is drawn behind the scene: the first of the Hierarchy that is shown, told when it is', async () => {
+    const registries = withProbe();
+    const [near, far] = [dusk('Near', '#ff0000'), dusk('Far', '#0000ff')];
+    const assets = new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 });
+    const world = await played(sceneWith([near, far]), { registries, assets, libraries: new Map(), settings: noOverrides() });
+    /** The colour behind, and which of the two was told that it is there. */
+    const behind = () => {
+      world.prepareDraw();
+      const told = [near, far].filter(({ entity: { id } }) => world.binder.getObject(id)?.children.some(({ userData }) => userData['behind']));
+      return [world.scene.background, ...told.map(({ entity }) => entity.name)];
+    };
+    expect(behind()).toEqual([new Color('#ff0000'), 'Near']);
+
+    world.destroy(near.entity.id);
+    world.frame(1 / 60);
+    expect(behind()).toEqual([new Color('#0000ff'), 'Far']);
   });
 });
 
@@ -565,9 +864,20 @@ describe('a module’s settings', () => {
     expect(JSON.stringify(written.ok ? written.value : null)).toBe(JSON.stringify({ 'probe.level': 7, 'probe.marks': ['a', 'b'] }));
   });
 
-  it('get a page after the kernel’s Physics: the level a derived row, the marks the probe’s drawer, contained', () => {
+  it('are asked what their value names that the project lacks, which a check says in the setting’s own words', async () => {
+    const { project, run } = await commandLine(mainWithProbe());
+    expect((await run('check', project.path)).status).toBe(0);
+    await project.setSettings({ [probeRehearsal.id]: fixedId('scene', 'cut') });
+
+    const { status, printed } = await run('check', project.path);
+
+    expect(status).toBe(1);
+    expect(printed.join('\n')).toMatch(/cut.*as the one the probe rehearses/);
+  });
+
+  it('get a page after the kernel’s Rendering: the level a derived row, the marks the probe’s drawer, contained', () => {
     const pages = settingsPages(withProbe());
-    expect(pages.map((page) => page.label)).toEqual(['Project', 'Rendering', 'Physics', 'Probe', 'Editor', 'Devices', 'Shortcuts']);
+    expect(pages.map((page) => page.label)).toEqual(['Project', 'Rendering', 'Probe', 'Editor', 'Shortcuts']);
 
     const probe = pages.find((page) => page.label === 'Probe');
     const draft = draftOf({ project: noOverrides(), application: noOverrides() });
@@ -590,21 +900,7 @@ describe('a module’s asset kind', () => {
   const NOTE = createAssetId();
   const path = 'assets/probe-notes/Hello.probe-note.json';
 
-  function note(registries: EditorRegistries): AssetEntry {
-    return {
-      id: NOTE,
-      name: 'Hello',
-      kind: 'probe.note',
-      path,
-      folder: 'probe-notes',
-      sizeBytes: 1,
-      modifiedAt: 1,
-      importedAt: 1,
-      hash: 'h',
-      settings: defaultSettings(registries, 'probe.note', path),
-      importedPath: null,
-    };
-  }
+  const note = (registries: EditorRegistries): AssetEntry => entryOf(NOTE, path, defaultSettings(registries, 'probe.note', path));
 
   /** A note's sidecar as the main writes one. */
   const sidecar = {
@@ -617,11 +913,11 @@ describe('a module’s asset kind', () => {
     settings: { kind: 'probe.note', level: 3, words: 0 },
   };
 
-  it('is listed after the kernel’s, and claims its double extension before the material importer’s `.json`', () => {
+  it('is listed after the kernel’s, and claims its double extension, which is another’s `.json` or nobody’s without it', () => {
     const registries = withProbe();
-    expect(registries.assetKinds.values().map((kind) => kind.plural).at(-1)).toBe('Probe notes');
+    expect(registries.assetKinds.values().map((kind) => kind.plural).slice(-3)).toEqual(['Probe notes', 'Probe tapes', 'Probe cues']);
     expect(assetKindForFile(registries, 'Hello.probe-note.json')).toBe('probe.note');
-    expect(assetKindForFile(builtInRegistries(), 'Hello.probe-note.json')).toBe('material');
+    expect(assetKindForFile(builtInRegistries(), 'Hello.probe-note.json')).not.toBe('probe.note');
   });
 
   it('decodes its sidecar, which a build without its core part reads as a kind it keeps as found', () => {
@@ -637,10 +933,20 @@ describe('a module’s asset kind', () => {
     expect(rows.map((row) => ('path' in row ? row.path.join('.') : '|'))).toEqual(['level']);
   });
 
+  it('files its library under a key of its own, and refuses at its place what is filed otherwise', () => {
+    const registries = withProbe();
+    const format = assertDefined(probeNoteKind.library, 'its format');
+    expect(JSON.parse(writeDocument(registries, probeNoteKind, saying('hi')))).toEqual({ version: 1, note: saying('hi') });
+
+    expect(format.decode(registries, { version: 1, note: saying('hi') }, NOTE)).toEqual({ ok: true, value: saying('hi') });
+    const read = format.decode(registries, { version: 1, memo: saying('hi') }, NOTE);
+    expect(read.ok ? [] : read.diagnostics.map(({ path }) => path.join('.'))).toEqual(['note', 'memo']);
+  });
+
   it('has its library read, created and saved through the generic channels', async () => {
     const registries = withProbe();
     const host = assetsHost(
-      () => ({ assets: [note(registries)], documents: { 'probe.note': { [NOTE]: writeDocument(registries, probeNoteKind, { text: 'hi' }) } } }),
+      () => ({ assets: [note(registries)], documents: { 'probe.note': { [NOTE]: writeDocument(registries, probeNoteKind, saying('hi')) } } }),
       (tell) => ({
         'assets:createDocument': (kind: string, _name: string, text: string, id: string) => tell({ documents: { [kind]: { [id]: text } } }),
         'assets:saveDocument': (kind: string, _path: string, text: string) => tell({ documents: { [kind]: { [NOTE]: text } } }),
@@ -649,16 +955,16 @@ describe('a module’s asset kind', () => {
     const { assets } = testServices({ registries, host: host.bridge });
 
     await assets.refresh();
-    expect(assets.library(probeNoteKind).documents.get(NOTE)).toEqual({ text: 'hi' });
+    expect(assets.library(probeNoteKind).documents.get(NOTE)).toEqual(saying('hi'));
 
-    await assets.saveDocument(probeNoteKind, NOTE, { text: 'bye' });
-    expect(assets.library(probeNoteKind).documents.get(NOTE)).toEqual({ text: 'bye' });
-    expect(host.invoked).toContainEqual(['assets:saveDocument', ['probe.note', path, writeDocument(registries, probeNoteKind, { text: 'bye' })]]);
+    await assets.saveDocument(probeNoteKind, NOTE, saying('bye'));
+    expect(assets.library(probeNoteKind).documents.get(NOTE)).toEqual(saying('bye'));
+    expect(host.invoked).toContainEqual(['assets:saveDocument', ['probe.note', path, writeDocument(registries, probeNoteKind, saying('bye'))]]);
 
     const fresh = createAssetId();
-    await assets.createDocument(probeNoteKind, 'Fresh', { text: 'new' }, fresh);
-    expect(host.invoked).toContainEqual(['assets:createDocument', ['probe.note', 'Fresh', writeDocument(registries, probeNoteKind, { text: 'new' }), fresh]]);
-    expect(assets.library(probeNoteKind).documents.get(fresh)).toEqual({ text: 'new' });
+    await assets.createDocument(probeNoteKind, 'Fresh', saying('new'), fresh);
+    expect(host.invoked).toContainEqual(['assets:createDocument', ['probe.note', 'Fresh', writeDocument(registries, probeNoteKind, saying('new')), fresh, '']]);
+    expect(assets.library(probeNoteKind).documents.get(fresh)).toEqual(saying('new'));
   });
 
   it('shows its icon and its level on its tile, and places an entity named after it, at a point or under a parent', () => {
@@ -709,20 +1015,44 @@ describe('a module’s asset kind', () => {
   });
 });
 
-describe('a module’s asset kind where projects are opened', () => {
+describe('a module where projects are opened', () => {
   const HELLO = 'assets/probe-notes/Hello.probe-note.json';
-
-  /** A new project in a folder of its own, a player beside it to export, and one note written as the Finder would drop it. */
+  /** A new project in a folder of its own, and one note written as the Finder would drop it. */
   async function notebook(text: string) {
     const registries = mainWithProbe();
     const root = await mkdtemp(join(tmpdir(), 'studio-probe-'));
-    await mkdir(join(root, 'web-template'));
-    await writeFile(join(root, 'web-template', 'index.html'), '<!doctype html><html><head><title>Game</title></head><body></body></html>');
-    const project = await createProject({ registries, playerRoots: [root], onAssetsChanged: () => undefined }, 'Notebook', root);
-    const write = (words: string) => writeFile(join(project.path, HELLO), writeDocument(registries, probeNoteKind, { text: words }));
+    const project = await createProject({ registries, onAssetsChanged: () => undefined }, 'Notebook', root);
+    const write = (words: string) => writeFile(join(project.path, HELLO), writeDocument(registries, probeNoteKind, saying(words)));
     await write(text);
-    return { registries, project, write, outputDir: join(root, 'build') };
+    return {
+      registries,
+      project,
+      write,
+      /** Puts a sign in the scene, which names these. */
+      async sign(names: Partial<ProbeSign> = {}) {
+        const { scenePath, sceneJson } = await project.load(null);
+        const scene = unwrap(decodeScene(registries, sceneJson), scenePath);
+        insertEntity(scene, createEntity('Sign', [{ ...probeSignType.create(), ...names }]));
+        await project.saveScene(scenePath, serializeScene(registries, scene));
+      },
+      /** The game its files make, and its manifest as a player reads it, each file under its own name. */
+      async saved(everyAsset = false) {
+        const { project: file } = await project.load(null);
+        const { uses, bundles, warnings, manifest } = await project.gameFromFiles({ scenes: [file.startScene], everyAsset });
+        const places = { scene: ({ id }: GameScene) => `${id}.json`, asset: ({ entry }: GameAsset) => entry.path, bundle: ({ fileName }: GameBundle) => fileName };
+        return { uses, bundles, warnings, build: readManifest(JSON.stringify(manifest(places))) };
+      },
+    };
   }
+
+  it('is among what a game uses once its scene holds the module’s component, which is what a build picks modules by', async () => {
+    const { sign, saved } = await notebook('named by nothing');
+    expect([...(await saved()).uses.types]).not.toContain(probeSignType.id);
+
+    await sign();
+
+    expect([...(await saved()).uses.types]).toContain(probeSignType.id);
+  });
 
   it('has what only a note’s file says asked of its part: as it is found, and again once the file changed', async () => {
     const { project, write } = await notebook('three short words');
@@ -738,32 +1068,63 @@ describe('a module’s asset kind where projects are opened', () => {
   });
 
   it('ships its documents under its kind, read by a player with its core part, passed by without it', async () => {
-    const { registries, project, outputDir } = await notebook('shipped');
-    const everything = { ...assertDefined(buildProfiles.default[0], 'the default profile'), includeAllAssets: true };
-    await project.exportBuild(everything, outputDir, () => undefined);
-    const text = await readFile(join(outputDir, ...BUILD_LAYOUT.manifest.split('/')), 'utf8');
+    const { registries, saved } = await notebook('shipped');
+    const { build } = await saved(true);
+    expect(Object.keys(build.libraries)).toEqual(['probe.note']);
 
-    const { libraries } = readBuild(registries, text);
-    expect([...documentsOf(libraries, probeNoteKind).values()]).toEqual([{ text: 'shipped' }]);
+    expect([...documentsOf(readBuild(registries, build).libraries, probeNoteKind).values()]).toEqual([saying('shipped')]);
+    expect([...readBuild(backendRegistries(), build).libraries.keys()]).toEqual([]);
+  });
 
-    const without = readBuild(backendRegistries(), text);
-    expect(Object.keys(without.manifest.libraries)).toEqual(['probe.note']);
-    expect([...without.libraries.keys()]).toEqual([]);
+  it('ships the note a placed sign names and the tape that note names, and no other of either', async () => {
+    const { registries, project, sign, saved } = await notebook('named by nothing');
+    for (const name of ['Voice', 'Spare']) await writeFile(join(project.path, 'assets', 'probe-tapes', `${name}.tape`), name);
+    const { manifest } = await project.listAssets();
+    const voice = assertDefined(manifest.assets.find(({ name }) => name === 'Voice'), 'the tape').id;
+    const NOTE = createAssetId();
+    const listen = { text: 'Listen', tapeId: voice };
+    await project.createDocument(probeNoteKind.id, 'Listen', writeDocument(registries, probeNoteKind, listen), NOTE);
+    await sign({ noteId: NOTE });
+
+    const { build } = await saved();
+
+    expect([...documentsOf(readBuild(registries, build).libraries, probeNoteKind)]).toEqual([[NOTE, listen]]);
+    expect(Object.keys(build.assets)).toEqual([voice]);
+  });
+
+  it('ships every cue in the one file of their kind once a sign names one, and reports what its part warned of', async () => {
+    const { project, sign, saved } = await notebook('named by nothing');
+    const cues = join(project.path, 'assets', 'probe-cues');
+    await writeFile(join(cues, 'Blank.cue'), '\n');
+    await writeFile(join(cues, 'Entrance.cue'), 'on stage\n');
+    const { manifest } = await project.listAssets();
+    const idOf = (name: string) => assertDefined(manifest.assets.find((asset) => asset.name === name), name).id;
+    await sign({ cueId: idOf('Entrance') });
+
+    const { warnings, build, bundles } = await saved();
+
+    expect(warnings).toEqual(['assets/probe-cues/Blank.cue — says nothing']);
+    expect(Object.keys(build.bundles)).toEqual(['probe.cue']);
+    const { text } = assertDefined(bundles[0], 'the cues’ one file');
+    expect(JSON.parse(text)).toEqual({ [idOf('Blank')]: '', [idOf('Entrance')]: 'on stage' });
+    expect(build.assets).toEqual({});
   });
 });
 
 describe('a module’s channel', () => {
   /** A main with the probe's parts in it, and a window's services over its own client. */
-  async function studio() {
-    const { path, told, openBridge } = await openStudio(mainWithProbe());
+  async function studio(folder: string | null = null) {
+    const { path, told, openBridge } = await openStudio(mainWithProbe(), folder);
     const openWindow = async () => {
       const editor = withProbe();
       const { bridge } = openBridge();
       const services = testServices({ registries: editor, host: bridge });
       const heard: number[] = [];
       listenHost(bridge, noteWritten, (count) => heard.push(count));
+      const shelves: number[] = [];
+      listenHost(bridge, shelfRead, (count) => shelves.push(count));
       await services.assets.refresh();
-      return { registries: editor, services, heard };
+      return { registries: editor, services, heard, shelves };
     };
     return { path, told, openWindow };
   }
@@ -775,28 +1136,54 @@ describe('a module’s channel', () => {
     const notes = ({ services }: typeof first) =>
       services.assets.store.getState().manifest.assets.map(({ name, kind, path: at }) => ({ name, kind, path: at }));
 
+    // Written in the folder its window has open.
+    first.services.assets.setFolder('props');
     writeHello.run(currentContext(first.registries, first.services));
 
     await vi.waitFor(() => expect([first.heard, second.heard]).toEqual([[1], [1]]));
     const { number } = assertDefined(told.at(-1), 'the delta of the note');
-    const hello = { name: 'Hello', kind: 'probe.note', path: 'assets/probe-notes/Hello.probe-note.json' };
+    const hello = { name: 'Hello', kind: 'probe.note', path: 'assets/props/Hello.probe-note.json' };
     for (const window of [first, second]) {
       await window.services.assets.reached(number);
       expect(notes(window)).toEqual([hello]);
-      expect([...window.services.assets.library(probeNoteKind).documents.values()]).toEqual([{ text: 'Hello from the probe' }]);
+      expect([...window.services.assets.library(probeNoteKind).documents.values()]).toEqual([saying('Hello from the probe')]);
     }
-    expect(await readFile(join(path, hello.path), 'utf8')).toBe(writeDocument(first.registries, probeNoteKind, { text: 'Hello from the probe' }));
+    expect(await readFile(join(path, hello.path), 'utf8')).toBe(writeDocument(first.registries, probeNoteKind, saying('Hello from the probe')));
 
     // The count is the process's, whichever window asked.
-    expect(await callHost(second.services.host, writeNote, 'Second', 'hi')).toBe('assets/probe-notes/Second.probe-note.json');
+    expect(await callHost(second.services.host, writeNote, 'Second', 'hi', '')).toBe('assets/probe-notes/Second.probe-note.json');
     await vi.waitFor(() => expect(first.heard).toEqual([1, 2]));
+  });
+
+  it('has the person pick a folder, and tells what it reads there to the window that asked alone', async () => {
+    const shelf = await mkdtemp(join(tmpdir(), 'studio-shelf-'));
+    await writeFile(join(shelf, 'one.txt'), '');
+    await writeFile(join(shelf, 'two.txt'), '');
+    const { openWindow } = await studio(shelf);
+    const asking = await openWindow();
+    const other = await openWindow();
+
+    expect(await callHost(asking.services.host, pickShelf)).toBe(shelf);
+    // Told to every window after it: once that is heard, the other would have heard the first.
+    await callHost(asking.services.host, writeNote, 'After', 'hi', '');
+
+    await vi.waitFor(() => expect([asking.heard, other.heard]).toEqual([[1], [1]]));
+    expect([asking.shelves, other.shelves]).toEqual([[2], []]);
+  });
+
+  it('answers that no folder was picked when the picker is dismissed, and says nothing of one', async () => {
+    const { openWindow } = await studio();
+    const { services, shelves } = await openWindow();
+
+    expect(await callHost(services.host, pickShelf)).toBeNull();
+    expect(shelves).toEqual([]);
   });
 
   it('is refused by name when an argument is not one, before its handler runs', async () => {
     const { told, openWindow } = await studio();
     const { services, heard } = await openWindow();
 
-    await expect(callHost(services.host, writeNote, '../../escaped', 'hi')).rejects.toThrow(
+    await expect(callHost(services.host, writeNote, '../../escaped', 'hi', '')).rejects.toThrow(
       'probe.writeNote: arguments refused\n[0]: expected a note\'s name, found "../../escaped"',
     );
     expect([told, heard]).toEqual([[], []]);

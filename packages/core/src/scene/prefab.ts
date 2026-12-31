@@ -37,8 +37,8 @@ import type {
  * It reuses `EntityDoc` rather than inventing a shape of its own, which is the
  * whole reason this is cheap — one schema, one binder, one serialiser, one
  * reader. Godot goes further and makes a prefab just another scene; we stop
- * short of that only because our scenes carry an environment block a prefab has
- * no use for.
+ * short of that because a scene has as many roots as it likes, and a prefab the
+ * one its instances stand for.
  */
 export interface PrefabDoc {
   version: number;
@@ -267,6 +267,22 @@ export function splitInstancedId(
 }
 
 /**
+ * What `id` is called once the entities of `renamed` have their new ids: the one
+ * it was given itself, or its path from the nearest instance that was given one,
+ * `host/turret` following `host`. `undefined` where nothing on the way was.
+ */
+export function renamedId(renamed: ReadonlyMap<EntityId, EntityId>, id: EntityId): EntityId | undefined {
+  for (let end = id.length; end > 0; end = id.lastIndexOf(PREFAB_ID_SEPARATOR, end - 1)) {
+    const above = id.slice(0, end);
+    const to = isEntityId(above) ? renamed.get(above) : undefined;
+    if (to === undefined) continue;
+    const path = `${to}${id.slice(end)}`;
+    return isEntityId(path) ? path : undefined;
+  }
+  return undefined;
+}
+
+/**
  * The instance component an entity carries, if it is a prefab placement.
  *
  * Nine call sites had written this `find` out by hand, each with its own type
@@ -483,6 +499,18 @@ function chainOf(
   return chain;
 }
 
+/**
+ * Each prefab `scene` places, and each one those place, once however many
+ * instances name it. What an expansion does not say of them: it carries none
+ * of the components whose type nothing here defines.
+ */
+export function placedPrefabs(scene: SceneDoc, prefabs: PrefabLibrary): PrefabDoc[] {
+  const seen = new Set<AssetId>();
+  return findInstances(scene)
+    .flatMap(({ component }) => chainOf(component.assetId, prefabs, seen))
+    .filter((prefab) => prefab !== undefined);
+}
+
 function sameChain(
   a: readonly (PrefabDoc | undefined)[],
   b: readonly (PrefabDoc | undefined)[],
@@ -529,6 +557,12 @@ interface OverrideLayer {
   prefix: EntityId | null;
 }
 
+/** Whether `id` names something in this prefab's own words: an entity it holds, or `inner/lampRoot`, one a prefab it places does. */
+function namesIn(prefab: PrefabDoc, id: EntityId): boolean {
+  const placement = instanceOwnerOf(id);
+  return placement === null ? prefab.entities.has(id) : prefabInstanceOf(prefab, placement) !== undefined;
+}
+
 /** The key a layer holds an override for `local` under, from where the layer was written. */
 function overrideKey(prefix: EntityId | null, local: EntityId): EntityId {
   return prefix === null ? local : instancedId(prefix, local);
@@ -563,19 +597,24 @@ function instantiate(
     // The prefab's own components, copied — the instance may override them, and
     // an override that reached back into the asset would change every other
     // placement of it.
-    let held = componentsOf(registries, prefab, local.id).map((held) => structuredClone(held));
+    const own = componentsOf(registries, prefab, local.id).map((held) => structuredClone(held));
+    // A component that points at another entity — a script property declared
+    // `type: 'entity'` — holds an id local to the prefab, which nothing in the
+    // expanded scene answers to. Without this a prefab whose script targets its
+    // own turret looked up an id that does not exist, once per instance.
+    //
+    // Before the overrides are laid over it: the scene's name entities as they
+    // are drawn already. Renamed too, one that names the instance would name its
+    // root instead, for Create Prefab gives both the same id. What this prefab
+    // says of one it places is in a component of its own, so it is renamed here.
+    let held = renameEntityReferences(registries, own, (id) =>
+      namesIn(prefab, id) ? instancedId(hostId, id) : undefined,
+    );
 
     for (const layer of layers) {
       const override = layer.overrides[overrideKey(layer.prefix, local.id)];
       if (override) held = applyPrefabOverride(registries, copy, held, override);
     }
-    // A component that points at another entity — a script property declared
-    // `type: 'entity'` — holds an id local to the prefab, which nothing in the
-    // expanded scene answers to. Without this a prefab whose script targets its
-    // own turret looked up an id that does not exist, once per instance.
-    held = renameEntityReferences(registries, held, (id) =>
-      prefab.entities.has(id) ? instancedId(hostId, id) : undefined,
-    );
 
     produced.entities.push(copy);
     for (const item of held) putComponent(produced, copy.id, item);
@@ -649,11 +688,7 @@ export function applyPrefabOverride(
     // fits — a name where a collider's shape lives, a field the type has lost
     // — is not applied, and stays in the document as written, where an author
     // can see it and fix it; applied, the runtime would build nothing from it.
-    // The id is never overridable: it is what this very lookup keys on.
-    const definition = registries.components.get(component.type);
-    if (definition === undefined) return component;
-    const decoded = definition.decode({ ...component, ...properties, id: component.id }, []);
-    return decoded.ok ? decoded.value : component;
+    return registries.components.get(component.type)?.withChanges(component, properties) ?? component;
   });
 }
 
@@ -664,9 +699,9 @@ export function applyPrefabOverride(
  * disagree with the first, and the asset's is the one every instance names.
  *
  * Read as a scene's file is, by the same reader of entities and tables: a
- * prefab is a scene without an environment, and two walks are how the two
- * would drift apart. A file of any other format is refused before anything
- * else in it is read (`PREFAB_FORMAT_VERSION`).
+ * prefab is a scene of one root, and two walks are how the two would drift
+ * apart. A file of any other format is refused before anything else in it is
+ * read (`PREFAB_FORMAT_VERSION`).
  */
 export function decodePrefab(registries: CoreRegistries, value: unknown, assetId: AssetId): Decoded<PrefabDoc> {
   if (isRecord(value) && value['version'] !== PREFAB_FORMAT_VERSION) {

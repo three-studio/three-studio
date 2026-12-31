@@ -1,4 +1,5 @@
 import {
+  assertDefined,
   createEntity,
   createTransform,
   fixedId,
@@ -24,17 +25,14 @@ import {
   type SpawnOptions,
 } from './Entity';
 import type { ScriptMembersDefinition } from './members';
-import { reservedScriptNames } from './typings';
 
 /**
- * What a world's scripts share: the handles of its entities, the contributions
- * installed into each script, and the names those reserve with the kernel's.
- * Made once per world by its scripts subsystem, reached by `worldScriptsOf`,
- * and given to each of its scripts as `this.world`.
+ * What a world's scripts share: the handles of its entities, and the
+ * contributions installed into each script. Made once per world by its scripts
+ * subsystem, reached by `worldScriptsOf`, and given to each of its scripts as
+ * `this.world`.
  */
 export class WorldScripts implements HandleHost {
-  /** Every name a script property may not take, each contribution's included. */
-  readonly reserved: ReadonlySet<string>;
   /**
    * Where each entity's messages are heard: each script defining `onMessage`
    * listens on its entity from its making until it is destroyed.
@@ -58,11 +56,16 @@ export class WorldScripts implements HandleHost {
     private readonly world: World,
     /** In registration order, which is the order each script has them installed in. */
     readonly contributions: readonly ScriptMembersDefinition[],
-  ) {
-    this.reserved = reservedScriptNames(contributions);
-  }
+  ) {}
 
   entity(id: string): Entity | null {
+    // The type says text, and a script is not typechecked where it runs: a
+    // `null` alone would not tell it that it holds the entity already.
+    if (typeof id !== 'string') {
+      this.world.warn(
+        'entity: it finds an entity by its id, and was handed something that is no text. What gives a script an entity gives the entity itself, not its id.',
+      );
+    }
     if (!isEntityId(id)) return null;
     const record = this.world.document.entities.get(id);
     const object = this.world.binder.getObject(id);
@@ -87,13 +90,18 @@ export class WorldScripts implements HandleHost {
    * in send order; one whose entity is gone is dropped. At the start of the
    * frame, before any `onUpdate`: a spawn made last frame has started, so it
    * hears what was sent to it in its spawn frame — which Unity's immediate
-   * `SendMessage` would have lost.
+   * `SendMessage` would have lost. What an `onStart` created gets its scripts at
+   * this frame's pass: what it was sent waits for the next, ahead of what a
+   * handler sends now.
    */
   deliver(): void {
     if (this.queued.length === 0) return;
     const batch = this.queued;
     this.queued = this.delivering;
     this.delivering = batch;
+    for (const envelope of batch) {
+      if (!this.messages.isListened(envelope.to) && this.world.awaitsPass(envelope.to)) this.queued.push(envelope);
+    }
     for (const envelope of batch) {
       if (this.world.document.entities.has(envelope.to)) this.messages.publish(envelope.to, envelope);
     }
@@ -136,7 +144,7 @@ export class WorldScripts implements HandleHost {
    * Where a spawn or a placement goes, read from a script's options, which are
    * not typechecked where they come from: the parent a live handle of this
    * world, each vector three finite numbers. `null`, with the script told, at
-   * the first that does not read: a NaN in a document is a body Rapier cannot
+   * the first that does not read: a NaN in a document is a body no solver can
    * place, and a parent of another world an entity drawn under nothing.
    */
   private placement(call: string, options: unknown): { parent: EntityId | null; transform: Transform } | null {
@@ -192,19 +200,33 @@ export function worldScriptsOf(world: World): WorldScripts | null {
 }
 
 /**
+ * The entity with this record and this container, as every script holds it:
+ * how a feature gives one to whoever it tells. From what the feature kept of
+ * the entity rather than by its id, so that one destroyed since is given all
+ * the same, with its id, its name and `alive === false`.
+ *
+ * Throws in a world whose registries leave the scripts subsystem out, which
+ * only a test builds: the runtime's activation registers it.
+ */
+export function handleOf(world: World, record: EntityDoc, object: Object3D): Entity {
+  return assertDefined(worldScriptsOf(world), "the scripts of the entity's world").handle(record, object);
+}
+
+/**
  * The scripts of a world in Play: what they share, made from the contributions
  * registered when the world is made — after every activation, so a module's
  * are there beside the kernel's, which made this definition.
  *
- * Registered before the behaviours, which make the scripts and read this as
- * each is made; and so taken down after them, a script's `onDestroy` running
- * while what it shares is still its world's.
+ * Ranked before the behaviours, which make the scripts and read this as each
+ * is made; and so taken down after them, a script's `onDestroy` running while
+ * what it shares is still its world's.
  */
 export function scriptsSubsystem(registry: Registry<ScriptMembersId, ScriptMembersDefinition>): SubsystemDefinition {
   return {
     id: fixedId('subsystem', 'scripts'),
+    order: 40,
     // Messages are delivered before the behaviours' updates, at 0.
-    order: { update: -1 },
+    phases: { update: -1 },
     create(world) {
       const scripts = new WorldScripts(world, registry.values());
       worlds.set(world, scripts);

@@ -1,25 +1,20 @@
 import {
-  LAUNCH_SNAPSHOT_VERSION,
   decodeScene,
-  documentsOf,
   findComponentById,
   formatLogArgs,
   resolveScene,
   unwrap,
+  type AssetKind,
   type ComponentId,
   type CoreRegistries,
   type EntityId,
-  type LaunchSnapshot,
   type Libraries,
   type SceneEntry,
   type SceneId,
-  materialKind,
-  physicsMaterialKind,
   prefabKind,
 } from '@three-studio/core';
 import {
   Game,
-  audioOf,
   type AssetCache,
   type GameView,
   type RuntimeRegistries,
@@ -32,6 +27,7 @@ import { writeComponentPath } from '../commands/sceneCommands';
 import { currentSceneName } from '../commands/sceneFiles';
 import { reloadedSince } from '../services/assets';
 import { selectPrefabOpen } from '../services/documents';
+import type { PlayInputs } from '../services/play';
 import type { ProjectService } from '../services/project';
 import type { ToastSlot } from '../services/notifications';
 import type { FileWrite } from '../state/history';
@@ -72,7 +68,7 @@ export interface PlayHost {
 /**
  * Where a running game finds its scenes: by id or by name, never by path — a
  * build files every scene under its id, so a script naming a path would work
- * here and break once exported.
+ * here and break once built.
  *
  * The entry is answered from what Play started with every time it is asked
  * for, not only the first: a script that restarts the level asks for the scene
@@ -87,7 +83,7 @@ export interface PlayHost {
 export function playSceneSource(
   registries: CoreRegistries,
   project: ProjectService,
-  entry: LaunchSnapshot['entry'],
+  entry: PlayInputs['entry'],
   readFile: (path: string) => Promise<string>,
 ): SceneSource {
   return {
@@ -112,7 +108,7 @@ export function playSceneSource(
  * name finds the entry even where another folder holds a file of that name.
  */
 export function playSceneId(
-  entry: LaunchSnapshot['entry'],
+  entry: PlayInputs['entry'],
   scenes: readonly SceneEntry[],
   idOrName: string,
 ): SceneId | null {
@@ -121,7 +117,7 @@ export function playSceneId(
 }
 
 /** Whether a game asking for `idOrName` asks for the scene Play started from. */
-function namesEntry(entry: LaunchSnapshot['entry'], idOrName: string): boolean {
+function namesEntry(entry: PlayInputs['entry'], idOrName: string): boolean {
   return idOrName === entry.id || idOrName === entry.name;
 }
 
@@ -184,9 +180,9 @@ export class PlaySession {
     const world = this.world;
     if (game === null || world === null) return;
     const play = this.services.play;
-    // An asset applied with new settings during Play: the running game loads
-    // it again too, its next pass mounting again what names it. A count
-    // compared, each frame, and nothing more while nothing was applied.
+    // An asset that came during Play, or was applied with new settings: the
+    // running game loads it too, its next pass mounting again what names it. A
+    // count compared, each frame, and nothing more while there is none.
     const { reloads } = this.services.assets.store.getState();
     if (reloads.count !== this.reloadsSeen) {
       for (const assetId of reloadedSince(reloads, this.reloadsSeen)) game.reloadAsset(assetId);
@@ -204,9 +200,6 @@ export class PlaySession {
       this.host.time.step(world.fixedStep);
       game.update(world.fixedStep);
     } else game.reconcile();
-    // Paused means paused, including the part you can hear. The root gain
-    // rather than the context, which the preview is sharing.
-    audioOf(world)?.setSuspended(playState !== 'playing');
   }
 
   /**
@@ -251,6 +244,9 @@ export class PlaySession {
         play.dropTuning();
         this.host.onPlayPressed();
         void this.beginPlay(this.session);
+      } else {
+        // Paused means paused, including the part you can hear.
+        this.game?.setSuspended(next === 'paused');
       }
     });
   }
@@ -273,11 +269,14 @@ export class PlaySession {
       // Closing saves the prefab, so nothing is lost by leaving on the way.
       // Awaited only when one is open: the press reads its inputs and starts
       // the compile in the same turn otherwise, as it always has.
-      const { documents } = this.services;
+      const { documents, assets } = this.services;
       if (selectPrefabOpen(documents.store.getState())) await documents.closePrefabs();
-      // Stopped while Prefab Mode was being left: `endPlay` has run already, and
-      // nothing after it would clear what is taken below — every launch would
-      // send a scene the person has since gone on editing.
+      // The assets of a project opened a moment ago may still be on their way:
+      // read before they land, what Play runs has no prefab and no material.
+      if (assets.listing !== null) await assets.listing;
+      // Stopped meanwhile: `endPlay` has run already, and nothing after it would
+      // clear what is taken below — every launch would send a scene the person
+      // has since gone on editing.
       if (!current()) return;
 
       // Read at the press, before anything runs. The materials, prefabs and
@@ -295,32 +294,30 @@ export class PlaySession {
       const settings = this.services.settings.store.getState().project;
       play.setRunning(inputs);
 
-      // Compiled fresh on every Play, so editing a script and pressing Play is
-      // the whole loop — no build step to remember.
-      const { scripts, project } = this.services;
-      const compiled = await scripts.build();
+      // What a module has to make before a world can be, as the scripts are
+      // compiled: asked of every service at once. Before the world, and not as it
+      // starts: a class must be there when the first behaviour is made, and a
+      // refusal must start nothing.
+      const { contributed, project } = this.services;
+      const answers = await Promise.all(contributed.map((service) => service.beforePlay?.()));
       if (!current()) return;
-      if (!compiled) {
-        // Refused rather than started, as Unity refuses to enter play mode on a
-        // compile error. Starting anyway means playing a build that does not
-        // match the code on screen.
-        //
-        // Said in a toast, where the person is looking. It used to go into the
-        // problems laid over the running game — and there is no running game
-        // after a refusal, so nothing was ever said. The errors themselves are
-        // in the Console already: the build writes them there.
-        play.stop();
-        const count = scripts.store.getState().errors.length;
-        this.sayFailure(
-          'Scripts did not compile',
-          `${count} ${count === 1 ? 'error' : 'errors'}, listed in the Console.`,
-        );
-        return;
+      const bundles = new Map<AssetKind, unknown>();
+      for (const answer of answers) {
+        if (answer === undefined) continue;
+        if (!answer.ok) {
+          // Said in a toast, where the person is looking. It used to go into the
+          // problems laid over the running game — and there is no running game
+          // after a refusal, so nothing was ever said.
+          play.stop();
+          this.sayFailure(answer.title, answer.description);
+          return;
+        }
+        bundles.set(answer.kind, answer.bundle);
       }
 
       // A game rather than a world alone, so a script can move to another
       // scene while playing in the editor — a menu that starts a level has to
-      // be testable without exporting a build first. The scene it starts on is
+      // be testable without making a build first. The scene it starts on is
       // the document being edited, not `startScene`: pressing Play means "run
       // what is on screen".
       const source = playSceneSource(this.host.registries, project, inputs.entry, (path) =>
@@ -329,9 +326,8 @@ export class PlaySession {
       const game = new Game({
         source,
         registries: this.host.registries,
-        // The classes of the bundle just compiled, which every scene this game
-        // moves to runs.
-        scripts: scripts.store.getState().scripts,
+        // As a build's are loaded: every scene this game moves to runs them.
+        bundles,
         // The window's own: the game holds what the edit view already loaded,
         // and its materials are copies of its own.
         assets: this.host.assets,
@@ -340,14 +336,11 @@ export class PlaySession {
         // its own (the clock, shadows, batching, physics, the loading scene),
         // while the renderer it draws on keeps what the edit view was made with.
         settings,
-        // Without this a mesh linked to a material asset would play with its
-        // embedded material — the scene would look different the moment you
-        // pressed Play, for no reason the author could see.
-        materials: documentsOf(inputs.libraries, materialKind),
-        // And without this a collider linked to a physics material would play
-        // with its own values, for the same unseen reason.
-        physicsMaterials: documentsOf(inputs.libraries, physicsMaterialKind),
-        prefabs: documentsOf(inputs.libraries, prefabKind),
+        // Every kind's documents. Without them, what links one would play with
+        // its own values: a mesh in its embedded material, a collider with its
+        // own grip — the scene would change the moment you pressed Play, for no
+        // reason the author could see.
+        libraries: inputs.libraries,
         // Play mode draws on this same renderer, so the running scene captures
         // its sky on the device the editor already holds.
         renderer: this.host.renderer,
@@ -361,12 +354,10 @@ export class PlaySession {
         // Console during Play made the player jump, and never reached the
         // field, since the game keeps Space and the arrows from the browser.
         input: { keys: 'element' },
-        // The editor's one context, shared with the preview and kept apart from
-        // it by a root gain each. `undefined` where there is no Web
-        // Audio, which makes the game silent rather than broken.
-        audioContext: this.services.audio.context() ?? undefined,
       });
       this.game = game;
+      // Paused while this waited, before there was a game to tell.
+      game.setSuspended(play.store.getState().playState === 'paused');
       // What was applied before it started, it loads as it is now.
       this.reloadsSeen = this.services.assets.store.getState().reloads.count;
 
@@ -376,7 +367,7 @@ export class PlaySession {
       // handed the document, a script wrote the editor's scene, silently while
       // it had not been edited since it was opened, and with a `TypeError` that
       // disabled the script once immer had frozen it, where the same script
-      // works in the exported player. Still one copy per Play: it used to be
+      // works in a build's player. Still one copy per Play: it used to be
       // taken for Stop, and is taken for the game.
       //
       // Not the expansion: the game expands every scene it runs, and handing
@@ -400,10 +391,6 @@ export class PlaySession {
       const sceneIdOf = (asked: string) => playSceneId(inputs.entry, project.store.getState().scenes, asked);
       game.onSceneChanged = (asked, next) => this.run(next, sceneIdOf(asked), inputs.entry.id);
       this.run(world, sceneIdOf(inputs.entry.name), inputs.entry.id);
-      // Pressing Play is the user gesture, which is the only moment a browser
-      // will start an audio context. Missing it means a game that is silent
-      // until something else happens to be clicked, with nothing to say why.
-      void audioOf(world)?.unlock();
     } catch (cause) {
       // A start nobody waits for any more says nothing: whatever it would say is
       // about a Play the person has already stopped or pressed again.
@@ -438,7 +425,7 @@ export class PlaySession {
    * the scene started — no camera, no light, a body with no collider — which
    * goes into `warnings` without `onWarning` hearing of it, then whatever it
    * raises later. The game clears those of the scene left as it goes, so they
-   * are never listed over the next one's. The exported player says them again
+   * are never listed over the next one's. A build's player says them again
    * at every scene; so does this.
    *
    * `entryId` is the scene Play started from: the window's, the one the
@@ -448,11 +435,11 @@ export class PlaySession {
     const play = this.services.play;
     this.world = world;
     play.setRunningScene(sceneId);
-    // The Inspector tunes the window's scene: another scene's world is handed
-    // nothing, and the window's, restarted or come back to, all of it.
-    play.setTuningWorld(
-      sceneId !== null && sceneId === entryId ? { world, scene: this.services.documents.expanded().scene } : null,
-    );
+    // The Inspector tunes the window's scene: while another runs, its world is
+    // handed none of its components, and the window's, restarted or come back
+    // to, all of them. An asset is played as tuned in every scene.
+    const scene = sceneId !== null && sceneId === entryId ? this.services.documents.expanded().scene : null;
+    play.setTuningWorld({ world, scene });
     // A copy, and a live subscription: warnings raised later must reach the
     // panel, and React only redraws on a new reference.
     world.onWarning = (warnings) => play.setWarnings(warnings);
@@ -512,8 +499,8 @@ export class PlaySession {
     // the world alone left the rest alive, along with the `Input` listening on
     // a canvas that is about to go away. And the game alone: the world is the
     // game's, and disposing it again freed its physics world a second time,
-    // which Rapier answers by throwing — out of a teardown with the renderer
-    // and the rest of the viewport still to go.
+    // which the solver answers by throwing — out of a teardown with the
+    // renderer and the rest of the viewport still to go.
     this.game?.dispose();
     this.game = null;
     this.world = null;
@@ -538,7 +525,7 @@ export function readPlayInputs({
   documents,
   project,
   assets,
-}: Pick<ViewportServices, 'documents' | 'project' | 'assets'>): LaunchSnapshot {
+}: Pick<ViewportServices, 'documents' | 'project' | 'assets'>): PlayInputs {
   const { project: file, sceneId } = project.store.getState();
   const { scene, prefabs } = documents.composed();
   // Every library kind's, a module's included: what of them a world runs is its
@@ -550,7 +537,6 @@ export function readPlayInputs({
     ]),
   );
   return {
-    version: LAUNCH_SNAPSHOT_VERSION,
     // The window's id, never the document's: the window's is the one the
     // project's scene list and every reference use. The document's own is
     // only a fallback for a window with no project, which a test alone reaches.
@@ -558,15 +544,6 @@ export function readPlayInputs({
     libraries,
     settings: file?.settings ?? {},
   };
-}
-
-/**
- * What a device launch sends: while the editor plays, what Play started from —
- * never a world the running game has mutated, nor an edit made since;
- * otherwise what Play would run now.
- */
-export function launchSnapshot(services: Pick<ViewportServices, 'play' | 'documents' | 'project' | 'assets'>): LaunchSnapshot {
-  return services.play.running() ?? readPlayInputs(services);
 }
 
 /**

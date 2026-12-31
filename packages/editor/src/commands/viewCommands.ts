@@ -1,5 +1,4 @@
 import { fixedId, type CommandId } from '@three-studio/core';
-import { physicsDebugOverlay } from '../viewport/PhysicsDebug';
 import type { WorldOverlay } from '../viewport/worldOverlays';
 import { defineCommand, type Command } from './command';
 
@@ -112,12 +111,6 @@ export function overlayToggle(overlay: WorldOverlay, spec: { readonly id: Comman
   });
 }
 
-/** Rapier's debug view over the running game. */
-export const togglePhysicsDebug = overlayToggle(physicsDebugOverlay, {
-  id: fixedId('command', 'togglePhysicsDebug'),
-  label: 'Physics',
-});
-
 export const VIEW_COMMANDS: readonly Command[] = [
   resetLayout,
   saveLayout,
@@ -126,5 +119,4 @@ export const VIEW_COMMANDS: readonly Command[] = [
   toggleGrid,
   toggleAnimated,
   toggleStats,
-  togglePhysicsDebug,
 ];

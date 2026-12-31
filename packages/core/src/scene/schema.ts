@@ -2,92 +2,35 @@
  * The scene document: the single source of truth for everything the user
  * builds. Three.js objects are a *view* of this data, never the other way
  * round — which is what makes undo, save/load, play-mode snapshots and the web
- * export fall out for free.
+ * build fall out for free.
  *
  * What is declared here is the document: the map of every component type,
  * the entity, and the tables the two are stored in. What a *particular*
- * component is lives in `components/<type>/schema.ts` and arrives below — a
- * slice cannot import this file, because this file imports every slice, so the
- * shared vocabulary they are written in sits lower again, in `primitives.ts`,
- * `geometry.ts` and `material.ts`; the environment around them, in
- * `environment.ts`.
+ * component is, its own folder says, and each module's adds its line to the map
+ * from there. The kernel's one type arrives below: its schema cannot import this
+ * file, which imports it, so the vocabulary it is written in sits lower again,
+ * in `primitives.ts`.
  *
  * All of it is re-exported, so that everything which reads a scene goes on
- * importing from one place and none of the twelve moves cost a single call
- * site. This is the door; the files behind it are an arrangement, not an API.
+ * importing from one place. This is the door; the files behind it are an
+ * arrangement, not an API.
  *
  * Everything here must stay JSON-serialisable and structurally cloneable.
  */
 
-import type { AudioListenerComponent } from '../components/audioListener/schema';
-import type { AudioSourceComponent } from '../components/audioSource/schema';
-import type { CameraComponent } from '../components/camera/schema';
-import type { ColliderComponent } from '../components/collider/schema';
-import type { JointComponent } from '../components/joint/schema';
-import type { LightComponent } from '../components/light/schema';
-import type { MeshComponent } from '../components/mesh/schema';
-import type { ModelComponent } from '../components/model/schema';
-import type { PlayerControllerComponent } from '../components/playerController/schema';
 import type { PrefabInstanceComponent } from '../components/prefabInstance/schema';
-import type { RigidBodyComponent } from '../components/rigidbody/schema';
-import type { ScriptComponent } from '../components/script/schema';
-import type { WaterComponent } from '../components/water/schema';
 import type { ComponentId, EntityId, Id, SceneId } from '../ids';
-import type { EnvironmentDef } from './environment';
 import type { Transform } from './primitives';
 
 // --- the shared vocabulary --------------------------------------------------
 
-export type { BackgroundMode, EnvironmentDef, EnvironmentMode, FogMode, SkySettings } from './environment';
-export type { GeometryDef, GeometryKind } from './geometry';
-export type { MaterialDef, MaterialSide, TextureWrap } from './material';
-export type { CombineRule, PhysicsMaterialDef } from './physicsMaterial';
 export type { ComponentBase, Hex, Transform, Vec2, Vec3 } from './primitives';
 
-/*
- * One slice per component type, each inferred from its schema: the choices a
- * control offers are its fields' options, which the editor reads rather than
- * re-listing them.
- */
-
-export type { AudioListenerComponent } from '../components/audioListener/schema';
-export type {
-  AudioBus,
-  AudioSourceComponent,
-  DistanceModel,
-} from '../components/audioSource/schema';
-export { AUDIO_BUSES } from '../components/audioSource/schema';
-export type { CameraComponent, CameraProjection } from '../components/camera/schema';
-export type {
-  ColliderComponent,
-  ColliderShape,
-  ColliderShapeKind,
-  ColliderShapeOf,
-  MeshBuild,
-} from '../components/collider/schema';
-export type {
-  JointComponent,
-  JointKind,
-  JointLimits,
-  JointMotion,
-  JointMotionOf,
-  JointMotor,
-} from '../components/joint/schema';
-export type { LightComponent, LightKind, ShadowSettings } from '../components/light/schema';
-export type { MeshComponent } from '../components/mesh/schema';
-export type { ModelComponent } from '../components/model/schema';
-export type {
-  PlayerControllerComponent,
-  PlayerControllerMode,
-  TouchControlsMode,
-} from '../components/playerController/schema';
+/* The kernel's one component type, inferred from its schema. */
 export type {
   PrefabInstanceComponent,
   PrefabOverride,
 } from '../components/prefabInstance/schema';
-export type { BodyType, RigidBodyComponent } from '../components/rigidbody/schema';
-export type { ScriptComponent, ScriptPropValue } from '../components/script/schema';
-export type { WaterComponent, WaterSun } from '../components/water/schema';
 
 // --- the document -----------------------------------------------------------
 
@@ -106,19 +49,7 @@ export type { WaterComponent, WaterSun } from '../components/water/schema';
  * extended by editing it.
  */
 export interface ComponentTypes {
-  mesh: MeshComponent;
-  model: ModelComponent;
-  light: LightComponent;
-  camera: CameraComponent;
-  rigidbody: RigidBodyComponent;
-  collider: ColliderComponent;
-  joint: JointComponent;
-  audioSource: AudioSourceComponent;
-  audioListener: AudioListenerComponent;
-  script: ScriptComponent;
   prefabInstance: PrefabInstanceComponent;
-  playerController: PlayerControllerComponent;
-  water: WaterComponent;
 }
 
 export type ComponentType = keyof ComponentTypes;
@@ -207,7 +138,8 @@ export type ComponentTable = Map<EntityId, Map<ComponentId, ComponentDoc>>;
  * and here it is `unknown`.
  *
  * It follows its entity all the same, which is all that can be done with it
- * honestly: deleted with it, copied with it, lifted into a prefab with it.
+ * honestly: deleted with it, copied with it, lifted into a prefab with it and
+ * unpacked from one.
  */
 export type UnknownComponentTables = Map<Id<'componentType'>, UnknownComponentTable>;
 
@@ -239,5 +171,4 @@ export interface SceneDoc {
   /** See `UnknownComponentTables`. A file writes these beside the others, in its one `components` block. */
   unknownComponents: UnknownComponentTables;
   rootOrder: EntityId[];
-  environment: EnvironmentDef;
 }

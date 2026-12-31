@@ -3,8 +3,10 @@ import { createOverlayStack } from '@three-studio/ui';
 import { onTestFinished, vi } from 'vitest';
 import type { StoreApi } from 'zustand';
 import {
+  PROJECT_FORMAT_VERSION,
   assertDefined,
   emptyManifest,
+  fixedId,
   readDocument,
   unwrap,
   writeDocument,
@@ -13,6 +15,7 @@ import {
   type AssetId,
   type LibraryKind,
   type LibraryTexts,
+  type OpenProject,
   type RefusedFile,
 } from '@three-studio/core';
 import type { EditorRegistries } from '../src/registries';
@@ -21,7 +24,7 @@ import { createEditorServices } from '../src/services/createEditorServices';
 import type { ConsoleService } from '../src/services/console';
 import type { EditorServices } from '../src/services/services';
 import type { ReadonlyStore } from '../src/services/store';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 
 /** The host a test window talks to, and what the window said to it. */
 export interface TestHost {
@@ -81,6 +84,26 @@ export function testHost(answers: Readonly<Record<string, unknown>> = {}, identi
   };
 }
 
+/** A project opened on `sceneJson`, as the main process answers. */
+export function opened(sceneJson: string): OpenProject {
+  const sceneId = fixedId('scene', 'main');
+  return {
+    summary: { name: 'Typed', path: '/projects/typed', lastOpenedAt: 1 },
+    project: {
+      version: PROJECT_FORMAT_VERSION,
+      name: 'Typed',
+      engineVersion: '0.6.0',
+      startScene: sceneId,
+      settings: {},
+    },
+    scenes: [{ id: sceneId, name: 'main', path: 'scenes/main.scene.json', shadowedBy: null }],
+    refusedScenes: [],
+    sceneId,
+    scenePath: 'scenes/main.scene.json',
+    sceneJson,
+  };
+}
+
 /** What a project's `assets/` holds, for a window that opens on it. */
 export interface HeldAssets {
   readonly assets?: readonly AssetEntryJson[];
@@ -92,6 +115,13 @@ export interface HeldAssets {
 /** Tells the window a change, as the next delta: what it leaves out did not move. Its number, which is what the call that made it answers. */
 export type Tell = (change: Partial<AssetDeltaJson>) => number;
 
+/** Assets a project lists once `land` is called, and not before: it makes the copies of its large files first. */
+export function lateAssets(held: HeldAssets): { readonly held: () => Promise<HeldAssets>; readonly land: () => void } {
+  let answer: (assets: HeldAssets) => void = () => undefined;
+  const listed = new Promise<HeldAssets>((resolve) => (answer = resolve));
+  return { held: () => listed, land: () => answer(held) };
+}
+
 /**
  * A host whose project holds these assets: the window reads them whole by
  * `assets.refresh()`, then hears each change it is told. `held` is asked at
@@ -99,7 +129,7 @@ export type Tell = (change: Partial<AssetDeltaJson>) => number;
  * made with `tell` for those that change the assets.
  */
 export function assetsHost(
-  held: () => HeldAssets,
+  held: () => HeldAssets | Promise<HeldAssets>,
   answers: (tell: Tell) => Readonly<Record<string, unknown>> = () => ({}),
 ): TestHost & { readonly tell: Tell } {
   let number = 1;
@@ -109,8 +139,8 @@ export function assetsHost(
     return number;
   };
   const host = testHost({
-    'assets:list': () => {
-      const { assets = [], folders = [], refused = [], documents = {} } = held();
+    'assets:list': async () => {
+      const { assets = [], folders = [], refused = [], documents = {} } = await held();
       return { number, manifest: { ...emptyManifest(), assets, folders, refused }, documents };
     },
     ...answers(tell),
@@ -122,10 +152,13 @@ export function assetsHost(
  * Answers `assets:saveDocument` for a test that seeded the store rather than
  * opened a project: the document goes into the library it was seeded in, as the
  * delta of a real save would put it there, and the call answers a number the
- * window is already past.
+ * window is already past. Read back with `registries`, the window's when a test
+ * gave it types of its own.
  */
-export function savingInto(service: () => AssetsService): (kind: string, path: string, text: string) => number {
-  const registries = builtInRegistries();
+export function savingInto(
+  service: () => AssetsService,
+  registries: EditorRegistries = sampledRegistries(),
+): (kind: string, path: string, text: string) => number {
   return (kindId, path, text) => {
     const assets = service();
     const kind = assertDefined([...registries.assetKinds.values()].find(({ id }) => id === kindId), `the ${kindId} kind`);
@@ -137,15 +170,15 @@ export function savingInto(service: () => AssetsService): (kind: string, path: s
 }
 
 /**
- * A window's services as its root makes them: the built-in registries unless a
- * test hands its own, a host that answers nothing unless it hands one, and a
- * stack of its own. Each test makes its own, so nothing is reset between two.
+ * A window's services as its root makes them: the registries with the samples in
+ * them unless a test hands its own, a host that answers nothing unless it hands
+ * one, and a stack of its own. Each test makes its own, so nothing is reset between two.
  */
 export function testServices(
   options: { readonly registries?: EditorRegistries; readonly host?: StudioBridge } = {},
 ): EditorServices {
   return createEditorServices(
-    options.registries ?? builtInRegistries(),
+    options.registries ?? sampledRegistries(),
     options.host ?? testHost().bridge,
     createOverlayStack(),
   );
@@ -205,7 +238,7 @@ export function captureConsole(console: ConsoleService): () => string[] {
  * write of a kind nobody answers throws: the test saw more than it watched.
  */
 export function watchSaves(assets: AssetsService) {
-  const registries = builtInRegistries();
+  const registries = sampledRegistries();
   const answers = new Map<string, (assetId: AssetId, text: string) => unknown>();
   const spy = vi.spyOn(assets, 'saveDocument').mockImplementation(async (kind, assetId, document) => {
     const answer = answers.get(kind.id);

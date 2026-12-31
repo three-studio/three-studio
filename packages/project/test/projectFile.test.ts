@@ -9,7 +9,7 @@ import { ProjectError, readProject } from '../src/projectFile';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
-const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
+const host: ProjectHost = { registries, onAssetsChanged: () => undefined };
 
 /*
  * `project.json` as the main process reads it: decoded, and refused with its
@@ -55,7 +55,7 @@ describe('a project file', () => {
     const refusal = readProject(root);
     await expect(refusal).rejects.toBeInstanceOf(ProjectError);
     await expect(refusal).rejects.toThrow(
-      `${file}\nversion: written in format ${PROJECT_FORMAT_VERSION - 1}; this build reads format ${PROJECT_FORMAT_VERSION} and does not convert it`,
+      `${file}\nversion: written in format ${PROJECT_FORMAT_VERSION - 1}; this version reads format ${PROJECT_FORMAT_VERSION} and does not convert it`,
     );
   });
 
@@ -89,7 +89,7 @@ describe('a project file', () => {
     });
 
     await expect(readProject(root)).rejects.toThrow(
-      [file, 'engineVersion: expected a string, found 6', 'scenes: is no field this build reads'].join('\n'),
+      [file, 'engineVersion: expected a string, found 6', 'scenes: is no field this version reads'].join('\n'),
     );
   });
 
@@ -103,11 +103,11 @@ describe('a project file', () => {
   it('is refused at open for a setting its registered setting refuses, naming where it sits', async () => {
     const { root, file } = await created();
     await rewritten(file, (project) => {
-      project['settings'] = { 'physics.layers': [{ id: 'default', name: 'Default', ignores: [] }, { id: 'ghost', name: 3, ignores: [] }] };
+      project['settings'] = { 'scenes.persistent': ['hub', 3] };
     });
 
     await expect(openProject(host, root)).rejects.toThrow(
-      [file, 'settings.physics.layers.1.name: expected a string, found 3'].join('\n'),
+      [file, 'settings.scenes.persistent.1: '].join('\n'),
     );
   });
 

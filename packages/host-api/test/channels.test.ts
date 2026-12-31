@@ -1,23 +1,18 @@
-import type { Decoded } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import {
   CHANNELS,
-  DEVICE_CHANNELS,
-  DEVICE_EVENTS,
   EVENTS,
-  SCRIPT_CHANNELS,
   type Calls,
   type ChannelsOf,
   type HostCalls,
 } from '../src/index';
-import { eachContributed, samples, status, type SamplesOf, type Visit } from './samples';
+import { faults, testChannels } from './everyChannel';
+import { samples, type SamplesOf, type Visit } from './samples';
 
 /*
- * Every channel's decoders, on one sample each: what the window sends and what
- * the host answers decode to themselves, and a value that is not one is
- * refused where it sits. The kernel's samples are typed by the call tables, so
- * a call without one does not compile, and this walks them all, then those of
- * the channels features contribute.
+ * Every channel's decoders, on one sample each. The kernel's samples are typed
+ * by the call tables, so a call without one does not compile, and this walks
+ * them all. A module's channels are walked by a test of its own.
  */
 
 function keysOf<T extends object>(record: T): (keyof T)[] {
@@ -26,7 +21,6 @@ function keysOf<T extends object>(record: T): (keyof T)[] {
 
 function eachChannel(visit: Visit): void {
   for (const group of keysOf(CHANNELS)) eachOfGroup(group, visit);
-  eachContributed(visit);
 }
 
 function eachOfGroup<G extends keyof HostCalls>(group: G, visit: Visit): void {
@@ -39,52 +33,15 @@ function eachMember<C extends Calls, K extends keyof C>(channels: ChannelsOf<C>,
   visit(channels[member], own[member]);
 }
 
-function faults<T>(decoded: Decoded<T>): string[] {
-  return decoded.ok ? [] : decoded.diagnostics.map((fault) => `${fault.path.join('.')}: ${fault.message}`);
-}
-
-const WRONG = Symbol('wrong');
-
 describe('every channel', () => {
   it('has a name of its own', () => {
     const names: string[] = [];
     eachChannel((channel) => names.push(channel.name));
-    expect(names.length).toBeGreaterThan(50);
+    expect(names.length).toBeGreaterThan(30);
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it('is walked here, a contributed one like the kernel\'s', () => {
-    const contributed: string[] = [];
-    eachContributed((channel) => contributed.push(channel.name));
-    expect(contributed.sort()).toEqual([...Object.values(SCRIPT_CHANNELS), ...Object.values(DEVICE_CHANNELS)].map(({ name }) => name).sort());
-  });
-
-  it('decodes its sample\'s arguments and reply to themselves, as they cross', () => {
-    eachChannel((channel, sample) => {
-      expect(channel.args(structuredClone(sample.args)), channel.name).toEqual({ ok: true, value: sample.args });
-      expect(channel.reply(structuredClone(sample.reply), []), channel.name).toEqual({ ok: true, value: sample.reply });
-    });
-  });
-
-  it('refuses arguments of another count, and a first argument that is none, at its index', () => {
-    eachChannel((channel, sample) => {
-      const count = sample.args.length;
-      expect(faults(channel.args([...sample.args, 'extra'])), channel.name).toContain(
-        `: expected ${count} argument${count === 1 ? '' : 's'}, found ${count + 1}`,
-      );
-      if (count === 0) return;
-      const [, ...rest] = sample.args;
-      const refused = faults(channel.args([WRONG, ...rest]));
-      expect(refused.length, channel.name).toBeGreaterThan(0);
-      expect(refused.every((fault) => fault.startsWith('[0]')), `${channel.name}: ${refused.join('; ')}`).toBe(true);
-    });
-  });
-
-  it('refuses a reply that is none', () => {
-    eachChannel((channel) => {
-      expect(faults(channel.reply(WRONG, [])).length, channel.name).toBe(1);
-    });
-  });
+  testChannels(eachChannel);
 });
 
 describe('a reply missing a field', () => {
@@ -94,13 +51,6 @@ describe('a reply missing a field', () => {
 
     const { scene: _scene, ...contents } = samples.project.createScene.reply;
     expect(faults(CHANNELS.project.createScene.reply(contents, []))).toEqual(['scene: is missing']);
-
-    const { devices: _devices, ...rest } = status;
-    expect(faults(DEVICE_CHANNELS.status.reply(rest, []))).toEqual(['devices: is missing']);
-
-    const result = samples.build.export.reply;
-    const { assets: _assets, ...size } = result.size;
-    expect(faults(CHANNELS.build.export.reply({ ...result, size }, []))).toEqual(['size.assets: is missing']);
   });
 });
 
@@ -108,8 +58,7 @@ describe('an argument out of its rule', () => {
   it('is refused at its index and its path', () => {
     expect(faults(CHANNELS.project.readScene.args([42]))).toEqual(['[0]: expected a string, found 42']);
     expect(faults(CHANNELS.project.open.args([3]))).toEqual(['[0]: expected a scene id or null, found 3']);
-    expect(faults(CHANNELS.assets.createDocument.args(['prefab', 'Crate', '{}', '']))).toEqual(['[3]: expected an asset id, found ""']);
-    expect(faults(DEVICE_CHANNELS.restart.args(['../x']))).toEqual(['[0]: expected a device id, found "../x"']);
+    expect(faults(CHANNELS.assets.createDocument.args(['prefab', 'Crate', '{}', '', '']))).toEqual(['[3]: expected an asset id, found ""']);
   });
 });
 
@@ -139,9 +88,6 @@ describe('the events', () => {
     const delta = { number: 2, entries: manifest.assets, removed: [], folders: null, refused: manifest.refused, documents, reloaded: [] };
     expect(EVENTS.assetsChanged.decode(structuredClone(delta), [])).toEqual({ ok: true, value: delta });
     expect(faults(EVENTS.assetsChanged.decode({ ...delta, removed: 'all' }, []))).toEqual([expect.stringContaining('removed: expected a list')]);
-    expect(DEVICE_EVENTS.changed.decode(structuredClone(status), []).ok).toBe(true);
-    expect(EVENTS.buildProgress.decode({ fraction: 0.5, step: 'Scenes' }, []).ok).toBe(true);
-    expect(faults(DEVICE_EVENTS.log.decode({}, [])).length).toBe(5);
     expect(EVENTS.settingsChanged.decode({ 'editor.snap.move': 0.25 }, []).ok).toBe(true);
     expect(faults(EVENTS.settingsChanged.decode({ 'editor.snap.move': Number.NaN }, []))).toEqual([
       'editor.snap.move: expected a JSON value, found NaN',

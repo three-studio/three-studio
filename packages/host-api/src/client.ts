@@ -38,7 +38,7 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
     <T>(event: HostEvent<T>) =>
     (listener: (value: T) => void): (() => void) =>
       transport.on(event.name, hearing(event, listener));
-  const { project, assets, build, preferences, settings } = CHANNELS;
+  const { project, assets, preferences, settings } = CHANNELS;
 
   return {
     platform: identity.platform,
@@ -86,13 +86,6 @@ export function createStudioBridge(transport: HostTransport, identity: WindowIde
       revealInFileManager: call(assets.revealInFileManager),
       onAssetsChanged: listen(EVENTS.assetsChanged),
       pathForFile: (file) => transport.pathForFile(file),
-    },
-    build: {
-      export: call(build.export),
-      chooseOutputDir: call(build.chooseOutputDir),
-      outputDirs: call(build.outputDirs),
-      onProgress: listen(EVENTS.buildProgress),
-      revealOutput: call(build.revealOutput),
     },
     preferences: {
       loadLayouts: call(preferences.loadLayouts),

@@ -8,7 +8,7 @@ import { seenOnScreen } from './fullScreen';
  * one canvas, and a second renderer is not the way out: two `WebGPURenderer`s
  * drawing inside one animation frame destroy and rebuild each other's output
  * target every frame — hundreds of `Destroyed texture … used in a submit` per
- * second, measured, which is the whole reason `rendererCount` exists. So the
+ * second, measured. So the
  * renderer draws into one surface that is in no document, each view takes its
  * turn in a corner of it, and each view blits its own corner out here. That is
  * what gives the edit view and the game a canvas each — stacked on the

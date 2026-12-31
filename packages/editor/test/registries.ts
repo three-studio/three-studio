@@ -1,5 +1,8 @@
 import { activateCore } from '@three-studio/core';
 import { activateRuntime } from '@three-studio/runtime';
+import * as samplesCore from '../../../test/samples/core';
+import * as samplesEditor from '../../../test/samples/editor';
+import * as samplesRuntime from '../../../test/samples/runtime';
 import { activateEditor } from '../src/activate';
 import { createEditorRegistries, type EditorRegistries } from '../src/registries';
 
@@ -16,5 +19,14 @@ export function builtInRegistries(): EditorRegistries {
   activateCore(registries);
   activateRuntime(registries);
   activateEditor(registries);
+  return registries;
+}
+
+/** The same with the samples in them, what draws, simulates and runs each, and how the editor shows them. */
+export function sampledRegistries(): EditorRegistries {
+  const registries = builtInRegistries();
+  samplesCore.activate(registries);
+  samplesRuntime.activate(registries);
+  samplesEditor.activate(registries);
   return registries;
 }

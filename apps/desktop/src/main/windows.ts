@@ -140,6 +140,12 @@ export interface Windows {
   /** What the person picked in an open dialog, on the window asking; empty when it was dismissed. */
   pickPaths(from: number, options: Electron.OpenDialogOptions): Promise<readonly string[]>;
   /**
+   * The folder the person picked, in a dialog on the window asking; `null` when
+   * it was dismissed. Under the smoke harness, no dialog: the folder offered, as
+   * for a path saved.
+   */
+  pickFolder(from: number, options: Electron.OpenDialogOptions): Promise<string | null>;
+  /**
    * Where the person chose to save, in a dialog on the window asking; `null`
    * when it was dismissed.
    *
@@ -155,8 +161,6 @@ export interface Windows {
   ask(from: number, options: Electron.MessageBoxOptions): Promise<number>;
   /** Shows a file in the system's file manager. */
   showItemInFolder(path: string): void;
-  /** Opens a folder in the system's file manager. */
-  openPath(path: string): void;
 }
 
 export interface WindowsOptions {
@@ -576,6 +580,12 @@ export function createWindows({ session, onProjectLeft, onEditorFocus }: Windows
     return canceled ? [] : filePaths;
   }
 
+  async function pickFolder(from: number, options: Electron.OpenDialogOptions): Promise<string | null> {
+    if (smokeTest()) return options.defaultPath ?? null;
+    const [picked] = await pickPaths(from, options);
+    return picked ?? null;
+  }
+
   async function pickSavePath(from: number, options: Electron.SaveDialogOptions): Promise<string | null> {
     if (smokeTest()) return options.defaultPath ?? null;
     const window = windowOf(from);
@@ -609,9 +619,9 @@ export function createWindows({ session, onProjectLeft, onEditorFocus }: Windows
       quitting = true;
     },
     pickPaths,
+    pickFolder,
     pickSavePath,
     ask,
     showItemInFolder: (path) => shell.showItemInFolder(path),
-    openPath: (path) => void shell.openPath(path).catch(() => undefined),
   };
 }

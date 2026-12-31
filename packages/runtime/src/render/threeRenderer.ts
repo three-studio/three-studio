@@ -15,6 +15,13 @@ function disposeOf(owner: unknown): void {
   if (typeof dispose === 'function') Reflect.apply(dispose, owner, []);
 }
 
+/** What a render target draws into; nothing for what has no such list. */
+function texturesOf(target: unknown): readonly unknown[] {
+  if (typeof target !== 'object' || target === null) return [];
+  const textures: unknown = Reflect.get(target, 'textures');
+  return Array.isArray(textures) ? textures : [];
+}
+
 /**
  * Throws away three's tone-mapping render target so the next frame builds a new one.
  *
@@ -57,6 +64,12 @@ function disposeOf(owner: unknown): void {
  * The cost is one render target allocation per resize — the same allocation the
  * resize was going to force anyway, since `setSize` destroys and rebuilds the
  * texture either way. What is *not* paid is one per frame.
+ *
+ * **The target's textures are told too.** three keeps an output pass — a quad,
+ * its material and what they bind — per target *texture* drawn to the canvas,
+ * and lets go of it when that texture is disposed, which a target's own
+ * `dispose` does not do: a pass stayed for every resize. Told after the target,
+ * which has destroyed them by then, so that nothing is destroyed twice.
  */
 export function retireFrameBufferTarget(renderer: object): void {
   const targets: unknown = Reflect.get(renderer, '_frameBufferTargets');
@@ -65,7 +78,10 @@ export function retireFrameBufferTarget(renderer: object): void {
   // texture and its depth buffer on every resize — three frees them from the
   // target's own `dispose`, and nothing else is holding a reference once the map
   // has let go.
-  for (const target of targets.values()) disposeOf(target);
+  for (const target of targets.values()) {
+    disposeOf(target);
+    for (const texture of texturesOf(target)) disposeOf(texture);
+  }
   targets.clear();
 }
 

@@ -15,6 +15,7 @@ import {
   type Diagnostic,
 } from './decoded';
 import { isAssetId, isEntityId, type AssetId, type EntityId } from './ids';
+import { sameData } from './sameData';
 import type { Hex, Vec2, Vec3 } from './scene/primitives';
 
 /*
@@ -82,6 +83,14 @@ interface FieldFacts {
    * row that stayed enabled and changed nothing on screen would read as a bug.
    */
   readonly tunable?: true;
+  /**
+   * An asset kind's setting that only its file says, and no one chooses: how an
+   * image stores light, how long a clip lasts. *Apply to All* copies a file's
+   * settings onto the others of its format and leaves this one as each has it:
+   * copied, a JPEG would be told it is an Ultra HDR image, and forty clips would
+   * show the length of one.
+   */
+  readonly fromFile?: true;
 }
 
 /** What a numeric row offers. A stored value is not held to them. */
@@ -161,6 +170,12 @@ export type SchemaField = FieldFacts &
         readonly default: unknown;
         decode(value: unknown, path: DecodePath): Decoded<unknown>;
         readonly candidates?: true;
+        /**
+         * A record whose every key is a value of its own, as a script's
+         * properties are: an instance changes one, and follows its prefab for
+         * the others.
+         */
+        readonly byName?: true;
       }
     /**
      * A JSON array of `item`'s values, decoded item by item, each fault at its
@@ -262,10 +277,21 @@ export interface FieldPlan<S extends Schema> {
    * The value with each entity it names replaced by `rename`'s answer, where
    * there is one: its entity fields, and the candidate strings equal to an id.
    * What a copy needs, for the references inside the copied set to name the
-   * copies. A value of its own, decoded again; the value itself when the
-   * schema can name no entity.
+   * copies. `null` takes the entity out: a field names none, and what is held by
+   * name goes. A value of its own, decoded again; the value itself where none of
+   * them is renamed.
    */
-  renameEntities(value: Infer<S>, rename: (id: EntityId) => EntityId | undefined): Infer<S>;
+  renameEntities(value: Infer<S>, rename: Rename): Infer<S>;
+  /**
+   * What `after` changes of `before`, by the path of each field,
+   * `material.roughness`: what an instance of a prefab records. Through objects
+   * and values held by name, down to what stands alone. A union is one value,
+   * its `kind` and its fields together: half of a sphere is nothing to lay
+   * over a box. A name gone from `after` is not said, no gesture taking one out.
+   */
+  changes(before: Infer<S>, after: Infer<S>): Readonly<Record<string, unknown>>;
+  /** `value` with each of these fields in place of its own: what `decode` then judges, for a type may have lost one since. */
+  withChanges(value: Infer<S>, changes: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>>;
   /** A union field's variant at its defaults, under its `kind`: what choosing it in the selector writes. A new value each time. */
   createVariant<K extends keyof S & string>(field: K, variant: VariantName<S[K]>): Infer<S>[K];
   /** The objects an asset fills, in the schema's order, through objects and every variant. */
@@ -339,6 +365,7 @@ interface PlannedCustom {
   readonly form: 'custom';
   decode(value: unknown, path: DecodePath): Decoded<unknown>;
   readonly candidates: boolean;
+  readonly byName: boolean;
 }
 
 interface PlannedList {
@@ -418,7 +445,7 @@ function planField(field: SchemaField): Planned {
       return { form: 'union', variants, kinds: oneOf([...variants.keys()]), holds: holdsOf([...variants.values()]) };
     }
     case 'custom':
-      return { form: 'custom', decode: field.decode, candidates: field.candidates === true };
+      return { form: 'custom', decode: field.decode, candidates: field.candidates === true, byName: field.byName === true };
     case 'list': {
       const item = planField(field.item);
       return { form: 'list', item, holds: holdsOf([item]) };
@@ -794,7 +821,8 @@ function collectCandidates(node: Planned, value: unknown, out: string[]): void {
   }
 }
 
-type Rename = (id: EntityId) => EntityId | undefined;
+/** What an entity is called from now on: `undefined` for one that keeps its id, `null` for one that is to be named no more. */
+type Rename = (id: EntityId) => EntityId | null | undefined;
 
 /** Every string in a value that is an id `rename` answers for, replaced by its answer, at any depth. */
 function renamedStrings(value: unknown, rename: Rename): unknown {
@@ -814,16 +842,25 @@ function renamedStrings(value: unknown, rename: Rename): unknown {
  */
 function renamed(node: Planned, value: unknown, rename: Rename): unknown {
   switch (node.form) {
-    case 'leaf':
-      return node.reference === 'entity' && isEntityId(value) ? (rename(value) ?? value) : value;
+    case 'leaf': {
+      const to = node.reference === 'entity' && isEntityId(value) ? rename(value) : undefined;
+      return to === undefined ? value : to;
+    }
     case 'object':
       return renamedObject(node, value, rename, null);
     case 'union': {
       const variant = activeVariant(node, value);
       return variant === undefined || !isRecord(value) ? value : renamedObject(variant, value, rename, value['kind']);
     }
-    case 'custom':
-      return node.candidates ? renamedStrings(value, rename) : value;
+    case 'custom': {
+      if (!node.candidates) return value;
+      if (!node.byName || !isRecord(value)) return renamedStrings(value, rename);
+      const out: Record<string, unknown> = {};
+      for (const [name, held] of Object.entries(value)) {
+        if (!isEntityId(held) || rename(held) !== null) out[name] = renamedStrings(held, rename);
+      }
+      return out;
+    }
     case 'list':
       return Array.isArray(value) ? value.map((item) => renamed(node.item, item, rename)) : value;
   }
@@ -834,6 +871,31 @@ function renamedObject(node: PlannedObject, value: unknown, rename: Rename, kind
   const out: Record<string, unknown> = kind === null ? {} : { kind };
   for (const { key, node: field } of node.entries) out[key] = renamed(field, value[key], rename);
   return out;
+}
+
+/** `changes`, for what sits at `path`: the root of a value, at none, or one of its fields. */
+function collectChanges(node: Planned, before: unknown, after: unknown, path: string, out: Record<string, unknown>): void {
+  if (sameData(before, after)) return;
+  const at = (key: string): string => (path === '' ? key : `${path}.${key}`);
+  if (node.form === 'object' && isRecord(before) && isRecord(after)) {
+    for (const { key, node: field } of node.entries) collectChanges(field, before[key], after[key], at(key), out);
+  } else if (node.form === 'custom' && node.byName && isRecord(before) && isRecord(after)) {
+    for (const [key, held] of Object.entries(after)) if (!sameData(before[key], held)) out[at(key)] = held;
+  } else {
+    out[path] = after;
+  }
+}
+
+/**
+ * A copy of `value` with `held` at `path`, and of each object on the way. Under
+ * a record held by name, what is left of the path is the name: it may hold a dot.
+ */
+function laid(node: Planned | undefined, value: unknown, path: string, held: unknown): Readonly<Record<string, unknown>> {
+  const fields = isRecord(value) ? value : {};
+  const end = path.indexOf('.');
+  if (node?.form !== 'object' || end < 0) return { ...fields, [path]: held };
+  const key = path.slice(0, end);
+  return { ...fields, [key]: laid(node.byKey.get(key)?.node, fields[key], path.slice(end + 1), held) };
 }
 
 /**
@@ -903,8 +965,26 @@ export function planFields<const S extends Schema>(schema: S): FieldPlan<S> {
       collectCandidates(root, value, out);
       return out;
     },
-    renameEntities: (value, rename) =>
-      root.holds.entity || root.holds.candidates ? rebuilt(renamed(root, value, rename), 'A renamed value') : value,
+    renameEntities: (value, rename) => {
+      if (!root.holds.entity && !root.holds.candidates) return value;
+      let any = false;
+      const out = renamed(root, value, (id) => {
+        const to = rename(id);
+        any ||= to !== undefined;
+        return to;
+      });
+      return any ? rebuilt(out, 'A renamed value') : value;
+    },
+    changes: (before, after) => {
+      const out: Record<string, unknown> = {};
+      collectChanges(root, before, after, '', out);
+      return out;
+    },
+    withChanges: (value, changes) => {
+      let out: Readonly<Record<string, unknown>> = value;
+      for (const [path, held] of Object.entries(changes)) out = laid(root, out, path, held);
+      return out;
+    },
     createVariant: (field, variant) => {
       const union = Object.hasOwn(fields, field) ? fields[field] : undefined;
       const kind: string = variant;

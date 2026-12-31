@@ -1,16 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import {
-  applyAssetDelta,
-  createAssetId,
-  decodeAssetDelta,
-  decodeAssetSnapshot,
-  emptyManifest,
-  textureKind,
-  type AssetDelta,
-  type AssetEntry,
-  type AssetManifest,
-  type Decoded,
-} from '../src/index';
+import { applyAssetDelta, decodeAssetDelta, decodeAssetSnapshot, type AssetDelta } from '../src/assets/delta';
+import { textureKind } from '../src/assets/kinds';
+import { emptyManifest, type AssetEntry, type AssetManifest } from '../src/assets/schema';
+import type { Decoded } from '../src/decoded';
+import { createAssetId } from '../src/ids';
 
 /*
  * What a project says of its assets: a snapshot, then a delta at each change.
@@ -90,7 +83,7 @@ describe('what a window hears', () => {
     removed: [createAssetId()],
     folders: ['textures'],
     refused: [refusedFile],
-    documents: { material: { [id]: '{}' } },
+    documents: { 'sample.tuning': { [id]: '{}' } },
     reloaded: [id],
   };
 
@@ -106,10 +99,10 @@ describe('what a window hears', () => {
     const { reloaded: _reloaded, ...without } = delta;
     expect(
       faults(
-        decodeAssetDelta({ ...without, number: 'two', entries: [{ ...entry('a'), sizeBytes: 'big' }], removed: [''], documents: { material: { [id]: 1 } } }),
+        decodeAssetDelta({ ...without, number: 'two', entries: [{ ...entry('a'), sizeBytes: 'big' }], removed: [''], documents: { 'sample.tuning': { [id]: 1 } } }),
       ).sort(),
     ).toEqual([
-      `documents.material.${id}: expected a string, found 1`,
+      `documents.sample.tuning.${id}: expected a string, found 1`,
       'entries.0.sizeBytes: expected a finite number, found "big"',
       'number: expected a finite number, found "two"',
       'reloaded: is missing',

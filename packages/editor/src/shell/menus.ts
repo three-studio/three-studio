@@ -2,7 +2,6 @@ import { fixedId, splitInstancedId, type MenuId } from '@three-studio/core';
 import type { MenuEntry } from '@three-studio/ui';
 import type { EditorContext } from '../commands/command';
 import { addEmpty, deleteSelected, duplicate, group, openCommandPalette, redo, rename, save, undo } from '../commands/editCommands';
-import { unpackModel } from '../commands/modelCommands';
 import { keepTuning } from '../commands/playCommands';
 import {
   applyPrefabOverrides,
@@ -15,7 +14,7 @@ import {
   selectPrefabInstances,
   unpackPrefab,
 } from '../commands/prefabCommands';
-import { closeProject, openProject, packageProject, projectSettings, studioSettings } from '../commands/projectCommands';
+import { closeProject, openProject, projectSettings, studioSettings } from '../commands/projectCommands';
 import {
   deleteScene,
   duplicateScene,
@@ -110,8 +109,8 @@ function rowsOf(registries: EditorRegistries, content: MenuContent, ctx: EditorC
  */
 function panelRows(ctx: EditorContext, registries: EditorRegistries): MenuEntry[] {
   const { layout } = ctx.services;
-  return registries.panels.values().map(({ id, title }) => ({
-    label: title,
+  return registries.panels.values().map(({ id, label }) => ({
+    label,
     checked: layout.isPanelOpen(id),
     onSelect: () => layout.togglePanel(id),
   }));
@@ -144,7 +143,6 @@ export const MENU_BAR: readonly MenuBarMenu[] = [
 /** What the kernel's menus hold, by section; a module's sections fall between them by order. */
 export const MENU_SECTIONS: readonly MenuSection[] = [
   { id: fixedId('menuSection', 'file.project'), menu: FILE_MENU, order: 10, entries: [openProject.id, closeProject.id] },
-  { id: fixedId('menuSection', 'file.package'), menu: FILE_MENU, order: 20, entries: [packageProject.id] },
 
   { id: fixedId('menuSection', 'edit.palette'), menu: EDIT_MENU, order: 10, entries: [openCommandPalette.id] },
   { id: fixedId('menuSection', 'edit.history'), menu: EDIT_MENU, order: 20, entries: [undo.id, redo.id, keepTuning.id] },
@@ -222,16 +220,6 @@ export const MENU_SECTIONS: readonly MenuSection[] = [
     order: 30,
     when: prefabHost,
     entries: [applyPrefabOverrides.id, revertPrefabOverrides.id, unpackPrefab.id, createPrefab.id],
-  },
-  {
-    // Left out rather than greyed, because it applies to almost nothing: an
-    // entity that still draws a whole file. Kept, greyed, while it only waits
-    // for Stop: a row that vanished at Play would say nothing about why.
-    id: fixedId('menuSection', 'hierarchy.model'),
-    menu: HIERARCHY_ROW_MENU,
-    order: 40,
-    when: (ctx) => unpackModel.can(ctx) || unpackModel.waitsForStop(ctx),
-    entries: [unpackModel.id],
   },
   {
     id: fixedId('menuSection', 'hierarchy.prefab'),

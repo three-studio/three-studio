@@ -1,8 +1,7 @@
 import { useStore } from 'zustand';
 import { DockLayout } from './shell/DockLayout';
 import { CommandPalette } from './shell/CommandPalette';
-import { PackageDialog } from './shell/PackageDialog';
-import { SettingsDialog } from './shell/SettingsDialog';
+import { DialogHost } from './shell/DialogHost';
 import { PromptHost } from './shell/PromptHost';
 import { StatusBar } from './shell/StatusBar';
 import { TitleBar } from './shell/TitleBar';
@@ -15,12 +14,10 @@ import { ImportDialog } from './import/ImportDialog';
 import { ErrorBoundary, TooltipHost } from '@three-studio/ui';
 
 export function App() {
-  const { project, ui } = useServices();
+  const { project } = useServices();
   const summary = useStore(project.store, (s) => s.summary);
   const sceneName = useStore(project.store, selectSceneName);
   const saveError = useStore(project.store, (s) => s.error);
-  // Opened by a command — from a menu or the palette — and drawn here.
-  const dialog = useStore(ui.store, (s) => s.dialog);
 
   useShortcuts();
 
@@ -58,8 +55,7 @@ export function App() {
       )}
       <StatusBar />
       <CommandPalette />
-      {dialog?.kind === 'settings' && <SettingsDialog category={dialog.category} onClose={ui.closeDialog} />}
-      {dialog?.kind === 'package' && <PackageDialog onClose={ui.closeDialog} />}
+      <DialogHost />
       <PromptHost />
       <ImportDialog />
       <ToastHost />

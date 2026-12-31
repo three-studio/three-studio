@@ -1,5 +1,6 @@
-import { assertDefined, createEntity, createLight, createMeshEntity, type ComponentDoc } from '@three-studio/core';
+import { assertDefined, createEntity, type ComponentDoc } from '@three-studio/core';
 import { particleEmitterType } from '@three-studio/particles/core';
+import { createLight, createMeshEntity } from '@three-studio/render3d/core';
 import { Sparkles } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
 import { sceneWith } from '../../../packages/core/test/fixtures';
@@ -7,8 +8,8 @@ import { isSeparator } from '../../../packages/editor/src/inspector/fields';
 import { paneEntriesFor } from '../../../packages/editor/src/inspector/panes';
 import { addMenuGroups } from '../../../packages/editor/src/shell/addMenu';
 import { markerRules } from '../../../packages/editor/src/viewport/overlay/markerStyles';
-import { registriesWithParticles } from './registries';
 import { testServices } from '../../../packages/editor/test/services';
+import { registriesWithParticles } from './registries';
 
 const registries = registriesWithParticles();
 const services = testServices({ registries });
@@ -81,13 +82,13 @@ describe('particles among the types the editor knows', () => {
   it('is the last submenu of Add: Effects, holding Particles', () => {
     const groups = addMenuGroups(registries.addMenu);
 
-    expect(groups.map((group) => group.label)).toEqual(['Mesh', 'Light', 'Camera', 'Audio', 'Environment', 'Effects']);
+    expect(groups.map((group) => group.label)).toEqual(['Mesh', 'Light', 'Camera', 'Effects']);
     expect(groups.at(-1)?.entries.map((entry) => entry?.label)).toEqual(['Particles']);
     const [placed] = assertDefined(groups.at(-1)?.entries[0], 'the Particles entry').create().components;
     expect(placed).toMatchObject({ type: 'particleEmitter', count: 200 });
   });
 
-  it('is marked after the camera, the light and the two audio types, and yields to any of them', () => {
+  it('is marked after the camera and the light, and yields to either', () => {
     const rules = markerRules(registries.overlays);
     const emitter = createEntity('Embers', [particleEmitterType.create()]);
     const lit = createEntity('Torch', [particleEmitterType.create(), createLight('point')]);
@@ -95,25 +96,22 @@ describe('particles among the types the editor knows', () => {
     drawn.components.push(particleEmitterType.create());
     const scene = sceneWith([emitter, lit, drawn]);
 
-    expect(rules.markedTypes).toEqual(['camera', 'light', 'audioSource', 'audioListener', 'particleEmitter']);
-    expect(rules.markerStyleFor(scene, emitter.entity.id)).toEqual({ color: 0xffb86b, pixels: 9, priority: 5 });
-    expect(rules.markerStyleFor(scene, lit.entity.id)).toEqual({ color: 0xffd25e, pixels: 11, priority: 2 });
+    expect(rules.markedTypes).toEqual(['camera', 'light', 'particleEmitter']);
+    expect(rules.markerStyleFor(scene, emitter.entity.id)).toEqual({ color: 0xffb86b, pixels: 9, order: 5 });
+    expect(rules.markerStyleFor(scene, lit.entity.id)).toEqual({ color: 0xffd25e, pixels: 11, order: 2 });
     // On a mesh there is already something to click.
     expect(rules.markerStyleFor(scene, drawn.entity.id)).toBeUndefined();
     expect(registries.overlays.get('particleEmitter')?.helper).toBeNull();
   });
 
   it('gives its row the sparkles, ranked last of the icons that decide', () => {
-    const ranked = [...registries.icons.values()].sort((a, b) => a.priority - b.priority);
+    const ranked = [...registries.icons.values()].sort((a, b) => a.order - b.order);
 
-    expect(ranked.at(-1)).toEqual({ id: 'particleEmitter', icon: Sparkles, priority: 7 });
+    expect(ranked.at(-1)).toEqual({ id: 'particleEmitter', icon: Sparkles, order: 7 });
     expect(ranked.map(({ id }) => id)).toEqual([
       'prefabInstance',
       'light',
       'camera',
-      'audioSource',
-      'audioListener',
-      'water',
       'particleEmitter',
     ]);
   });

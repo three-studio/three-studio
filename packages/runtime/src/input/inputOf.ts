@@ -3,8 +3,12 @@ import type { World } from '../world/World';
 import type { Input } from './Input';
 
 /*
- * Each world's `Input`, keyed by the world, as `audioOf` is and for the same
- * reasons.
+ * Each world's `Input`, keyed by the world.
+ *
+ * A `WeakMap` rather than a field of the world: the world knows no feature, and
+ * a world nobody holds takes its entry with it. A file of its own, read by the
+ * behaviours as well as by the subsystem that fills it, so that neither imports
+ * the other.
  */
 const inputs = new WeakMap<World, Input>();
 

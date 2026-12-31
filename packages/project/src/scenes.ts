@@ -3,7 +3,7 @@ import { dirname, posix } from 'node:path';
 import {
   SCENES_DIR,
   SCENE_FILE_SUFFIX,
-  createEmptyScene,
+  createNewScene,
   createSceneId,
   decodeScene,
   findScene,
@@ -25,7 +25,7 @@ import { discoverScenes } from './sceneScan';
 
 /*
  * The five things that can be done to the scenes of a project: create one —
- * empty, or holding a window's document, which is Save As — duplicate one,
+ * new, or holding a window's document, which is Save As — duplicate one,
  * rename one, delete one, and choose the one a project opens on.
  *
  * **Everything here addresses a scene by id** — `SceneDoc.id`, written into the
@@ -41,8 +41,8 @@ import { discoverScenes } from './sceneScan';
  *
  * - **`startScene` is one of `scenes`** — `Project.load` falls back to the first
  *   scene now, so an id with no file costs nothing.
- * - **`BuildProfile.scenes` follows a deletion** — an id with no file is an
- *   export warning now, and the profile is not this module's business.
+ * - **a setting's scenes follow a deletion** — the setting says which are gone
+ *   (`missing`), and whoever reads it does without.
  * - **`loadingScene` follows a deletion** — a `Game` that cannot show its
  *   loading scene says so and goes straight to the target: "better than
  *   stopping because the interstitial is missing".
@@ -180,8 +180,8 @@ function repointStartScene(
 }
 
 /**
- * A new scene: empty — or, given `contents`, a window's document, which is how
- * Save As writes its copy.
+ * A new scene, with what each module gives every one — or, given `contents`, a
+ * window's document, which is how Save As writes its copy.
  *
  * `project.json` is not written at all: the file under `scenes/` **is** the
  * addition. That is the whole of what this task bought — a scene created here
@@ -221,7 +221,7 @@ export async function createScene(
   // The document is authored first so it carries the id, rather than an id
   // being minted beside it that could drift from the one in the file.
   const document =
-    from === undefined ? createEmptyScene(newName) : { ...from, id: createSceneId(), name: newName };
+    from === undefined ? createNewScene(registries, newName) : { ...from, id: createSceneId(), name: newName };
   const scene: SceneEntry = { id: document.id, name: newName, path, shadowedBy: null };
   await writeSceneFile(projectPath, path, serializeScene(registries, document));
 

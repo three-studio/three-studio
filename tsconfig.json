@@ -1,7 +1,9 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node", "vite/client"]
+    "types": ["node", "vite/client"],
+    // Node runs tools/packages/*.ts as they are, and reads a path as it is written.
+    "allowImportingTsExtensions": true
   },
   "include": [
     "packages/*/src/**/*.ts",
@@ -19,5 +21,6 @@
     "*.config.ts",
     "workspace-aliases.ts"
   ],
-  "exclude": ["node_modules", "**/out", "**/dist", "**/release"]
+  // tools/packages/outside is compiled where it runs: outside the repository, against the packages installed there.
+  "exclude": ["node_modules", "**/out", "**/dist", "**/release", "tools/packages/outside"]
 }

@@ -1,21 +1,12 @@
-import {
-  createCameraEntity,
-  createLightEntity,
-  createMeshEntity,
-  noOverrides,
-  type EntityId,
-} from '@three-studio/core';
-import { AssetCache } from '@three-studio/runtime/assets/AssetCache';
-import { NULL_ASSET_RESOLVER } from '@three-studio/runtime/assets/AssetResolver';
-import { CameraClaims } from '@three-studio/runtime/world/cameras';
-import { SunService } from '@three-studio/runtime/world/sun';
+import { type EntityId } from '@three-studio/core';
 import { SceneBinder } from '@three-studio/runtime/SceneBinder';
 import { Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { sceneWith } from '../../core/test/fixtures';
+import { binderOptions } from '../../runtime/test/binders';
 import { SelectionOutline } from '../src/viewport/SelectionOutline';
-import { builtInRegistries } from './registries';
-import { StudioTime } from '@three-studio/runtime/time/StudioTime';
+import { sampledRegistries } from './registries';
 
 /*
  * What is drawn around a selection, and what is only measured.
@@ -35,16 +26,7 @@ function outlineFor(templates: Parameters<typeof sceneWith>[0]): {
   outline: SelectionOutline;
   binder: SceneBinder;
 } {
-  const registries = builtInRegistries();
-  const binder = new SceneBinder({
-    time: new StudioTime(),
-    cameras: new CameraClaims(),
-    sun: new SunService(),
-    registries,
-    assets: new AssetCache(registries, { resolver: NULL_ASSET_RESOLVER, idleBudgetBytes: 0 }),
-    // The viewport's own settings, so these read the binder the editor builds.
-    settings: noOverrides(),
-  });
+  const binder = new SceneBinder(binderOptions(sampledRegistries(), { mode: 'edit' }));
   const scene = sceneWith(templates);
   binder.sync(scene);
   return { outline: new SelectionOutline(), binder };
@@ -52,7 +34,7 @@ function outlineFor(templates: Parameters<typeof sceneWith>[0]): {
 
 describe('what gets a box', () => {
   it('draws one around something with geometry', () => {
-    const box = createMeshEntity('box');
+    const box = samples.boxEntity();
     const { outline, binder } = outlineFor([box]);
 
     outline.update([box.entity.id], (id) => binder.getObject(id));
@@ -60,12 +42,12 @@ describe('what gets a box', () => {
     expect(outline.root.children).toHaveLength(1);
   });
 
-  it('draws none around a light or a camera', () => {
-    const light = createLightEntity('point');
-    const camera = createCameraEntity();
-    const { outline, binder } = outlineFor([light, camera]);
+  it('draws none around a beacon or an eye', () => {
+    const beacon = samples.beaconEntity();
+    const eye = samples.eyeEntity();
+    const { outline, binder } = outlineFor([beacon, eye]);
 
-    outline.update([light.entity.id, camera.entity.id], (id) => binder.getObject(id));
+    outline.update([beacon.entity.id, eye.entity.id], (id) => binder.getObject(id));
 
     expect(outline.root.children).toHaveLength(0);
   });
@@ -73,11 +55,11 @@ describe('what gets a box', () => {
   it('still measures what it does not draw', () => {
     // The whole point of keeping the synthesised box. `null` here would leave
     // `F` and the orbit pivot with nothing to aim at.
-    const light = createLightEntity('point');
-    light.entity.transform.position = [4, 1, -2];
-    const { outline, binder } = outlineFor([light]);
+    const beacon = samples.beaconEntity();
+    beacon.entity.transform.position = [4, 1, -2];
+    const { outline, binder } = outlineFor([beacon]);
 
-    outline.update([light.entity.id], (id) => binder.getObject(id));
+    outline.update([beacon.entity.id], (id) => binder.getObject(id));
     const bounds = outline.bounds();
 
     expect(bounds).not.toBeNull();
@@ -85,12 +67,12 @@ describe('what gets a box', () => {
   });
 
   it('covers both kinds at once in a mixed selection', () => {
-    const box = createMeshEntity('box');
+    const box = samples.boxEntity();
     box.entity.transform.position = [10, 0, 0];
-    const light = createLightEntity('point');
-    const { outline, binder } = outlineFor([box, light]);
+    const beacon = samples.beaconEntity();
+    const { outline, binder } = outlineFor([box, beacon]);
 
-    outline.update([box.entity.id, light.entity.id], (id) => binder.getObject(id));
+    outline.update([box.entity.id, beacon.entity.id], (id) => binder.getObject(id));
 
     // One box drawn, for the mesh; the bound spans both.
     expect(outline.root.children).toHaveLength(1);
@@ -103,7 +85,7 @@ describe('what gets a box', () => {
      * loaded. Left standing, the box would hang in the air around an entity that
      * is no longer drawing anything.
      */
-    const box = createMeshEntity('box');
+    const box = samples.boxEntity();
     const { outline, binder } = outlineFor([box]);
     const resolve = (id: EntityId) => binder.getObject(id);
 

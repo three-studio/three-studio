@@ -1,7 +1,8 @@
-import { Registry, activateCore, type SubsystemId } from '@three-studio/core';
-import { physicsSubsystem } from '../src/physics/physicsSubsystem';
+import { activateCore } from '@three-studio/core';
+import * as samplesCore from '../../../test/samples/core';
+import * as samplesRuntime from '../../../test/samples/runtime';
 import { activateRuntime, createRuntimeRegistries, type RuntimeRegistries } from '../src/registries';
-import type { SubsystemDefinition, WorldRegistries } from '../src/world/World';
+import type { SubsystemDefinition } from '../src/world/World';
 
 /**
  * The runtime's registries with the kernel's built-ins in them, as a root
@@ -18,14 +19,17 @@ export function builtInRegistries(): RuntimeRegistries {
   return registries;
 }
 
-/**
- * The same registries with physics left out: a world built from them runs no
- * physics, as a test not about it wants — Rapier is the one slow thing to load.
- */
-export function withoutPhysics(registries: WorldRegistries): WorldRegistries {
-  const subsystems = new Registry<SubsystemId, SubsystemDefinition>('subsystem');
-  for (const subsystem of registries.subsystems.values()) {
-    if (subsystem !== physicsSubsystem) subsystems.register(subsystem);
-  }
-  return { ...registries, subsystems };
+/** The same with the samples in them, and what draws, simulates and runs each. */
+export function sampledRegistries(): RuntimeRegistries {
+  const registries = builtInRegistries();
+  samplesCore.activate(registries);
+  samplesRuntime.activate(registries);
+  return registries;
+}
+
+/** These subsystems alone, in the registry a root makes them: by the rank each declares. */
+export function subsystemsOf(definitions: readonly SubsystemDefinition[]): RuntimeRegistries['subsystems'] {
+  const { subsystems } = createRuntimeRegistries();
+  for (const definition of definitions) subsystems.register(definition);
+  return subsystems;
 }

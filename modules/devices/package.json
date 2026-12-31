@@ -1,0 +1,79 @@
+{
+  "name": "@three-studio/devices",
+  "version": "0.6.0",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://github.com/three-studio/three-studio#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/three-studio/three-studio.git",
+    "directory": "modules/devices"
+  },
+  "bugs": {
+    "url": "https://github.com/three-studio/three-studio/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "A Three Studio game on a phone: the server a device plays the open project from, its client, and the editor's Devices button.",
+  "keywords": ["three-studio", "threejs", "device-preview", "live-reload", "gamedev"],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "//sideEffects": "Nothing registers at import, so the device client takes what it uses of the core part.",
+  "sideEffects": false,
+  "files": ["dist"],
+  "exports": {
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js"
+    },
+    "./host-api": {
+      "types": "./dist/host-api/index.d.ts",
+      "import": "./dist/host-api/index.js"
+    },
+    "./editor": {
+      "types": "./dist/editor/index.d.ts",
+      "import": "./dist/editor/index.js"
+    },
+    "./backend": {
+      "types": "./dist/backend/index.d.ts",
+      "import": "./dist/backend/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "//scripts": "`build` makes the device client, the `player` part, into dist/client.js: a script of its own, which no entry gives. `build:web` is what the repository's own script of that name runs.",
+  "scripts": {
+    "build": "vite build",
+    "build:web": "npm run build",
+    "prepack": "node ../../tools/packages/build.ts"
+  },
+  "dependencies": {
+    "qr": "0.7.0"
+  },
+  "//peerDependencies": "What its parts import, the kernel's packages included, and nothing else: an app holds one copy of each, and brings it. All but core are optional, since one part alone needs each: what opens a project installs neither React nor the editor.",
+  "peerDependencies": {
+    "@three-studio/core": "0.6.0",
+    "@three-studio/editor": "0.6.0",
+    "@three-studio/host-api": "0.6.0",
+    "@three-studio/project": "0.6.0",
+    "@three-studio/runtime": "0.6.0",
+    "@three-studio/ui": "0.6.0",
+    "lucide-react": "^1.28.0",
+    "react": "^19.0.0",
+    "zustand": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@three-studio/editor": { "optional": true },
+    "@three-studio/host-api": { "optional": true },
+    "@three-studio/project": { "optional": true },
+    "@three-studio/runtime": { "optional": true },
+    "@three-studio/ui": { "optional": true },
+    "lucide-react": { "optional": true },
+    "react": { "optional": true },
+    "zustand": { "optional": true }
+  },
+  "devDependencies": {
+    "vite": "7.3.6"
+  }
+}

@@ -1,6 +1,6 @@
 # The performance harness
 
-Measures what the editor, Play, a device and an exported game cost — time, memory, draw calls — on generated
+Measures what the editor, Play, a device and a built game cost — time, memory, draw calls — on generated
 projects, so that a change can say what it did to them in numbers rather than impressions.
 
 It measures the **production build**: the bundles `electron-builder` packages, run unpackaged by the Electron
@@ -15,7 +15,7 @@ npm run perf
 
 builds the production bundles and the command line (`npm run build`), then runs `tools/perf/run.ts` under its
 own Vitest config (`tools/perf/vitest.config.ts`): one worker, one scenario after another. It launches the
-editor some thirty times and Chrome a few, each in the background and without taking the focus, so the Mac
+editor some sixty times and Chrome a few, each in the background and without taking the focus, so the Mac
 stays usable — but an idle Mac measures better, and the run records the load average.
 
 Every launch gets its own application data (`--user-data-dir` inside the run's folder), so a run never reads
@@ -45,8 +45,10 @@ The harness's own tests — the generators, the statistics, the CDP decoding —
   (`packages/editor/src/devtools.ts`) and the harness's (`page/globals.ts`), and run with `toString()` through
   `Runtime.evaluate`. Each is whole in itself: no import but types, nothing from its module's scope.
   `test/pageFunctions.test.ts` holds every one to that.
-- **Chrome** (`launch/chrome.ts`), for exported builds: `open -g -n` on a fresh profile in the run's folder, so
-  every launch is a first visit behind the person's work; served from `127.0.0.1` (`launch/serve.ts`).
+- **Chrome** (`launch/chrome.ts`), for builds: `open -g -n` on a fresh profile in the run's folder, so
+  every launch is a first visit behind the person's work; served from `127.0.0.1` (`launch/serve.ts`). What a network
+  adds is read apart, in launches of their own: the same folder gzipped, on a Chrome held to 10 Mbit/s and 40 ms
+  (`slowFirstFrame`).
 
 ## The projects
 
@@ -56,22 +58,38 @@ layout from `createProject`, sidecars and asset ids from its first look at `asse
 
 | Recipe | What | Written in |
 |---|---|---|
-| `render` | September's scene: 3 000 props on a 60 × 50 grid (6 shapes × 6 colours, 36 batches), a ground, a shadowed sun, 90 × 90 water, a main camera, the analytic sky; 3 004 entities, 5.4 MB | 0.1 s |
+| `render` | September's scene: 3 000 props on a 60 × 50 grid (6 shapes × 6 colours, 36 batches), a ground, a shadowed sun, 90 × 90 water, a main camera, the analytic sky; 3 005 entities, 5.4 MB | 0.1 s |
+| `body` | the `render` scene and one box that falls: the game that needs physics, built beside `render`'s | 0.1 s |
 | `large` | 1 000 groups of 9 low-poly children on a 40 × 25 grid, a ground, a sun, a camera; 10 003 entities, 17 MB | 0.3 s |
 | `assets` | the starter scene, a second empty one for a second window, and 3 000 16 × 16 PNGs of distinct colours, in 30 folders, every one shipped by its build profile; beside it `big.png`, 8192², which each launch imports at the default Max size | 4 s |
 | `geometry` | one GLB, 331 MB: 30 groups × 50 meshes, each its own displaced 71 × 71 grid (float positions, normals and uvs, 16-bit indices), 8 untextured materials; about 15 million triangles; loaded as written | 6 s |
 | `textures` | one GLB, 66 MB: 8 quads, each material with a base colour, a normal and a metallic-roughness PNG of 4096²; the default import caps them at 2 048 | 8 s |
 | `scripted` | scenes `A` and `B` (100 props and a `Director` each), `Loading` (a spinning cube), `Heavy` (the `render` field); 50 ballast scripts of 200 lines on entities of `A`; no loading scene set | 0.3 s |
 | `dynamics` | the scene `Dynamics`: 1 000 boxes on a 40 × 25 grid, resting on a solid floor, each a mesh, a dynamic Rigid Body, a box Collider and the script `Spin`; a sun, a main camera; and the prefab `Crate`, a box that falls, which scenario 4 instantiates through the running world | 0.2 s |
+| `modules` | a scene per feature that puts something in one, kernel's or module's: the base scene — a box, a sun, a camera — and what its bench says (`test/bench/features/`, `modules/<id>/test/bench.ts`), with the files the benches name | 0.4 s |
 
 Times on an M1 Pro. Two recipes depend on the import pipeline, and say so:
 
 - **`geometry` is loaded as written.** A new model above 2 MB is loaded through a copy whose geometry is
   quantised and meshopt-encoded, a quarter of the size. Right after the scan that makes its sidecar, the
   generator turns `compressGeometry` off, removes the copy, and scans again, which writes the `.none` marker:
-  the editor, Play and the export read the source. A change to those rules fails the generators' test first.
+  the editor, Play and the build read the source. A change to those rules fails the generators' test first.
 - **`textures` keeps the default import**, which is what a user gets: the generator's scan caps its images at
-  2 048, and the editor, Play and the export load that copy.
+  2 048, and the editor, Play and the build load that copy.
+
+## One module at a time
+
+Scenario 8 reads what each feature costs alone, those still in the kernel and the modules, which it finds on disk as
+`test/moduleCosts.test.ts` does. That test holds what no machine changes — garbage, memory given back — and this one the rest,
+as `modules.<id>.*`:
+
+- **Its weight**, in the player and in the editor's window: the characters its sources wrote in the bundles, as their source maps
+  say. The player that ships has no map, so the scenario builds it again with some. `base` is the kernel: what no feature owns,
+  three's own build aside.
+- **Its scene**, against `base`'s, in a launch of its own: the first Play of a window, a frame in the edit view and in Play, what is
+  held, and what destroying its entities gives back.
+
+A feature with nothing to put in a scene is weighed alone.
 
 ## Options
 
@@ -100,6 +118,11 @@ Each metric is one of four kinds:
 - a **timing** or a **memory** is judged on its median over the launches, against the previous run's: within +5 %
   it is *ok*, beyond it *suspected* (D23). JS memory is the V8 heap plus the ArrayBuffers behind it;
 - a **reported** value — a p95, a maximum, a growth, an allocation rate — is shown, never judged.
+
+A frame of scenarios 3, 4 and 8 is two timings, each a mean over two seconds, since the page's timer steps by a tenth of a
+millisecond and a light scene's frame takes nine of them: `frameMs`, how long it takes, by the slower of the page, which makes it, and
+the GPU, which draws it; and `cpuMs`, how long the page's thread works in it. What a change to the code costs is in the second:
+while the GPU is the slower of the two, the first does not move.
 
 The previous run is the newest run JSON in `PERF_OUT` by its finish; an A/B's twin is never taken. Timings and
 memory are *not comparable* when the machine, the system, Electron's Chromium, Chrome, three, the power source or
@@ -148,6 +171,11 @@ Each of these cost a run before it was known.
   starts another before the editor asks for a device, and the editor runs as it should: no renderer error,
   the frame no longer held to the display. Every uncapped launch reports one (`gpuProcessCrashes`); one in a
   display launch, or two in any, is a real crash.
+- **Uncapped, a page faster than the GPU runs ahead of it**, at its own pace, until the GPU's queue is full and holds it back:
+  one second later, or three when the two are close. Frames counted in the page meanwhile gave the faster of two trees the
+  longer one, 3.44 ms against 3.14 where both settle at 3.45, and an A/B *confirmed* a loss where the page's work had gone from
+  2.7 ms to 1.6. Held back, the page waits inside its script, whose duration read the same before and after. `frameCost`
+  (`scenarios/readings.ts`) reads the GPU's clock beside the page's, and the time its thread works.
 - **Uncapped, the compositor never captures.** `Page.captureScreenshot`, with or without
   `optimizeForSpeed`, and the screencast never answer in that mode. A capture of an uncapped launch reads the
   canvas instead (`toDataURL` inside a frame callback, before the frame is presented).

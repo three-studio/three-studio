@@ -5,7 +5,6 @@ import {
   capabilitiesOf,
   type EntityId,
   type SettingsValues,
-  materialKind,
 } from '@three-studio/core';
 import {
   StudioTime,
@@ -57,12 +56,6 @@ const SCRATCH_DIRECTION = new Vector3();
  * dialog's preview are all drawn by the one renderer.
  */
 export class EditorViewport {
-  /**
-   * The edit view's projection, built by `createEditorProjection`: the scene
-   * graph, the binder that fills it and the overlays laid over it. Everything
-   * on the four lines below is that call's, held here for the frame loop.
-   */
-  readonly scene: Scene;
   readonly camera: PerspectiveCamera;
   readonly controls: FlyControls;
 
@@ -180,8 +173,7 @@ export class EditorViewport {
     private readonly services: ViewportServices,
     /**
      * The viewport service's state, which this viewport reads each frame — the
-     * tools and the toggles — and publishes to: its backend, its counters, its
-     * fallback light.
+     * tools and the toggles — and publishes to: its backend, its counters.
      */
     private readonly state: ViewportStateService,
   ) {
@@ -199,21 +191,22 @@ export class EditorViewport {
      * same: that pass is what records what each prefab instance produced, and
      * skipping it would leave those ids unknown to the very next edit.
      */
+    const { libraries, reloads } = services.assets.store.getState();
     const projection = createEditorProjection({
       document: services.documents.expanded().scene,
       registries,
       assets: this.assets,
       settings,
-      // The one thing the binder cannot do without a device; see `EnvironmentBinder`.
+      // For what is drawn ahead of the frame, as a sky captures its light.
       renderer: view.renderer,
-      // Shared materials are pushed in rather than pulled: the binder builds a
-      // mesh synchronously, so it cannot await one.
-      materials: services.assets.library(materialKind).documents,
+      // The documents are pushed in rather than pulled: the binder builds a
+      // mesh synchronously, so it cannot await its material.
+      libraries,
+      reloads,
       time: this.time,
       console: services.console,
     });
     this.world = projection.world;
-    this.scene = projection.scene;
     this.binder = projection.binder;
     this.overlay = projection.overlay;
     this.outline = projection.outline;
@@ -254,12 +247,13 @@ export class EditorViewport {
     // to, and an object outside the graph never gets one.
     projection.transformGizmo.add(this.gizmo.helper, this.gizmo.pivotObject, this.gizmo.readoutObject);
 
+    const { camera } = this;
     const canvas = this.view.editView.canvas;
     this.surface = {
-      camera: this.camera,
+      camera,
       setGizmo: (mode) => state.setGizmo(mode),
       pick: (pointer) =>
-        this.picker.pick(pointer.clientX, pointer.clientY, canvas.getBoundingClientRect(), this.camera) ?? null,
+        this.picker.pick(pointer.clientX, pointer.clientY, canvas.getBoundingClientRect(), camera) ?? null,
       hit: (pointer) => this.hit(pointer),
       drawing: projection.toolDrawing,
     };
@@ -581,7 +575,7 @@ export class EditorViewport {
    * **It answers for the Viewport's views, and not for the preview**, which is
    * *inside* the modal — see `tick`.
    *
-   * There used to be a second condition here, `rendererCount() > 1`, and it was
+   * There used to be a second condition here, a count of renderers, and it was
    * the mechanism rather than the intent: the import dialog opened a second
    * `WebGPURenderer` for its model preview, two renderers drawing in one frame
    * destroy and rebuild each other's output target, and standing down was the
@@ -669,13 +663,6 @@ export class EditorViewport {
       // yet, for as long as the start takes, and the camera must not move under
       // a scene Stop brings back as it was left.
       if (this.view.editView.host && view.input === 'editor') this.controls.update(raw);
-      // The ear rides the editor camera while nothing is running, which is what
-      // makes an audition of a positional source worth anything: fly toward the
-      // source and it gets louder. A no-op until something has actually been
-      // previewed, because the preview builds its engine lazily. Not while the
-      // game runs: the ear is the game's then, and two writers of one listener
-      // is a mixing bug that sounds like a bad scene.
-      this.services.audio.preview.setListener(...cameraPose(this.camera));
     }
 
     // The document and the selection are pulled into the edit view only while
@@ -688,11 +675,7 @@ export class EditorViewport {
       // Pulled once per frame rather than on each change: a burst of mutations
       // — a multi-entity paste, an undo of a structural change — costs one
       // reconcile, and the graph is always in sync with what is drawn next.
-      const lit = this.follow(this.services.documents, this.services.assets);
-      // Published, because the fallback pair is editor-only: the same document
-      // is black in Play and in a build. `World.play` says the other half of
-      // this sentence, on the screen where that half is the one that matters.
-      if (this.state.store.getState().fallbackLighting === lit) this.state.setFallbackLighting(!lit);
+      this.follow(this.services.documents, this.services.assets);
       this.syncSelection();
       // The tool's frame, after the selection is in place and before the draw:
       // `raw`, as the camera flies on it, never the game's timescale.
@@ -705,11 +688,6 @@ export class EditorViewport {
         }
       }
     }
-    // Only while a handle is held: the gizmo moves the object directly and the
-    // document catches up a frame later, so without this a batched object
-    // lags the handle by a frame. Every other change comes through `sync`,
-    // which refreshes the batches itself.
-    if (this.gizmo.isEngaged) this.binder.updateBatches();
 
     // The preview draws whether or not a modal is up, because it is *in* the
     // modal that covers everything else: skipping it would leave the import
@@ -731,13 +709,13 @@ export class EditorViewport {
     // measured, where drawing the edit view behind it as well made 18 016.
     // While the game starts it is the game too, unseen under the edit image
     // until its first frame is in, which is what brings it on top.
-    if (view.drawn === 'edit') this.view.draw(this.view.editView, this.scene, this.camera);
+    if (view.drawn === 'edit') this.view.drawWorld(this.view.editView, this.world, this.camera);
     else if (world) {
       // Only while the game is seen: an overlay reads its world as it draws it.
       this.view.gameHost.overlay = this.view.gameView.visible
         ? this.gameOverlays.draw(world, this.state.store.getState().overlays)
         : null;
-      if (this.view.draw(this.view.gameView, world.scene, world.cameras.active)) this.play.gameDrawn();
+      if (this.view.drawWorld(this.view.gameView, world)) this.play.gameDrawn();
     }
     this.view.reportStats(time, this.controls.moveSpeed, this.state.setStats);
   }
@@ -793,26 +771,4 @@ export class EditorViewport {
     }
   }
 
-}
-
-/**
- * The camera as three numbers each, for the audio listener.
- *
- * −Z forward and +Y up, read off the world matrix — the same convention the
- * runtime behaviour and the gizmo use, so all three agree by construction.
- */
-function cameraPose(
-  camera: PerspectiveCamera,
-): [[number, number, number], [number, number, number], [number, number, number]] {
-  camera.updateWorldMatrix(true, false);
-  const e = camera.matrixWorld.elements;
-  const unit = (x: number, y: number, z: number): [number, number, number] => {
-    const length = Math.hypot(x, y, z) || 1;
-    return [x / length, y / length, z / length];
-  };
-  return [
-    [e[12] ?? 0, e[13] ?? 0, e[14] ?? 0],
-    unit(-(e[8] ?? 0), -(e[9] ?? 0), -(e[10] ?? 1)),
-    unit(e[4] ?? 0, e[5] ?? 1, e[6] ?? 0),
-  ];
 }

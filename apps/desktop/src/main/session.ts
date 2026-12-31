@@ -5,7 +5,7 @@ import { createProject, openProject, type Project, type ProjectHost } from '@thr
 /*
  * What the main process remembers between calls.
  *
- * Three facts, and they are together because they have the same lifetime — the
+ * Two facts, and they are together because they have the same lifetime — the
  * run of the app — and because more than one module reads each of them: the
  * handlers, the window table, the asset protocol. The main's root makes the one
  * session and hands it to each of them; a test makes its own, and what it holds
@@ -47,10 +47,6 @@ export interface Session {
    * its own unsaved state as it changes, and a switch it made leaves it clean.
    */
   forgetWindow(windowId: number): void;
-
-  /** A folder this run exported to, which it may then reveal. */
-  noteExport(directory: string): void;
-  wasExported(directory: string): boolean;
 }
 
 /**
@@ -94,16 +90,6 @@ export function createSession(host: ProjectHost): Session {
    */
   const unsaved = new Map<number, boolean>();
 
-  /*
-   * The build outputs this run wrote, and the whole of what makes "reveal the
-   * output folder" safe.
-   *
-   * The renderer naming a path and the main process opening it in the file
-   * manager is a hole; naming one it was handed back a moment ago is not. A
-   * capability token, in the shape a `Set` already is.
-   */
-  const exported = new Set<string>();
-
   return {
     project: () => project,
     requireProject() {
@@ -143,8 +129,5 @@ export function createSession(host: ProjectHost): Session {
     setDirty: (windowId, dirty) => void unsaved.set(windowId, dirty),
     isDirty: (windowId) => unsaved.get(windowId) === true,
     forgetWindow: (windowId) => void unsaved.delete(windowId),
-
-    noteExport: (directory) => void exported.add(directory),
-    wasExported: (directory) => exported.has(directory),
   };
 }

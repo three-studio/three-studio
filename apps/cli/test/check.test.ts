@@ -1,9 +1,20 @@
 import { cp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CACHE_DIR, buildActiveProfile, isRecord } from '@three-studio/core';
+import {
+  CACHE_DIR,
+  PROJECT_CATEGORY,
+  checked,
+  checks,
+  defineSetting,
+  fixedId,
+  isRecord,
+  missingScene,
+  nullable,
+  type SchemaField,
+} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { contentsOf, write } from './commandLine';
-import { wholeProject } from './wholeProject';
+import { contentsOf, write } from '../../../test/samples/commandLine';
+import { wholeProject } from '../../../test/samples/wholeProject';
 
 /** Rewrites a JSON file of the project as someone would by hand: its text, one part of it replaced. */
 async function edited(file: string, from: string | RegExp, to: string): Promise<void> {
@@ -16,24 +27,40 @@ async function edited(file: string, from: string | RegExp, to: string): Promise<
 type Whole = Awaited<ReturnType<typeof wholeProject>>;
 
 describe('check', () => {
-  it('finds nothing in a whole project, makes no copy of an asset, and changes nothing of the build made after it', async () => {
+  it('says what a setting it has never heard of names and the project lacks', async () => {
+    const { registries, project, run } = await wholeProject();
+    const field = { type: 'custom', label: 'Lobby', default: null, decode: checked(nullable(checks.sceneId)) } as const satisfies SchemaField;
+    const lobby = defineSetting({
+      id: fixedId('setting', 'arcade.lobby'),
+      scope: 'project',
+      category: PROJECT_CATEGORY,
+      field,
+      missing: (id, { scenes }) => (id === null ? [] : missingScene(scenes, id, 'as its lobby')),
+    });
+    registries.settings.register(lobby);
+    expect((await run('check', project.path)).status).toBe(0);
+
+    await project.setSettings({ [lobby.id]: fixedId('scene', 'lobby') });
+
+    const { status, printed } = await run('check', project.path);
+    expect(status).toBe(1);
+    expect(printed[0]).toBe('Error: project.json names the scene lobby as its lobby, which is not in the project.');
+  });
+
+  it('finds nothing in a whole project, and makes no copy of an asset', async () => {
     const { project, run, out } = await wholeProject();
-    const checkouts = ['one', 'other'].map((name) => join(out, '..', name));
-    for (const checkout of checkouts) await cp(project.path, checkout, { recursive: true, filter: (path) => !path.endsWith(CACHE_DIR) });
-    const [checked = '', unchecked = ''] = checkouts;
+    const checkout = join(out, '..', 'one');
+    await cp(project.path, checkout, { recursive: true, filter: (path) => !path.endsWith(CACHE_DIR) });
 
-    expect(await run('check', checked)).toEqual({ status: 0, printed: ['4 scenes, 12 assets, 3 scripts: no error.'], said: [] });
-    expect(await contentsOf(join(checked, CACHE_DIR, 'imported'))).toEqual({});
-
-    for (const checkout of checkouts) expect((await run('build', checkout, '--out', join(checkout, '..', `${checkout}-out`))).status).toBe(0);
-    expect(await contentsOf(`${checked}-out`)).toEqual(await contentsOf(`${unchecked}-out`));
+    expect(await run('check', checkout)).toEqual({ status: 0, printed: ['4 scenes, 10 assets, 2 programs: no error.'], said: [] });
+    expect(await contentsOf(join(checkout, CACHE_DIR, 'imported'))).toEqual({});
   });
 
   it.each<[what: string, broken: (cli: Whole) => Promise<unknown>, found: readonly (string | RegExp)[]]>([
     [
       'a scene it cannot read whole, which opening the project would not say',
-      ({ at }) => edited(at('scenes/Yard.scene.json'), '"castShadow": true', '"castShadow": "yes"'),
-      [/^Error: scenes\/Yard\.scene\.json could not be read:\n {2}components\.\S+castShadow: expected true or false/],
+      ({ at }) => edited(at('scenes/Yard.scene.json'), '"strength": 1', '"strength": "loud"'),
+      [/^Error: scenes\/Yard\.scene\.json could not be read:\n {2}components\.\S+strength: expected a finite number/],
     ],
     [
       'a scene file that is no scene',
@@ -52,14 +79,22 @@ describe('check', () => {
     ],
     [
       'a document it cannot read',
-      ({ at }) => edited(at('assets/materials/Brickwork.material.json'), /"roughness": [\d.]+/, '"roughness": "shiny"'),
-      [/^Error: assets\/materials\/Brickwork\.material\.json could not be read:\n {2}\S*roughness: /],
+      ({ at }) => edited(at('assets/tunings/Slow.tuning.json'), '"gain": 1', '"gain": "loud"'),
+      [/^Error: assets\/tunings\/Slow\.tuning\.json could not be read:\n {2}\S*gain: /],
     ],
     [
-      'an asset a scene names through a prefab and its material, that is not there',
+      'an asset a scene names through a prefab, that is not there',
       async ({ at }) => {
         await rm(at('assets/textures/brick.png'));
         await rm(at('assets/textures/brick.png.meta.json'));
+      },
+      [/^Error: scenes\/main\.scene\.json names the asset \S+, which is not in the project\.$/],
+    ],
+    [
+      'the asset a scene names through a prefab and the document it links, that is not there',
+      async ({ at }) => {
+        await rm(at('assets/signals/drone.signal'));
+        await rm(at('assets/signals/drone.signal.meta.json'));
       },
       [/^Error: scenes\/main\.scene\.json names the asset \S+, which is not in the project\.$/],
     ],
@@ -74,27 +109,14 @@ describe('check', () => {
       [/^Error: project\.json names the scene \S+ as a persistent scene, which is not in the project\.$/],
     ],
     [
-      'a scene of a build profile that is not there, for each profile',
-      ({ at }) => rm(at('scenes/Yard.scene.json')),
-      [
-        /^Error: project\.json names the scene \S+ in the build profile "Web", which is not in the project\.$/,
-        /^Error: project\.json names the scene \S+ in the build profile "Everything", which is not in the project\.$/,
-      ],
-    ],
-    [
       'a start scene that is not there',
       ({ at }) => edited(at('project.json'), /"startScene": "[^"]+"/, '"startScene": "scene-gone"'),
       ['Error: project.json names the scene scene-gone as its start scene, which is not in the project.'],
     ],
     [
-      'an active build profile that is not there',
-      ({ project }) => project.setSettings({ [buildActiveProfile.id]: 'itch' }),
-      ['Error: No build profile "itch". This project has web ("Web"), all ("Everything").'],
-    ],
-    [
-      'a script that does not compile',
-      ({ at }) => write(at('assets/scripts/Bob.ts'), 'export default class Bob {\n  speed = ;\n}\n'),
-      [/^Error: assets\/scripts\/Bob\.ts:2:10 — /],
+      'what a module’s kind refuses of its files as it makes one of them, fault by fault',
+      ({ at }) => write(at('assets/programs/Bob.program'), 'wrong turn\nrun\nwrong foot'),
+      ['Error: assets/programs/Bob.program:1 — wrong turn', 'Error: assets/programs/Bob.program:3 — wrong foot'],
     ],
   ])('finds %s', async (_what, broken, found) => {
     const cli = await wholeProject();
@@ -108,7 +130,7 @@ describe('check', () => {
     expect(printed.at(-1)).toMatch(new RegExp(`: ${found.length} errors?\\.$`));
   });
 
-  it('warns of a component it does not know, and of an asset with no sidecar, and finds the project whole', async () => {
+  it('warns of a component it does not know, of an asset with no sidecar and of what a kind says of its files, and finds the project whole', async () => {
     const { run, project, at } = await wholeProject();
     const file = at('scenes/Yard.scene.json');
     const scene: unknown = JSON.parse(await readFile(file, 'utf8'));
@@ -119,6 +141,7 @@ describe('check', () => {
     scene['components']['sparks.emitter'] = { [entityId]: { spark: { id: 'spark', type: 'sparks.emitter' } } };
     scene['componentVersions']['sparks.emitter'] = 1;
     await write(file, JSON.stringify(scene));
+    await write(at('assets/programs/Bob.program'), 'run\nodd step');
     await rm(at('assets/textures/spare.png.meta.json'));
 
     expect(await run('check', project.path)).toEqual({
@@ -126,7 +149,8 @@ describe('check', () => {
       printed: [
         'Warning: scenes/Yard.scene.json uses sparks.emitter, which this version does not know: nothing of it is checked.',
         'Warning: assets/textures/spare.png had no sidecar and was given a new id: commit its .meta.json.',
-        '4 scenes, 12 assets, 3 scripts: no error, 2 warnings.',
+        'Warning: assets/programs/Bob.program:2 — odd step',
+        '4 scenes, 10 assets, 2 programs: no error, 3 warnings.',
       ],
       said: [],
     });

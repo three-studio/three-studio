@@ -3,20 +3,11 @@ import { dirname, join } from 'node:path';
 import {
   ASSETS_DIR,
   assertDefined,
-  buildProfiles,
   assetKindInfo,
   createComponentForEntity,
-  createGeometry,
-  createCameraEntity,
   createEmptyScene,
   createEntity,
-  createLightEntity,
-  createMeshComponent,
-  createModelEntity,
   prefabFromEntities,
-  rigidbodyType,
-  scriptType,
-  createWaterEntity,
   insertEntity,
   serializeScene,
   type AssetId,
@@ -26,15 +17,16 @@ import {
   type ComponentOfType,
   type EntityId,
   type EntityTemplate,
-  type GeometryDef,
   type PrefabDoc,
   type SceneDoc,
   type SceneId,
+  type Vec3,
   prefabKind,
   writeDocument,
 } from '@three-studio/core';
 import { createProject, type Project } from '@three-studio/project';
-import { writeGlb } from '../../../packages/project/src/copies/glb';
+import { componentOf } from '../../../test/bench/moduleBench';
+import { writeGlb } from '../../../test/samples/glb';
 import { projectHost } from '../registries';
 import { GEOMETRY, TEXTURES, baseColorPng, geometryGlb, texturesGlb, type GeometryRecipe, type TexturesRecipe } from './glb';
 import { encodePng } from './png';
@@ -47,6 +39,9 @@ import { encodePng } from './png';
  * `assets/` writes the sidecars and hands out the asset ids, its own doors write
  * the scenes. A project made a year from now is then one that build can open, and
  * a format change breaks the generators' test before it breaks a run.
+ *
+ * A component is made by its type's id, through the registries: what the scenes
+ * are of is the harness's to say, whichever module each type belongs to.
  *
  * Deterministic in everything measured. Only the ids are random.
  */
@@ -61,19 +56,25 @@ function directoryOf(kind: AssetKind): string {
   return assertDefined(assetKindInfo(registries).get(kind), `the ${kind} kind`).directory;
 }
 
-/** The template's one component of a type. The factories hand back the union. */
-function componentOf<T extends ComponentDoc['type']>(template: EntityTemplate, type: T): ComponentOfType<T> {
-  for (const component of template.components) {
-    if (isOfType(component, type)) return component;
-  }
-  throw new Error(`${template.entity.name} has no ${type} component`);
+/** A component of this type at its defaults. */
+const make = <T extends ComponentDoc['type']>(type: T): ComponentOfType<T> => componentOf(registries, type);
+
+type Mesh = ComponentOfType<'mesh'>;
+
+/** A mesh of this shape and colour. */
+function meshOf(geometry: Mesh['geometry'], color: string): Mesh {
+  const mesh = make('mesh');
+  return { ...mesh, geometry: { ...geometry }, material: { ...mesh.material, color } };
 }
 
-function isOfType<T extends ComponentDoc['type']>(
-  component: ComponentDoc,
-  type: T,
-): component is ComponentOfType<T> {
-  return component.type === type;
+/** The material a mesh starts with. */
+export function plainMaterial(): Mesh['material'] {
+  return make('mesh').material;
+}
+
+/** A box, its faces of one quad each. */
+function boxOf(width: number, height: number, depth: number): Mesh['geometry'] {
+  return { kind: 'box', width, height, depth, widthSegments: 1, heightSegments: 1, depthSegments: 1 };
 }
 
 /** `items[index]`, wrapping round. */
@@ -99,8 +100,8 @@ export interface RenderRecipe {
 /**
  * September's render scene, again: 3 000 props on a 60 × 50 grid, a ground, a
  * shadowed sun, water, a main camera, and the analytic sky seen and lighting.
- * 3 004 entities: September's 3 005 counted the root `Scene` entity a new scene
- * no longer has.
+ * 3 005 entities, as many as September's, whose sky was the scene's own and
+ * whose root was an entity called `Scene`.
  */
 export const RENDER: RenderRecipe = { props: 3000, columns: 60 };
 
@@ -111,13 +112,13 @@ const PROP_SPACING = 3.5;
  * field of cubes measures the draw path alone, and half of these are heavy
  * enough that the vertex and shadow passes cost something.
  */
-const PROP_SHAPES: readonly GeometryDef[] = [
+const PROP_SHAPES: readonly Mesh['geometry'][] = [
   { kind: 'sphere', radius: 0.6, widthSegments: 64, heightSegments: 32 },
   { kind: 'torusKnot', radius: 0.5, tube: 0.15, tubularSegments: 96, radialSegments: 16, p: 2, q: 3 },
   { kind: 'torus', radius: 0.5, tube: 0.18, radialSegments: 24, tubularSegments: 64 },
   { kind: 'capsule', radius: 0.4, height: 1, capSegments: 12, radialSegments: 24 },
   { kind: 'cylinder', radiusTop: 0.45, radiusBottom: 0.45, height: 1.4, radialSegments: 48 },
-  { kind: 'box', width: 1, height: 1.6, depth: 1, widthSegments: 1, heightSegments: 1, depthSegments: 1 },
+  boxOf(1, 1.6, 1),
 ];
 
 /**
@@ -138,10 +139,7 @@ function placeProps(scene: SceneDoc, recipe: RenderRecipe): void {
   for (let i = 0; i < recipe.props; i += 1) {
     const column = i % recipe.columns;
     const row = Math.floor(i / recipe.columns);
-    const shape = cycle(PROP_SHAPES, i);
-    const mesh = createMeshComponent(shape.kind);
-    mesh.geometry = { ...shape };
-    mesh.material.color = cycle(PROP_COLORS, row + column);
+    const mesh = meshOf(cycle(PROP_SHAPES, i), cycle(PROP_COLORS, row + column));
     const prop = place(scene, createEntity(`Prop ${i}`, [mesh]));
     prop.entity.transform.position = [
       column * PROP_SPACING - half.x + PROP_SPACING / 2,
@@ -157,26 +155,48 @@ function placeProps(scene: SceneDoc, recipe: RenderRecipe): void {
  * the shadow pass would draw the whole field into a map showing a tenth of it.
  */
 function placeSun(scene: SceneDoc, half: { x: number; z: number }): void {
-  const sun = place(scene, createLightEntity('directional'));
+  const light = make('light');
+  const shadow = { ...light.shadow, orthoSize: Math.max(half.x, half.z) + 10, far: 400 };
+  const sun = place(scene, createEntity('Directional Light', [{ ...light, kind: 'directional', intensity: 2, shadow }]));
   sun.entity.transform.position = [half.x, 90, half.z];
-  const light = componentOf(sun, 'light');
-  light.shadow.orthoSize = Math.max(half.x, half.z) + 10;
-  light.shadow.far = 400;
+  sun.entity.transform.rotation = [(-50 * Math.PI) / 180, (-30 * Math.PI) / 180, 0];
 }
 
-/** The camera Play starts on, pitched down onto the origin from the near edge. */
+/** The main camera, which Play starts on: there, and level unless it is told. */
+function placeCameraAt(scene: SceneDoc, position: Vec3, rotation: Vec3 = [0, 0, 0]): void {
+  const { transform } = place(scene, createEntity('Camera', [{ ...make('camera'), main: true }])).entity;
+  transform.position = position;
+  transform.rotation = rotation;
+}
+
+/** The main camera, pitched down onto the origin from the near edge. */
 function placeCamera(scene: SceneDoc, half: { x: number; z: number }): void {
-  const camera = place(scene, createCameraEntity());
-  componentOf(camera, 'camera').isMain = true;
-  camera.entity.transform.position = [0, 30, half.z + 40];
-  camera.entity.transform.rotation = [-Math.atan2(30, half.z + 40), 0, 0];
+  placeCameraAt(scene, [0, 30, half.z + 40], [-Math.atan2(30, half.z + 40), 0, 0]);
+}
+
+/** The analytic sky in the morning, seen and lighting, so there is no texture to load. */
+function placeSky(scene: SceneDoc): void {
+  const source: ComponentOfType<'sky'>['source'] = {
+    kind: 'procedural',
+    intensity: 1,
+    elevation: (24 * Math.PI) / 180,
+    azimuth: (135 * Math.PI) / 180,
+    turbidity: 2,
+    rayleigh: 1,
+    mieCoefficient: 0.005,
+    mieDirectionalG: 0.8,
+    sunDisc: true,
+    cloudCoverage: 0.4,
+    cloudDensity: 0.4,
+    cloudScale: 0.0002,
+    cloudElevation: 0.5,
+    cloudSpeed: 0.0001,
+  };
+  place(scene, createEntity('Environment', [{ ...make('sky'), source }, make('environmentLight')]));
 }
 
 function placeGround(scene: SceneDoc, half: { x: number; z: number }, solid = false): void {
-  const mesh = createMeshComponent('box');
-  mesh.geometry = { ...createGeometry('box'), width: half.x * 2 + 20, height: 1, depth: half.z * 2 + 20 };
-  mesh.material.color = '#55595e';
-  mesh.castShadow = false;
+  const mesh = { ...meshOf(boxOf(half.x * 2 + 20, 1, half.z * 2 + 20), '#55595e'), castShadow: false };
   // Solid where bodies rest on it: the box Collider its mesh measures.
   const components = solid ? [mesh, createComponentForEntity(registries, 'collider', [mesh])] : [mesh];
   const ground = place(scene, createEntity('Ground', components));
@@ -193,19 +213,26 @@ export function renderScene(recipe: RenderRecipe = RENDER): SceneDoc {
   // Water across the middle of the field. It reflects, which renders
   // everything above it a second time from a mirrored camera: the most
   // expensive thing in the scene, and the reason it is here.
-  const water = place(scene, createWaterEntity());
+  const surface = make('water');
+  const water = place(scene, createEntity('Water', [{ ...surface, geometry: { ...surface.geometry, width: 90, height: 90 } }]));
   water.entity.transform.position = [0, 0.35, 0];
-  const surface = componentOf(water, 'water');
-  surface.geometry = { ...surface.geometry, width: 90, height: 90 };
+  water.entity.transform.rotation = [-Math.PI / 2, 0, 0];
 
   placeCamera(scene, half);
   placeProps(scene, recipe);
+  placeSky(scene);
+  return scene;
+}
 
-  // The sky, seen and lighting, so there is no texture to load.
-  scene.environment.backgroundMode = 'sky';
-  scene.environment.environmentMode = 'background';
-  scene.environment.sky.elevation = 24;
-  scene.environment.sky.azimuth = 135;
+/**
+ * The `body` recipe's scene, in memory: the field, and one box that falls in
+ * front of the camera. What a game pays for physics before its first frame,
+ * read against the same scene without any.
+ */
+export function bodyScene(recipe: RenderRecipe = RENDER): SceneDoc {
+  const scene = renderScene(recipe);
+  const box = place(scene, createEntity('Falling box', fallingBox('#b5813a')));
+  box.entity.transform.position = [0, 20, halfField(recipe).z];
   return scene;
 }
 
@@ -222,8 +249,8 @@ export interface LargeRecipe {
 export const LARGE: LargeRecipe = { groups: 1000, columns: 40, childrenPerGroup: 9 };
 
 /** Low-poly, so the scene's cost is its entity count and not its triangles. */
-const LOW_POLY: readonly GeometryDef[] = [
-  { kind: 'box', width: 0.8, height: 0.8, depth: 0.8, widthSegments: 1, heightSegments: 1, depthSegments: 1 },
+const LOW_POLY: readonly Mesh['geometry'][] = [
+  boxOf(0.8, 0.8, 0.8),
   { kind: 'sphere', radius: 0.45, widthSegments: 8, heightSegments: 6 },
   { kind: 'cylinder', radiusTop: 0.35, radiusBottom: 0.35, height: 0.9, radialSegments: 8 },
 ];
@@ -251,10 +278,7 @@ export function largeScene(recipe: LargeRecipe = LARGE): SceneDoc {
       Math.floor(g / recipe.columns) * GROUP_SPACING - half.z + GROUP_SPACING / 2,
     ];
     for (let k = 0; k < recipe.childrenPerGroup; k += 1) {
-      const shape = cycle(LOW_POLY, k);
-      const mesh = createMeshComponent(shape.kind);
-      mesh.geometry = { ...shape };
-      mesh.material.color = cycle(PROP_COLORS, g + k);
+      const mesh = meshOf(cycle(LOW_POLY, k), cycle(PROP_COLORS, g + k));
       const child = place(scene, createEntity(`Piece ${g}.${k}`, [mesh]), group.entity.id);
       child.entity.transform.position = [
         ((k % side) - (side - 1) / 2) * CHILD_SPACING,
@@ -286,6 +310,13 @@ async function startOn(project: Project, start: SceneId): Promise<void> {
 export async function writeRenderProject(parent: string, recipe: RenderRecipe = RENDER): Promise<string> {
   const project = await createProject(host, 'Render', parent);
   await saveAsStartScene(project, renderScene(recipe));
+  return project.path;
+}
+
+/** Writes the `body` recipe's project into `parent`, and answers its path. */
+export async function writeBodyProject(parent: string, recipe: RenderRecipe = RENDER): Promise<string> {
+  const project = await createProject(host, 'Body', parent);
+  await saveAsStartScene(project, bodyScene(recipe));
   return project.path;
 }
 
@@ -376,7 +407,7 @@ export async function repaintAssetTexture(project: string, texture: AssetTexture
 
 /**
  * Writes the `assets` recipe's project into `parent`, sidecars included, and
- * answers its path. Its build profile ships every asset: what an export costs
+ * answers its path. Its build profile ships every asset: what a build costs
  * is then the assets', where the starter scene names none.
  */
 export async function writeAssetsProject(parent: string, recipe: AssetsRecipe = ASSETS): Promise<string> {
@@ -388,7 +419,7 @@ export async function writeAssetsProject(parent: string, recipe: AssetsRecipe = 
   await project.createScene(SECOND_SCENE, serializeScene(registries, createEmptyScene()));
   await project.listAssets();
   await project.setSettings({
-    [buildProfiles.id]: buildProfiles.default.map((profile) => ({ ...profile, includeAllAssets: true })),
+    'project-build.profiles': [{ id: 'web', name: 'Web', target: 'web', scenes: [], includeAllAssets: true, title: '', basePath: '' }],
   });
   return project.path;
 }
@@ -410,7 +441,7 @@ export async function writeBigTexture(parent: string): Promise<string> {
 // ------------------------------------------------------------------- models
 
 /** The model's entry in a manifest, found by its path. */
-function assetAt(manifest: AssetManifest, path: string): AssetManifest['assets'][number] {
+export function assetAt(manifest: AssetManifest, path: string): AssetManifest['assets'][number] {
   const entry = manifest.assets.find((asset) => asset.path === path);
   if (!entry) throw new Error(`the scan did not list ${path}`);
   return entry;
@@ -425,18 +456,18 @@ async function saveModelScene(
   manifest: AssetManifest,
   modelPath: string,
   half: { x: number; z: number },
-  cameraAt?: readonly [number, number, number],
+  cameraAt?: Vec3,
 ): Promise<void> {
   const scene = createEmptyScene();
   placeSun(scene, half);
   if (cameraAt === undefined) placeCamera(scene, half);
-  else {
-    const camera = place(scene, createCameraEntity());
-    componentOf(camera, 'camera').isMain = true;
-    camera.entity.transform.position = [...cameraAt];
-  }
-  place(scene, createModelEntity(assetAt(manifest, modelPath).id, 'Model'));
+  else placeCameraAt(scene, cameraAt);
+  placeModel(scene, 'Model', assetAt(manifest, modelPath).id);
   await saveAsStartScene(project, scene);
+}
+
+function placeModel(scene: SceneDoc, name: string, assetId: AssetId): void {
+  place(scene, createEntity(name, [{ ...make('model'), assetId }]));
 }
 
 function modelPathIn(name: string): string {
@@ -609,8 +640,9 @@ export function ballastPaths(recipe: ScriptedRecipe = SCRIPTED): string[] {
   );
 }
 
-function scriptOn(assetId: AssetId): ComponentDoc {
-  return { ...scriptType.create(), assetId };
+/** A component running this script, with these values for its properties. */
+function scriptOn(assetId: AssetId, props: Readonly<Record<string, string>> = {}): ComponentDoc {
+  return { ...make('script'), assetId, props: { ...props } };
 }
 
 /** Writes the `scripted` recipe's project into `parent`, and answers its path. */
@@ -648,15 +680,14 @@ export async function writeScriptedProject(parent: string, recipe: ScriptedRecip
   const loading = createEmptyScene();
   placeSun(loading, half);
   placeCamera(loading, half);
-  const cube = createMeshComponent('box');
-  cube.geometry = { ...createGeometry('box'), width: 4, height: 4, depth: 4 };
+  const cube = { ...make('mesh'), geometry: boxOf(4, 4, 4) };
   place(loading, createEntity('Cube', [cube, scriptOn(script(`${scriptsDir}/Spinner.ts`))]));
 
   const start = (await project.createScene('A', serializeScene(registries, a))).scene.id;
   await project.createScene('B', serializeScene(registries, directed()));
   await project.createScene('Loading', serializeScene(registries, loading));
   const heavy = renderScene(recipe.heavy);
-  place(heavy, createModelEntity(assetAt(manifest, heavyModel).id, 'Images'));
+  placeModel(heavy, 'Images', assetAt(manifest, heavyModel).id);
   await project.createScene('Heavy', serializeScene(registries, heavy));
   const persistent = createEmptyScene();
   place(persistent, createEntity('Keeper', [scriptOn(script(`${scriptsDir}/Keeper.ts`))]));
@@ -738,9 +769,8 @@ const SPAWNER = [
 
 /** A unit box that falls: its mesh, a dynamic Rigid Body, and the box Collider the mesh measures. */
 function fallingBox(color: string): ComponentDoc[] {
-  const mesh = createMeshComponent('box');
-  mesh.material.color = color;
-  return [mesh, rigidbodyType.create(), createComponentForEntity(registries, 'collider', [mesh])];
+  const mesh = meshOf(boxOf(1, 1, 1), color);
+  return [mesh, make('rigidBody'), createComponentForEntity(registries, 'collider', [mesh])];
 }
 
 /**
@@ -758,7 +788,7 @@ export function dynamicsScene(
   placeGround(scene, half, true);
   placeSun(scene, half);
   placeCamera(scene, half);
-  place(scene, createEntity('Spawner', [{ ...scriptType.create(), assetId: ids.spawner, props: { crate: ids.crate } }]));
+  place(scene, createEntity('Spawner', [scriptOn(ids.spawner, { crate: ids.crate })]));
   for (let i = 0; i < recipe.boxes; i += 1) {
     const box = place(scene, createEntity(`Box ${i}`, [...fallingBox('#3c7fb6'), scriptOn(ids.spin)]));
     box.entity.transform.position = [

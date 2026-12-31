@@ -1,33 +1,22 @@
 import {
   assertDefined,
-  colliderType,
-  createColliderShape,
   createEmptyScene,
   createEntity,
-  createMaterial,
-  createMeshEntity,
-  createModelEntity,
-  createPhysicsMaterial,
   createPrefabInstance,
   findComponent,
   findComponentById,
   fixedId,
   instancedId,
-  meshType,
-  rigidbodyType,
   type AssetId,
   type ComponentDoc,
   type EntityId,
   type EntityTemplate,
-  type MaterialDef,
-  type PhysicsMaterialDef,
   type SceneDoc,
-  materialKind,
-  physicsMaterialKind,
   prefabKind,
 } from '@three-studio/core';
 import type { Toast } from '@three-studio/ui';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { selectUndoLabel } from '../src/services/documents';
 import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { contextFor, currentContext, type Command, type EditorContext } from '../src/commands/command';
@@ -50,25 +39,10 @@ import type { FileWrite } from '../src/state/history';
 import { commandEntry } from '../src/shell/commandEntry';
 import { paletteEntries } from '../src/shell/palette';
 import { STOP_TO_EDIT } from '../src/state/sceneLock';
-import { keepTunedValues, launchSnapshot, readPlayInputs } from '../src/viewport/PlaySession';
-import { builtInRegistries } from './registries';
+import { keepTunedValues, readPlayInputs } from '../src/viewport/PlaySession';
+import { sampledRegistries } from './registries';
 import { testServices, seedDocuments, watchSaves } from './services';
-import { deleteAsset, revealAsset } from '../src/commands/assetCommands';
-import {
-  captureDevices,
-  copyDeviceLink,
-  deviceServerPort,
-  launchOnDevices,
-  newDeviceLink,
-  openDevicePage,
-  reclaimDevicePort,
-  stopDeviceServer,
-  toggleDeviceStats,
-  toggleForceWebGL,
-  toggleLiveReload,
-} from '../src/commands/deviceCommands';
-import { runExport } from '../src/commands/exportCommands';
-import { unpackModel } from '../src/commands/modelCommands';
+import { deleteAsset, newFolder, revealAsset } from '../src/commands/assetCommands';
 import {
   keepTuning,
   play as playCommand,
@@ -88,14 +62,13 @@ import {
   selectPrefabInstances,
   unpackPrefab,
 } from '../src/commands/prefabCommands';
-import { closeProject, openProject, packageProject, projectSettings, studioSettings } from '../src/commands/projectCommands';
+import { closeProject, openProject, projectSettings, studioSettings } from '../src/commands/projectCommands';
 import {
   resetLayout,
   saveLayout,
   toggleAnimated,
   toggleGizmos,
   toggleGrid,
-  togglePhysicsDebug,
   toggleSnap,
   toggleStats,
 } from '../src/commands/viewCommands';
@@ -113,7 +86,7 @@ import {
   setStartScene,
 } from '../src/commands/sceneFileCommands';
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 /*
  * The play service: the transport, the scene lock it pushes into the document,
@@ -131,24 +104,22 @@ const registries = builtInRegistries();
  */
 
 const PREFAB_ID = fixedId('asset', 'crate-prefab');
-const ICE = fixedId('asset', 'ice');
-const STONE = fixedId('asset', 'stone');
-const stone = createMaterial('#777777');
-const rough: MaterialDef = { ...stone, roughness: 0.2 };
-const glossy: MaterialDef = { ...stone, roughness: 0.9 };
-/** The material writes riding the two entries, the one Undo would take back and the one Redo would make again. */
-const undoable: FileWrite = { kind: 'material', asset: STONE, name: 'Stone', before: stone, after: rough };
-const redoable: FileWrite = { kind: 'material', asset: STONE, name: 'Stone', before: rough, after: glossy };
+const SLOW = fixedId('asset', 'slow');
+type Tuning = ReturnType<typeof samples.tuningOf>;
+const HUM = fixedId('asset', 'hum');
+const hum = samples.tuningOf(null);
+const quiet: Tuning = { ...hum, gain: 0.2 };
+const loud: Tuning = { ...hum, gain: 3 };
+/** The tuning writes riding the two entries, the one Undo would take back and the one Redo would make again. */
+const undoable: FileWrite = { kind: 'sample.tuning', asset: HUM, name: 'Hum', before: hum, after: quiet };
+const redoable: FileWrite = { kind: 'sample.tuning', asset: HUM, name: 'Hum', before: quiet, after: loud };
 
 /** Every promise already settled has run its callbacks: each file write asked has landed. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** A Cube with a Rigid Body of mass 1 and a Collider, as Add Component makes them. */
-function cube(name = 'Cube'): EntityTemplate {
-  const template = createMeshEntity('box');
-  template.entity.name = name;
-  template.components.push(rigidbodyType.create(), colliderType.create());
-  return template;
+/** A Mast with a Beacon of strength 1 and a Relay, as Add Component makes them. */
+function mast(): EntityTemplate {
+  return createEntity('Mast', [samples.beaconType.create(), samples.relayType.create()]);
 }
 
 function componentOf<T extends ComponentDoc['type']>(template: EntityTemplate, type: T) {
@@ -174,14 +145,12 @@ describe('the play service', () => {
   let crate: EntityId;
   /** The entity that instance produces, by its expanded id. */
   let produced: EntityId;
-  /** A model entity that still draws its whole file. */
-  let chair: EntityId;
   /** The asset writes a scene-writing gesture can make before it reaches the document. */
   let recorded: {
     savePrefab: Mock<() => Promise<void>>;
-    saveMaterial: Mock<(assetId: AssetId, material: MaterialDef) => Promise<void>>;
+    saveTuning: Mock<(assetId: AssetId, tuning: Tuning) => Promise<void>>;
     createPrefab: Mock<() => Promise<AssetId>>;
-    createMaterial: Mock<() => Promise<AssetId>>;
+    createTuning: Mock<() => Promise<AssetId>>;
   };
   let consoleError: MockInstance<typeof console.error>;
   /** Every document write of the test's window, answered by kind. */
@@ -191,37 +160,35 @@ describe('the play service', () => {
     services = testServices({ registries });
     services.documents.select([]);
 
-    const inside = createMeshEntity('box');
+    const inside = samples.boxEntity();
     recorded = {
       savePrefab: vi.fn(async () => {}),
       // Into the table, as the service's own write does: an undo compares the
       // file with what its step left there.
-      saveMaterial: vi.fn(async (assetId: AssetId, material: MaterialDef) => {
-        seedDocuments(services.assets, materialKind, new Map(services.assets.library(materialKind).documents).set(assetId, material));
+      saveTuning: vi.fn(async (assetId: AssetId, tuning: Tuning) => {
+        seedDocuments(services.assets, samples.tuningKind, new Map(services.assets.library(samples.tuningKind).documents).set(assetId, tuning));
       }),
       createPrefab: vi.fn(async () => fixedId('asset', 'new-prefab')),
-      createMaterial: vi.fn(async () => fixedId('asset', 'new-material')),
+      createTuning: vi.fn(async () => fixedId('asset', 'new-tuning')),
     };
     // Filed under its own id, as the main process reads a prefab.
     seedDocuments(services.assets, prefabKind, new Map([[PREFAB_ID, { ...prefabWith('Crate', [inside], inside.entity.id), id: PREFAB_ID }]]));
-    seedDocuments(services.assets, materialKind, new Map([[STONE, stone]]));
-    saves = watchSaves(services.assets).on(prefabKind, recorded.savePrefab).on(materialKind, recorded.saveMaterial);
+    seedDocuments(services.assets, samples.tuningKind, new Map([[HUM, hum]]));
+    saves = watchSaves(services.assets).on(prefabKind, recorded.savePrefab).on(samples.tuningKind, recorded.saveTuning);
     vi.spyOn(services.assets, 'createDocument').mockImplementation((kind) =>
-      kind.id === prefabKind.id ? recorded.createPrefab() : recorded.createMaterial(),
+      kind.id === prefabKind.id ? recorded.createPrefab() : recorded.createTuning(),
     );
 
-    const a = createMeshEntity('box');
-    const b = createMeshEntity('sphere');
+    const a = samples.boxEntity();
+    const b = samples.boxEntity();
     const instance = createEntity('Crate', [
       { ...createPrefabInstance(PREFAB_ID), overrides: { [inside.entity.id]: { name: 'Renamed' } } },
     ]);
-    const model = createModelEntity(fixedId('asset', 'chair-model'), 'Chair');
     first = a.entity.id;
     second = b.entity.id;
     crate = instance.entity.id;
     produced = instancedId(crate, inside.entity.id);
-    chair = model.entity.id;
-    services.documents.load(sceneWith([a, b, instance, model]));
+    services.documents.load(sceneWith([a, b, instance]));
     // Two edits, the second undone: Undo and Redo both have something to act on.
     services.documents.mutate('Move first', (scene) => void (entityIn(scene, first).transform.position[0] = 1), { writes: [undoable] });
     services.documents.mutate('Move second', (scene) => void (entityIn(scene, second).transform.position[0] = 2), { writes: [redoable] });
@@ -298,14 +265,13 @@ describe('the play service', () => {
       other.play.stop();
     });
 
-    it('sends the inputs the press read while running, and what Play would run otherwise', () => {
+    it('gives the inputs the press read while running, and none otherwise', () => {
       const pressed = readPlayInputs(services);
       services.play.setRunning(pressed);
-      expect(launchSnapshot(services)).toBe(pressed);
+      expect(services.play.running()).toBe(pressed);
 
       services.play.setRunning(null);
-      expect(launchSnapshot(services)).not.toBe(pressed);
-      expect(launchSnapshot(services).entry.scene).toBe(services.documents.content());
+      expect(services.play.running()).toBeNull();
     });
   });
 
@@ -322,7 +288,7 @@ describe('the play service', () => {
       await settle();
 
       expect(recipe).not.toHaveBeenCalled();
-      expect(recorded.saveMaterial).not.toHaveBeenCalled();
+      expect(recorded.saveTuning).not.toHaveBeenCalled();
       expect(held()).toEqual(before);
       expect(services.documents.content()).toBe(before.scene);
       expect(services.documents.store.getState().scene.past).toBe(before.past);
@@ -362,7 +328,7 @@ describe('the play service', () => {
       expect(services.documents.content()).toBe(before.scene);
       expect(x(first)).toBe(1);
       expect(x(second)).toBe(0);
-      expect(recorded.saveMaterial).not.toHaveBeenCalled();
+      expect(recorded.saveTuning).not.toHaveBeenCalled();
       expect(toasts()).toHaveLength(1);
     });
 
@@ -375,14 +341,14 @@ describe('the play service', () => {
       services.documents.undo();
       await settle();
       expect(x(first)).toBe(0);
-      expect(recorded.saveMaterial.mock.calls).toEqual([[STONE, stone]]);
+      expect(recorded.saveTuning.mock.calls).toEqual([[HUM, hum]]);
 
       services.documents.redo();
       services.documents.redo();
       await settle();
       expect(x(first)).toBe(1);
       expect(x(second)).toBe(2);
-      expect(recorded.saveMaterial.mock.calls).toEqual([[STONE, stone], [STONE, rough], [STONE, glossy]]);
+      expect(recorded.saveTuning.mock.calls).toEqual([[HUM, hum], [HUM, quiet], [HUM, loud]]);
     });
   });
 
@@ -391,18 +357,18 @@ describe('the play service', () => {
       play();
       const revision = services.documents.store.getState().scene.revision;
 
-      services.documents.recordWrites('Edit material Stone', [redoable]);
+      services.documents.recordWrites('Edit tuning Hum', [redoable]);
       await settle();
 
-      expect(recorded.saveMaterial).toHaveBeenLastCalledWith(STONE, glossy);
-      expect(services.documents.store.getState().scene.past.at(-1)).toMatchObject({ label: 'Edit material Stone', writes: [redoable] });
+      expect(recorded.saveTuning).toHaveBeenLastCalledWith(HUM, loud);
+      expect(services.documents.store.getState().scene.past.at(-1)).toMatchObject({ label: 'Edit tuning Hum', writes: [redoable] });
       expect(services.documents.store.getState().scene.future).toEqual([]);
       expect(services.documents.store.getState().scene.revision).toBe(revision + 1);
       expect(toasts()).toEqual([]);
     });
 
     it('a load, an identity adopted and a save', () => {
-      const other = sceneWith([createMeshEntity('box')]);
+      const other = sceneWith([samples.boxEntity()]);
       play();
 
       services.documents.load(other);
@@ -482,9 +448,8 @@ describe('the play service', () => {
   /*
    * The commands. A gesture that writes the scene is refused by its `can()`,
    * before anything is asked or written: Create Prefab asks for a name and
-   * writes the prefab, Apply Overrides writes the prefab, Unpack Model loads the
-   * file and may ask to confirm — all before they reach the document, whose
-   * refusal would come too late for any of it.
+   * writes the prefab, Apply Overrides writes the prefab — both before they reach
+   * the document, whose refusal would come too late for either.
    */
   describe('the commands that write the scene', () => {
     /** Each command that writes the scene, in a context of the fixture where it acts. */
@@ -501,7 +466,6 @@ describe('the play service', () => {
       [revertPrefabOverrides, contextFor(registries, services, [crate])],
       [unpackPrefab, contextFor(registries, services, [crate])],
       [revertEntityOverride, contextFor(registries, services, [produced])],
-      [unpackModel, contextFor(registries, services, [chair])],
       [keepTuning, currentContext(registries, services)],
       [addEmpty, currentContext(registries, services)],
     ];
@@ -528,28 +492,16 @@ describe('the play service', () => {
       deleteScene,
       revealAsset,
       deleteAsset,
-      runExport,
+      newFolder,
       playCommand,
       playFullScreen,
       stopCommand,
       togglePause,
       stepFrame,
-      launchOnDevices,
-      stopDeviceServer,
-      deviceServerPort,
-      reclaimDevicePort,
-      copyDeviceLink,
-      openDevicePage,
-      newDeviceLink,
-      toggleLiveReload,
-      toggleDeviceStats,
-      captureDevices,
-      toggleForceWebGL,
       revealPrefab,
       selectInstanceOwner,
       openProject,
       closeProject,
-      packageProject,
       projectSettings,
       studioSettings,
       resetLayout,
@@ -559,18 +511,17 @@ describe('the play service', () => {
       toggleGrid,
       toggleAnimated,
       toggleStats,
-      togglePhysicsDebug,
-    ];
+        ];
 
     // With something tuned to keep, for Keep Tuned Values to act on.
     beforeEach(() =>
-      services.play.tuneComponentField(first, { ...meshType.create(), id: fixedId('component', 'any') }, ['castShadow'], false),
+      services.play.tuneComponentField(first, { ...samples.boxType.create(), id: fixedId('component', 'any') }, ['color'], '#ff0000'),
     );
 
-    it('are fifteen, and every other command is listed as one that does not', () => {
+    it('are fourteen, and every other command is listed as one that does not', () => {
       const ids = writers().map(([command]) => command.id);
-      expect(ids).toHaveLength(15);
-      expect(OTHERS).toHaveLength(49);
+      expect(ids).toHaveLength(14);
+      expect(OTHERS).toHaveLength(36);
       const all = registries.commands.values().map((command) => command.id);
       expect([...ids, ...OTHERS.map((command) => command.id)].sort()).toEqual(all.sort());
     });
@@ -688,86 +639,85 @@ describe('the play service', () => {
     beforeEach(() => services.documents.load(createEmptyScene()));
 
     it('is what the Inspector reads during Play, and the document’s value after Stop', () => {
-      const box = cube();
-      services.documents.load(sceneWith([box]));
-      const body = componentOf(box, 'rigidbody');
+      const tower = mast();
+      services.documents.load(sceneWith([tower]));
+      const beacon = componentOf(tower, 'sample.beacon');
       play();
 
-      services.play.tuneComponentField(box.entity.id, body, ['mass'], 5);
+      services.play.tuneComponentField(tower.entity.id, beacon, ['strength'], 0.5);
 
-      const during = effectiveComponent(registries, services.play, box.entity.id, body);
-      expect(during.type === 'rigidbody' && during.mass).toBe(5);
+      const during = effectiveComponent(registries, services.play, tower.entity.id, beacon);
+      expect(during.type === 'sample.beacon' && during.strength).toBe(0.5);
       stop();
-      const after = effectiveComponent(registries, services.play, box.entity.id, body);
-      expect(after.type === 'rigidbody' && after.mass).toBe(1);
+      const after = effectiveComponent(registries, services.play, tower.entity.id, beacon);
+      expect(after.type === 'sample.beacon' && after.strength).toBe(1);
     });
 
     it('brings a kind’s rows when the kind is tuned', () => {
-      const box = cube();
-      services.documents.load(sceneWith([box]));
-      const collider = componentOf(box, 'collider');
+      const tower = mast();
+      services.documents.load(sceneWith([tower]));
+      const relay = componentOf(tower, 'sample.relay');
       play();
-      const before = inspectorSignature(registries, services, box.entity.id);
+      const before = inspectorSignature(registries, services, tower.entity.id);
 
-      services.play.tuneComponentField(box.entity.id, collider, ['shape'], createColliderShape('sphere'));
+      services.play.tuneComponentField(tower.entity.id, relay, ['reach'], samples.reachOf('beam'));
 
-      expect(inspectorSignature(registries, services, box.entity.id)).not.toBe(before);
-      const effective = effectiveComponent(registries, services.play, box.entity.id, collider);
+      expect(inspectorSignature(registries, services, tower.entity.id)).not.toBe(before);
+      const effective = effectiveComponent(registries, services.play, tower.entity.id, relay);
       const labels = paneEntriesFor(registries, services, effective).entries.flatMap((entry) =>
         'path' in entry ? [entry.label] : [],
       );
-      expect(labels).toContain('Radius');
+      expect(labels).toContain('Length');
     });
 
     it('replaces, at a path, the values tuned under it', () => {
-      const box = cube();
-      const collider = componentOf(box, 'collider');
-      collider.shape = createColliderShape('sphere');
-      services.documents.load(sceneWith([box]));
+      const tower = mast();
+      const relay = componentOf(tower, 'sample.relay');
+      services.documents.load(sceneWith([tower]));
       play();
 
-      services.play.tuneComponentField(box.entity.id, collider, ['shape', 'radius'], 0.7);
-      services.play.tuneComponentField(box.entity.id, collider, ['shape'], createColliderShape('box'));
-      services.play.tuneComponentField(box.entity.id, collider, ['shape'], createColliderShape('sphere'));
-      services.play.tuneComponentField(box.entity.id, collider, ['shape', 'radius'], 0.9);
+      services.play.tuneComponentField(tower.entity.id, relay, ['reach', 'radius'], 0.7);
+      services.play.tuneComponentField(tower.entity.id, relay, ['reach'], samples.reachOf('beam'));
+      services.play.tuneComponentField(tower.entity.id, relay, ['reach'], samples.reachOf('sphere'));
+      services.play.tuneComponentField(tower.entity.id, relay, ['reach', 'radius'], 0.9);
 
-      const effective = effectiveComponent(registries, services.play, box.entity.id, collider);
-      expect(effective.type === 'collider' && effective.shape).toEqual({ ...createColliderShape('sphere'), radius: 0.9 });
-      expect(services.play.store.getState().tuned.map(({ path }) => path.join('.'))).toEqual(['shape', 'shape.radius']);
+      const effective = effectiveComponent(registries, services.play, tower.entity.id, relay);
+      expect(effective.type === 'sample.relay' && effective.reach).toEqual({ ...samples.reachOf('sphere'), radius: 0.9 });
+      expect(services.play.store.getState().tuned.map(({ path }) => path.join('.'))).toEqual(['reach', 'reach.radius']);
     });
 
-    it('tunes a linked physics material’s values, and writes no file', () => {
-      const ice = { ...createPhysicsMaterial(), friction: 0.05 };
+    it('tunes a linked asset’s values, and writes no file', () => {
+      const slow = { ...samples.tuningOf(null), gain: 0.05 };
       const save = vi.fn(async () => {});
-      seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, ice]]));
-      saves.on(physicsMaterialKind, save);
-      const box = cube();
-      const collider = componentOf(box, 'collider');
-      collider.materialId = ICE;
-      services.documents.load(sceneWith([box]));
+      seedDocuments(services.assets, samples.tuningKind, new Map([[SLOW, slow]]));
+      saves.on(samples.tuningKind, save);
+      const tower = mast();
+      const relay = componentOf(tower, 'sample.relay');
+      relay.tuningId = SLOW;
+      services.documents.load(sceneWith([tower]));
       play();
 
-      const linked = assertDefined(linkedAsset(registries, services.play, collider, ['material', 'friction']), 'the link');
+      const linked = assertDefined(linkedAsset(registries, services.play, relay, ['tuning', 'gain']), 'the link');
       services.play.tuneLinkedAsset(linked.kind, linked.assetId, linked.path, 0);
 
       expect(save).not.toHaveBeenCalled();
-      const effective = effectiveComponent(registries, services.play, box.entity.id, collider);
-      expect(effective.type === 'collider' && effective.material.friction).toBe(0);
-      expect(services.play.tunedAssetValues('physicsMaterial', ICE)).toEqual({ ...ice, friction: 0 });
+      const effective = effectiveComponent(registries, services.play, tower.entity.id, relay);
+      expect(effective.type === 'sample.relay' && effective.tuning.gain).toBe(0);
+      expect(services.play.tunedAssetValues('sample.tuning', SLOW)).toEqual({ ...slow, gain: 0 });
       stop();
-      expect(services.play.tunedAssetValues('physicsMaterial', ICE)).toBe(ice);
+      expect(services.play.tunedAssetValues('sample.tuning', SLOW)).toBe(slow);
     });
 
     it('is offered back in one toast, and nothing is offered when nothing was tuned', () => {
-      const box = cube();
-      services.documents.load(sceneWith([box]));
+      const tower = mast();
+      services.documents.load(sceneWith([tower]));
       play();
       stop();
       services.play.offerTuning(() => keepTunedValues(registries, services));
       expect(toasts()).toEqual([]);
 
       play();
-      services.play.tuneComponentField(box.entity.id, componentOf(box, 'rigidbody'), ['mass'], 5);
+      services.play.tuneComponentField(tower.entity.id, componentOf(tower, 'sample.beacon'), ['strength'], 0.5);
       stop();
       services.play.offerTuning(() => keepTunedValues(registries, services));
 
@@ -784,33 +734,32 @@ describe('the play service', () => {
       expect(services.play.hasTuning()).toBe(false);
     });
 
-    it('is kept as one undo step, an instance’s field as its override and a physics material’s file included', async () => {
-      const ice = { ...createPhysicsMaterial(), friction: 0.05 };
+    it('is kept as one undo step, an instance’s field as its override and a linked asset’s file included', async () => {
+      const slow = { ...samples.tuningOf(null), gain: 0.05 };
       // Into the table, as the service's own write does.
-      const save = vi.fn(async (assetId: AssetId, material: PhysicsMaterialDef) => {
-        seedDocuments(services.assets, physicsMaterialKind, new Map([[assetId, material]]));
+      const save = vi.fn(async (assetId: AssetId, tuning: samples.RelayComponent['tuning']) => {
+        seedDocuments(services.assets, samples.tuningKind, new Map([[assetId, tuning]]));
       });
-      const inside = createMeshEntity('sphere');
-      inside.components.push({ ...colliderType.create(), shape: createColliderShape('sphere') });
-      const BALL = fixedId('asset', 'ball');
+      const inside = mast();
+      const BUOY = fixedId('asset', 'buoy');
       // Filed under its own id, as the main process reads a prefab.
-      seedDocuments(services.assets, prefabKind, new Map([[BALL, { ...prefabWith('Ball', [inside], inside.entity.id), id: BALL }]]));
-      seedDocuments(services.assets, physicsMaterialKind, new Map([[ICE, ice]]));
-      saves.on(physicsMaterialKind, save);
-      const box = cube();
-      componentOf(box, 'collider').materialId = ICE;
-      const instance = createEntity('Ball', [createPrefabInstance(BALL)]);
+      seedDocuments(services.assets, prefabKind, new Map([[BUOY, { ...prefabWith('Buoy', [inside], inside.entity.id), id: BUOY }]]));
+      seedDocuments(services.assets, samples.tuningKind, new Map([[SLOW, slow]]));
+      saves.on(samples.tuningKind, save);
+      const tower = mast();
+      componentOf(tower, 'sample.relay').tuningId = SLOW;
+      const instance = createEntity('Buoy', [createPrefabInstance(BUOY)]);
       instance.entity.transform.position = [3, 0, 0];
-      services.documents.load(sceneWith([box, instance]));
-      const ballEntity = instancedId(instance.entity.id, inside.entity.id);
-      const ball = componentOf(inside, 'collider');
+      services.documents.load(sceneWith([tower, instance]));
+      const buoyEntity = instancedId(instance.entity.id, inside.entity.id);
+      const buoy = componentOf(inside, 'sample.relay');
       play();
 
-      services.play.tuneComponentField(box.entity.id, componentOf(box, 'rigidbody'), ['mass'], 5);
+      services.play.tuneComponentField(tower.entity.id, componentOf(tower, 'sample.beacon'), ['strength'], 0.5);
       // A kind, then a measure of it: one field, written whole.
-      services.play.tuneComponentField(ballEntity, ball, ['shape'], createColliderShape('capsule'));
-      services.play.tuneComponentField(ballEntity, ball, ['shape', 'radius'], 0.8);
-      services.play.tuneLinkedAsset('physicsMaterial', ICE, ['friction'], 0);
+      services.play.tuneComponentField(buoyEntity, buoy, ['reach'], samples.reachOf('beam'));
+      services.play.tuneComponentField(buoyEntity, buoy, ['reach', 'length'], 0.8);
+      services.play.tuneLinkedAsset('sample.tuning', SLOW, ['gain'], 0);
       // Refused while the game runs: the lock holds the document.
       keepTunedValues(registries, services);
       expect(selectUndoLabel(services.documents.store.getState())).not.toBe('Keep tuned values');
@@ -822,17 +771,17 @@ describe('the play service', () => {
       keepTunedValues(registries, services);
       await settle();
 
-      const mass = () => findComponent(services.documents.content(), box.entity.id, 'rigidbody')?.mass;
+      const strength = () => findComponent(services.documents.content(), tower.entity.id, 'sample.beacon')?.strength;
       const override = () =>
-        findComponent(services.documents.content(), instance.entity.id, 'prefabInstance')?.overrides[inside.entity.id]?.components?.[ball.id];
-      const shape = () => {
-        const collider = findComponentById(services.documents.expanded().scene, ballEntity, ball.id);
-        return collider?.type === 'collider' ? collider.shape : null;
+        findComponent(services.documents.content(), instance.entity.id, 'prefabInstance')?.overrides[inside.entity.id]?.components?.[buoy.id];
+      const reach = () => {
+        const relay = findComponentById(services.documents.expanded().scene, buoyEntity, buoy.id);
+        return relay?.type === 'sample.relay' ? relay.reach : null;
       };
-      expect(mass()).toBe(5);
+      expect(strength()).toBe(0.5);
       expect(override()).toBeDefined();
-      expect(shape()).toEqual({ ...createColliderShape('capsule'), radius: 0.8 });
-      expect(save).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0 });
+      expect(reach()).toEqual({ ...samples.reachOf('beam'), length: 0.8 });
+      expect(save).toHaveBeenLastCalledWith(SLOW, { ...slow, gain: 0 });
       expect(selectUndoLabel(services.documents.store.getState())).toBe('Keep tuned values');
       // Kept, it is dropped, and its offer with it.
       expect(services.play.hasTuning()).toBe(false);
@@ -840,43 +789,28 @@ describe('the play service', () => {
 
       services.documents.undo();
       await settle();
-      expect(mass()).toBe(1);
+      expect(strength()).toBe(1);
       expect(override()).toBeUndefined();
-      expect(shape()).toEqual(createColliderShape('sphere'));
-      expect(save).toHaveBeenLastCalledWith(ICE, ice);
+      expect(reach()).toEqual(samples.reachOf('sphere'));
+      expect(save).toHaveBeenLastCalledWith(SLOW, slow);
 
       services.documents.redo();
       await settle();
-      expect(mass()).toBe(5);
-      expect(shape()).toEqual({ ...createColliderShape('capsule'), radius: 0.8 });
-      expect(save).toHaveBeenLastCalledWith(ICE, { ...ice, friction: 0 });
+      expect(strength()).toBe(0.5);
+      expect(reach()).toEqual({ ...samples.reachOf('beam'), length: 0.8 });
+      expect(save).toHaveBeenLastCalledWith(SLOW, { ...slow, gain: 0 });
     });
 
     it('moves the revision the Inspector reads at every tune and every drop', () => {
-      const box = cube();
-      services.documents.load(sceneWith([box]));
+      const tower = mast();
+      services.documents.load(sceneWith([tower]));
       const revision = () => services.play.store.getState().tuningRevision;
       const before = revision();
 
-      services.play.tuneComponentField(box.entity.id, componentOf(box, 'rigidbody'), ['mass'], 5);
+      services.play.tuneComponentField(tower.entity.id, componentOf(tower, 'sample.beacon'), ['strength'], 0.5);
       expect(revision()).toBe(before + 1);
       services.play.dropTuning();
       expect(revision()).toBe(before + 2);
     });
-  });
-});
-
-describe('the rows that tune', () => {
-  it('are every row of the Rigid Body’s, the Collider’s and the Joint’s panes, read from their fields, and no other type’s', () => {
-    const services = testServices({ registries });
-    const byType = registries.components.values().map((definition) => {
-      const rows = paneEntriesFor(registries, services, definition.create()).entries.flatMap((entry) => ('path' in entry ? [entry] : []));
-      return { type: definition.id, rows: rows.length, tunable: rows.filter((row) => row.tunable === true).length };
-    });
-
-    expect(byType.filter(({ tunable }) => tunable > 0).map(({ type }) => type).sort()).toEqual(['collider', 'joint', 'rigidbody']);
-    for (const { type, rows, tunable } of byType) {
-      if (tunable > 0) expect({ type, tunable }).toEqual({ type, tunable: rows });
-    }
   });
 });

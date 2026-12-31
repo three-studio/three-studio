@@ -1,0 +1,158 @@
+import {
+  PREFAB_FORMAT_VERSION,
+  createEntity,
+  createPrefabDoc,
+  decodeLibraries,
+  decodeScene,
+  fixedId,
+  prefabKind,
+  serializeScene,
+  unwrap,
+  type Decoded,
+  type PrefabDoc,
+} from '@three-studio/core';
+import { decodeLaunchSnapshotJson, encodeLaunchSnapshot, receiveLaunch, type LaunchSnapshot } from '@three-studio/devices/host-api';
+import { describe, expect, it } from 'vitest';
+import { held, sceneWith } from '../../../packages/core/test/fixtures';
+import { builtInRegistries } from '../../../packages/core/test/registries';
+import * as samples from '../../../test/samples/core';
+
+const registries = builtInRegistries();
+samples.activate(registries);
+
+/*
+ * The snapshot a device launch sends, checked where it arrives in the main
+ * process. It is whatever the renderer sent — a project's own script can call
+ * the bridge — and it becomes the files a phone downloads, so every value below
+ * that is not a factory's is deliberately wrong.
+ *
+ * It crosses as the window writes it: the entry scene and each document are
+ * text, since one may hold Maps and Electron does not promise a Map survives its
+ * bridge. Play keeps its documents in memory and encodes nothing.
+ */
+
+const SLOW = fixedId('asset', 'slow');
+const CRATE = fixedId('asset', 'crate');
+
+const MUTED = { ...samples.tuningOf(null), gain: 0 };
+
+/** A crate whose one entity is its root, under ids that are the same at every call. */
+function crate(): PrefabDoc {
+  const root = createEntity('Crate').entity;
+  root.id = fixedId('entity', 'root');
+  return { ...createPrefabDoc('Crate', [root], root.id), id: CRATE };
+}
+
+function snapshot(): LaunchSnapshot {
+  return {
+    entry: { id: fixedId('scene', 'scene-1'), name: 'Level', scene: sceneWith([samples.boxEntity(), samples.beaconEntity()]) },
+    libraries: new Map([
+      held(samples.tuningKind, new Map([[SLOW, MUTED]])),
+      // Under the id it is filed by, as a prefab read from a library always is.
+      held(prefabKind, new Map([[CRATE, crate()]])),
+    ]),
+    settings: {
+      'rendering.exposure': 1.5,
+      'weather.wind': [0, -3, 0],
+      'weather.fronts': [{ id: 'cold', name: 'Cold', ignores: ['warm'] }],
+      'scenes.loading': fixedId('scene', 'loading'),
+    },
+  };
+}
+
+/** The snapshot as the window sends it. */
+const sent = () => encodeLaunchSnapshot(registries, snapshot());
+
+describe('a launch snapshot, as it is sent', () => {
+  it('carries its entry scene as text, and each document, by kind, and its settings as they are', () => {
+    const original = snapshot();
+
+    const wire = encodeLaunchSnapshot(registries, original);
+
+    expect(wire.entry).toEqual({ id: 'scene-1', name: 'Level', sceneJson: expect.any(String) });
+    // A message, not a file: what the main process reads back from it is the
+    // scene that was sent.
+    expect(serializeScene(registries, unwrap(decodeScene(registries, wire.entry.sceneJson), 'Scene file'))).toBe(
+      serializeScene(registries, original.entry.scene),
+    );
+    expect(wire.libraries).toEqual({
+      'sample.tuning': { [SLOW]: JSON.stringify({ version: 1, tuning: MUTED }) },
+      prefab: { [CRATE]: expect.any(String) },
+    });
+    expect(wire.settings).toEqual(original.settings);
+  });
+});
+
+describe('a launch snapshot, decoded where it arrives and received with its documents', () => {
+  const faults = <T>(decoded: Decoded<T>): string[] =>
+    decoded.ok ? [] : decoded.diagnostics.map((fault) => `${fault.path.join('.')}: ${fault.message}`);
+  const received = (value: unknown) => receiveLaunch(registries, unwrap(decodeLaunchSnapshotJson(value), 'Launch'));
+
+  it('comes back as it was sent: its entry scene the text that arrived, each kind’s documents their JSON', () => {
+    const original = snapshot();
+    const wire = encodeLaunchSnapshot(registries, original);
+
+    expect(decodeLaunchSnapshotJson(structuredClone(wire))).toEqual({ ok: true, value: wire });
+    const back = received(structuredClone(wire));
+    expect(back.entry).toEqual(wire.entry);
+    expect(back.settings).toEqual(original.settings);
+    expect(unwrap(decodeLibraries(registries, back.libraries), 'the documents')).toEqual(original.libraries);
+  });
+
+  it('refuses a part that is not one at its place, with no number to say which build wrote it', () => {
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), version: 2 }))).toEqual(['version: is no field this version reads']);
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), libraries: [] }))[0]).toMatch(/^libraries: expected/);
+  });
+
+  it('refuses an entry without an id or a name, and an entry scene that is not text, at their paths', () => {
+    const { entry } = sent();
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), entry: { name: 'Level', sceneJson: entry.sceneJson } }))).toEqual([
+      'entry.id: is missing',
+    ]);
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), entry: { ...entry, id: '', name: 3 } }))).toEqual([
+      'entry.id: expected a scene id, found ""',
+      'entry.name: expected a string, found 3',
+    ]);
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), entry: { ...entry, sceneJson: snapshot().entry.scene } }))[0]).toMatch(
+      /^entry\.sceneJson: expected a string/,
+    );
+  });
+
+  it('refuses rather than fills or drops: a library key that is no id, a document that is not text, a field it does not know', () => {
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), libraries: { 'sample.tuning': { '': '{}' }, prefab: { tree: { not: 'text' } } } }))).toEqual([
+      'libraries.sample.tuning.: expected a key that is an asset id, found ""',
+      'libraries.prefab.tree: expected a string, found {"not":"text"}',
+    ]);
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), settings: 'x', trap: 1 }))).toEqual([
+      'settings: expected an object of settings, found "x"',
+      'trap: is no field this version reads',
+    ]);
+  });
+
+  it('refuses a setting its registered setting refuses, naming it, and carries one it does not register as it came', () => {
+    expect(() => received({ ...sent(), settings: { 'rendering.exposure': 'bright' } })).toThrow(
+      "The launch's settings\nsettings.rendering.exposure: expected a finite number, found \"bright\"",
+    );
+    const settings = { ...sent().settings, 'modules.weather.wind': 3 };
+    expect(received({ ...sent(), settings }).settings).toEqual(settings);
+  });
+
+  it('refuses an entry scene or a document its kind refuses, in words naming it', () => {
+    const { entry, libraries } = sent();
+    expect(() => received({ ...sent(), entry: { ...entry, sceneJson: '[]' } })).toThrow('Scene Level');
+
+    const loud = JSON.stringify({ version: 1, tuning: { ...MUTED, gain: 'loud' } });
+    const older = JSON.stringify({ ...JSON.parse(libraries['prefab']?.[CRATE] ?? '{}'), version: PREFAB_FORMAT_VERSION - 1 });
+    const both = () => received({ ...sent(), libraries: { 'sample.tuning': { slow: loud }, prefab: { tree: older } } });
+    expect(both).toThrow(`The launch's documents\nprefab.tree.version: written in format ${PREFAB_FORMAT_VERSION - 1}`);
+    expect(both).toThrow('\nsample.tuning.slow.tuning.gain: expected a finite number');
+    expect(() => received({ ...sent(), libraries: { prefab: { tree: '{ not json' } } })).toThrow(
+      /^The launch's documents\nprefab\.tree: is not JSON/,
+    );
+  });
+
+  it('carries a document of a kind it does not register as it came: its module may be in the player', () => {
+    const { libraries } = received({ ...sent(), libraries: { 'probe.note': { n1: '{"version":9}' } } });
+    expect(libraries).toEqual({ 'probe.note': { n1: { version: 9 } } });
+  });
+});

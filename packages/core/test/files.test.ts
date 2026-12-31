@@ -1,5 +1,5 @@
-import { FORBIDDEN_FILE_NAME_CHARS, safeFileName } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { FORBIDDEN_FILE_NAME_CHARS, safeFileName } from '../src/files';
 
 /*
  * The one rule, which used to be two.

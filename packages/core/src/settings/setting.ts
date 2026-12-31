@@ -1,6 +1,6 @@
 import type { DecodePath, Decoded } from '../decoded';
 import { planValue, type FieldValue, type SchemaField } from '../fieldSchema';
-import type { SettingId, SettingsCategoryId } from '../ids';
+import type { SceneId, SettingId, SettingsCategoryId } from '../ids';
 
 /*
  * A setting, defined once and read by its handle.
@@ -21,6 +21,14 @@ import type { SettingId, SettingsCategoryId } from '../ids';
  * Studio's own `settings.json`, this person's on this computer.
  */
 export type SettingScope = 'project' | 'application';
+
+/** What a project setting is given to say what the project lacks of what it names. */
+export interface NamedByProject {
+  /** The scenes the project has. */
+  readonly scenes: ReadonlySet<SceneId>;
+  /** Another setting's value, for one that names an entry of it. */
+  read<T>(setting: Setting<T>): T;
+}
 
 export interface Setting<T> {
   readonly id: SettingId;
@@ -43,6 +51,12 @@ export interface Setting<T> {
    * `Setting<unknown>`: a method's parameter is compared both ways.
    */
   problem(value: T): string | null;
+  /**
+   * A sentence for each thing the value names and the project no longer has: a
+   * scene deleted in the Finder. No `problem`, which would refuse the project:
+   * whoever reads the value does without, and a check says it.
+   */
+  missing(value: T, project: NamedByProject): readonly string[];
 }
 
 /**
@@ -58,6 +72,7 @@ export function defineSetting<const F extends SchemaField>(spec: {
   readonly hint?: string;
   readonly field: F;
   problem?(value: FieldValue<F>): string | null;
+  missing?(value: FieldValue<F>, project: NamedByProject): readonly string[];
 }): Setting<FieldValue<F>> {
   const plan = planValue(spec.field);
   const problem = (value: FieldValue<F>): string | null => spec.problem?.(value) ?? null;
@@ -78,5 +93,6 @@ export function defineSetting<const F extends SchemaField>(spec: {
       return why === null ? decoded : { ok: false, diagnostics: [{ code: 'field.invalid', message: why, path }] };
     },
     problem,
+    missing: (value, project) => spec.missing?.(value, project) ?? [],
   };
 }

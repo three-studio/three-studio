@@ -1,6 +1,5 @@
 import { resolve } from 'node:path';
-import { verifyBuild } from '@three-studio/project';
-import type { Terminal } from './terminal';
+import type { GameBuilder, Terminal } from './terminal';
 
 /**
  * Compares a build with the list of files it was written with.
@@ -10,8 +9,8 @@ import type { Terminal } from './terminal';
  *
  * @returns Whether every file is as it was written. Each that is not is printed.
  */
-export async function verify({ print }: Terminal, folder: string): Promise<boolean> {
-  const { ok, missing, changed, unexpected } = await verifyBuild(resolve(folder));
+export async function verify({ print }: Terminal, builder: GameBuilder, folder: string): Promise<boolean> {
+  const { ok, missing, changed, unexpected } = await builder.verify(resolve(folder));
   const differences = [
     ...missing.map((path) => `Missing: ${path}`),
     ...changed.map((path) => `Changed: ${path}`),

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { App } from './App';
 import { installDevtools } from './devtools';
-import { watchLiveReload } from './shell/liveReload';
 import type { EditorRegistries } from './registries';
 import { RegistriesContext, useRegistries } from './registriesContext';
 import type { EditorServices } from './services/services';
+import { startServices } from './services/startServices';
 import { ServicesContext, useServices } from './servicesContext';
 import { watchUnsaved } from './state/unsaved';
 import { useStore } from 'zustand';
@@ -63,13 +63,8 @@ function EditorWindow() {
   // window holds a copy of the project taken when it opened.
   useEffect(() => host.project.onProjectChanged((contents) => project.adoptContents(contents)), [host, project]);
 
-  // The device server is the app's, not this window's: another window, or a
-  // project's script, may start or stop it at any moment.
-  useEffect(() => services.devices.watch(), [services]);
-
-  // Relaunches the devices a second after each change made here, while live
-  // reload is on and the devices run this window's launch.
-  useEffect(() => watchLiveReload(registries, services), [registries, services]);
+  // What a module does for the window for as long as it is there.
+  useEffect(() => startServices(registries, services), [registries, services]);
 
   // The main process needs the unsaved state to warn before closing; it has no
   // other view into the document.

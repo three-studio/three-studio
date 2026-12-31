@@ -1,7 +1,8 @@
 import {
   PROJECT_FORMAT_VERSION,
   createEmptyScene,
-  createMeshEntity,
+  createEntity,
+  createPrefabInstance,
   defaultSettings,
   emptyManifest,
   fixedId,
@@ -12,14 +13,15 @@ import {
   type SceneId,
   prefabKind,
 } from '@three-studio/core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { prefabWith } from '../../core/test/fixtures';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
+import { prefabWith, sceneWith } from '../../core/test/fixtures';
 import { deleteCurrentScene, duplicateCurrentScene, newSceneWithPrompt } from '../src/commands/sceneFiles';
 import { addEntity, renameEntity } from '../src/commands/sceneCommands';
 import { selectSceneUnsaved, selectWindowUnsaved } from '../src/services/documents';
 import type { EditorServices } from '../src/services/services';
-import { builtInRegistries } from './registries';
-import { savingInto, seed, testHost, testServices, seedDocuments } from './services';
+import { sampledRegistries } from './registries';
+import { assetsHost, lateAssets, savingInto, seed, testServices, seedDocuments, type HeldAssets } from './services';
 
 /*
  * A window shows another scene in place: no reload. It brings forward the
@@ -31,7 +33,7 @@ import { savingInto, seed, testHost, testServices, seedDocuments } from './servi
  * file or a refused claim leaves Play running and Prefab Mode open.
  */
 
-const registries = builtInRegistries();
+const registries = sampledRegistries();
 
 const MAIN: SceneEntry = { id: fixedId('scene', 'a'), name: 'Main', path: 'scenes/Main.scene.json', shadowedBy: null };
 const BOSS: SceneEntry = { id: fixedId('scene', 'b'), name: 'Boss', path: 'scenes/Boss.scene.json', shadowedBy: null };
@@ -44,12 +46,6 @@ const startingOn = (startScene: SceneId): ProjectFile => ({
   startScene,
   settings: {},
 });
-
-function named(name: string) {
-  const template = createMeshEntity('box');
-  template.entity.name = name;
-  return template;
-}
 
 const crateEntry: AssetEntry = {
   id: CRATE,
@@ -68,7 +64,7 @@ const crateEntry: AssetEntry = {
 /** A scene's file as the main process reads it: the scene, under its own id, with one entity. */
 function fileOf(entry: SceneEntry, entity: string): string {
   const scene = { ...createEmptyScene(entry.name), id: entry.id };
-  const template = named(entity);
+  const template = samples.boxEntity(entity);
   scene.entities.set(template.entity.id, template.entity);
   return serializeScene(registries, scene);
 }
@@ -83,6 +79,8 @@ interface Main {
   saveFails: boolean;
   /** Each scene file by its path. */
   files: Map<string, string>;
+  /** The project's assets, as it lists them. */
+  assets: () => HeldAssets | Promise<HeldAssets>;
 }
 
 function sceneChange(entry: SceneEntry) {
@@ -103,8 +101,9 @@ function windowOnMain() {
       [MAIN.path, fileOf(MAIN, 'Wall')],
       [BOSS.path, fileOf(BOSS, 'Boss')],
     ]),
+    assets: () => ({ assets: [crateEntry] }),
   };
-  const host = testHost({
+  const host = assetsHost(() => main.assets(), () => ({
     'project:focusScene': () => main.shownElsewhere,
     'project:switchScene': () => main.claims,
     'project:readScene': (path: string) => {
@@ -128,7 +127,7 @@ function windowOnMain() {
     },
     'project:deleteScene': () => ({ project: startingOn(BOSS.id), scenes: [BOSS], refusedScenes: [] }),
     'assets:saveDocument': savingInto(() => services.assets),
-  });
+  }));
   const services: EditorServices = testServices({ registries, host: host.bridge });
 
   let address = `file:///index.html?scene=${MAIN.id}`;
@@ -141,7 +140,7 @@ function windowOnMain() {
     history: { replaceState: (_state: unknown, _unused: string, url: URL | string) => void (address = String(url)) },
   });
 
-  const crate = named('Crate');
+  const crate = samples.boxEntity('Crate');
   seed(services.assets.store, { manifest: { ...emptyManifest(), assets: [crateEntry] } });
   seedDocuments(services.assets, prefabKind, new Map([[CRATE, { ...prefabWith('Crate', [crate], crate.entity.id), id: CRATE }]]));
   seed(services.project.store, {
@@ -151,8 +150,9 @@ function windowOnMain() {
     sceneId: MAIN.id,
     scenePath: MAIN.path,
   });
+  const opening = host.invoked.length;
   services.documents.load({ ...createEmptyScene('Main'), id: MAIN.id });
-  const wall = addEntity(services.documents, named('Wall'));
+  const wall = addEntity(services.documents, samples.boxEntity('Wall'));
   services.documents.sceneSaved(services.documents.store.getState().scene.revision);
 
   const documents = () => services.documents.store.getState();
@@ -164,8 +164,8 @@ function windowOnMain() {
     crateRoot: crate.entity.id,
     documents,
     sceneInAddress,
-    /** The calls the window made, by wire name, in order. */
-    calls: () => host.invoked.map(([name]) => name),
+    /** The calls the window made since it opened, by wire name, in order. */
+    calls: () => host.invoked.slice(opening).map(([name]) => name),
     toasts: () => services.notifications.store.getState().toasts.map((toast) => toast.title),
     /** The scene edited, a prefab open over it and edited, and the game running. */
     busy(): void {
@@ -346,6 +346,47 @@ describe('after a switch', () => {
     // with the scene id, which the Play session follows.
     expect(services.project.store.getState()).toMatchObject({ sceneId: BOSS.id, scenePath: BOSS.path });
     expect(sceneInAddress()).toBe(BOSS.id);
+  });
+});
+
+/*
+ * A project opened for the first time lists its assets once the copies of its
+ * large files are made. Asked before that, what a scene points at and cannot
+ * find was everything it names.
+ */
+describe('a scene shown before the assets are listed', () => {
+  it('says what it cannot find once they are, and the scene left meanwhile says nothing', async () => {
+    const { main, services } = windowOnMain();
+    const late = lateAssets({ assets: [crateEntry] });
+    main.assets = late.held;
+    seed(services.assets.store, { manifest: emptyManifest() });
+    /** A scene's file, its one entity naming the crate, which the project holds, and a signal it does not. */
+    const naming = (entry: SceneEntry, entity: string): string => {
+      const beacon = { ...samples.beaconType.create(), signalId: fixedId('asset', 'gone-signal') };
+      const scene = sceneWith([createEntity(entity, [beacon, createPrefabInstance(CRATE)])]);
+      return serializeScene(registries, { ...scene, id: entry.id, name: entry.name });
+    };
+    main.files.set(BOSS.path, naming(BOSS, 'Boss'));
+    const said: unknown[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((line) => void said.push(line));
+    onTestFinished(() => warn.mockRestore());
+
+    services.project.adopt({
+      summary: { name: 'Races', path: '/projects/Races', lastOpenedAt: 1 },
+      project: startingOn(MAIN.id),
+      scenes: [BOSS, MAIN],
+      refusedScenes: [],
+      sceneId: MAIN.id,
+      scenePath: MAIN.path,
+      sceneJson: naming(MAIN, 'Wall'),
+    });
+    await services.project.openScene(BOSS.id);
+    expect(said).toEqual([]);
+
+    late.land();
+    await vi.waitFor(() => expect(services.assets.byId(CRATE)).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(said).toEqual([expect.stringContaining('1 reference to assets this project does not have: Boss → gone-signal')]);
   });
 });
 

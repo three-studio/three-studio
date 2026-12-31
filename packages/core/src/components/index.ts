@@ -14,24 +14,11 @@ import type { ComponentDoc, ComponentType, ComponentTypeId } from '../scene/sche
  */
 
 /**
- * Types that can be authored but that nothing builds when the game runs.
+ * Types a user can attach by hand, in the types' order.
  *
- * Not a list kept by hand — derived, so it cannot drift. A type that gains a
- * system leaves it by changing one flag in one file.
- */
-export function typesWithoutRuntime(registries: CoreRegistries): readonly ComponentType[] {
-  return registries.components
-    .values()
-    .filter((definition) => !definition.runtime)
-    .map((definition) => definition.id);
-}
-
-/**
- * Types a user can attach by hand, in registration order.
- *
- * Derived for the same reason `typesWithoutRuntime` is: a new type answers the
- * question in its own module, where the compiler insists on an answer, rather
- * than in a list somewhere else that nothing checks.
+ * Derived, so it cannot drift: a new type answers the question in its own
+ * module, where the compiler insists on an answer, rather than in a list
+ * somewhere else that nothing checks.
  */
 export function addableTypes(registries: CoreRegistries): readonly ComponentType[] {
   return registries.components

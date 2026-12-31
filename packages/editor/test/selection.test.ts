@@ -1,12 +1,6 @@
-import {
-  assertDefined,
-  createEntity,
-  createMeshEntity,
-  fixedId,
-  instancedId,
-  type EntityTemplate,
-} from '@three-studio/core';
+import { assertDefined, createEntity, fixedId, instancedId, type EntityTemplate } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { sceneWith } from '../../core/test/fixtures';
 import { Selection } from '../src/state/selection';
 import { testServices } from './services';
@@ -27,8 +21,8 @@ function family(): { parent: EntityTemplate; child: EntityTemplate } {
 
 describe('counting', () => {
   it('names the three cases nobody had named', () => {
-    const a = createMeshEntity('box');
-    const b = createMeshEntity('sphere');
+    const a = samples.boxEntity();
+    const b = samples.boxEntity();
     const scene = sceneWith([a, b]);
 
     expect(Selection.of([], scene).isEmpty).toBe(true);
@@ -38,8 +32,8 @@ describe('counting', () => {
   });
 
   it('takes the last picked as primary, which is what the gizmo drives', () => {
-    const a = createMeshEntity('box');
-    const b = createMeshEntity('sphere');
+    const a = samples.boxEntity();
+    const b = samples.boxEntity();
     const scene = sceneWith([a, b]);
 
     expect(Selection.of([a.entity.id, b.entity.id], scene).primary).toBe(b.entity.id);
@@ -47,7 +41,7 @@ describe('counting', () => {
   });
 
   it('answers membership without scanning', () => {
-    const a = createMeshEntity('box');
+    const a = samples.boxEntity();
     const scene = sceneWith([a]);
     const selection = Selection.of([a.entity.id], scene);
 
@@ -56,7 +50,7 @@ describe('counting', () => {
   });
 
   it('drops ids the scene no longer holds', () => {
-    const a = createMeshEntity('box');
+    const a = samples.boxEntity();
     const scene = sceneWith([a]);
 
     expect(Selection.of([a.entity.id, fixedId('entity', 'ghost')], scene).ids).toEqual([a.entity.id]);
@@ -66,7 +60,7 @@ describe('counting', () => {
 describe('the named filters', () => {
   it('keeps only the tops of the selection', () => {
     const { parent, child } = family();
-    const loose = createMeshEntity('box');
+    const loose = samples.boxEntity();
     const scene = sceneWith([parent, child, loose]);
 
     // Grouping a node together with its own child would move the child twice.
@@ -98,8 +92,8 @@ describe('the named filters', () => {
   });
 
   it('excludes a locked entity from what can be transformed', () => {
-    const a = createMeshEntity('box');
-    const locked = createMeshEntity('sphere');
+    const a = samples.boxEntity();
+    const locked = samples.boxEntity();
     locked.entity.locked = true;
     const scene = sceneWith([a, locked]);
 
@@ -117,8 +111,8 @@ describe('the named filters', () => {
 
 describe('asking what is possible', () => {
   it('is false as soon as one member cannot', () => {
-    const a = createMeshEntity('box');
-    const locked = createMeshEntity('sphere');
+    const a = samples.boxEntity();
+    const locked = samples.boxEntity();
     locked.entity.locked = true;
     const scene = sceneWith([a, locked]);
 
@@ -144,7 +138,7 @@ describe('memoisation', () => {
    * neither the ids nor the expanded scene move; `Selection.of` itself is pure.
    */
   it('hands back the same object while neither the ids nor the scene move', () => {
-    const a = createMeshEntity('box');
+    const a = samples.boxEntity();
     const { documents } = testServices();
     documents.load(sceneWith([a]), [a.entity.id]);
 
@@ -154,7 +148,7 @@ describe('memoisation', () => {
   });
 
   it('rebuilds when the scene changes under the same ids', () => {
-    const a = createMeshEntity('box');
+    const a = samples.boxEntity();
     const { documents } = testServices();
     documents.load(sceneWith([a]), [a.entity.id]);
     const first = documents.selection();
@@ -166,8 +160,8 @@ describe('memoisation', () => {
   });
 
   it('compares by content, not by identity', () => {
-    const a = createMeshEntity('box');
-    const b = createMeshEntity('sphere');
+    const a = samples.boxEntity();
+    const b = samples.boxEntity();
     const scene = sceneWith([a, b]);
 
     expect(Selection.of([a.entity.id, b.entity.id], scene).equals(Selection.of([b.entity.id, a.entity.id], scene))).toBe(true);

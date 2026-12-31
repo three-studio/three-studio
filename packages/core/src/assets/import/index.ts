@@ -3,7 +3,6 @@ import type { AssetKind, AssetSettings } from '../kind';
 import type { AssetImporter } from './AssetImporter';
 
 export { AssetImporter, type TextReader } from './AssetImporter';
-export { ModelImporter } from './importers/ModelImporter';
 export * from './session';
 
 /*
@@ -12,21 +11,20 @@ export * from './session';
  *
  * A chain of responsibility rather than a lookup table, because the question
  * "what is this file" has ties that a table cannot express: `.material.json`
- * and `.prefab.json` are both `.json`, and `.material.ts` is also `.ts`. The
- * first registered importer that claims a file takes it, so the order the core's
- * activation registers them in is the whole answer — see `registries.ts`. The
- * version before that resolved the ties by whichever key `Object.entries`
- * happened to return first, which is a real answer arrived at by accident.
+ * and `.prefab.json` are both `.json`, and `.material.ts` is also `.ts`. A
+ * double extension settles one; between two claims of a plain one, the first
+ * registered takes the file. The version before that resolved the ties by
+ * whichever key `Object.entries` happened to return first, which is a real
+ * answer arrived at by accident.
  */
 
 /**
  * The importer that claims the file by a double extension, else the first that
  * claims it at all; `undefined` when none does.
  *
- * A double extension first, whoever registered it: a module's importers come
- * after the kernel's, and the material importer, which takes every `.json` left
- * over, would otherwise take a module's `.probe-note.json` before the module's
- * own importer was asked.
+ * A double extension first, whoever registered it: the material importer takes
+ * every `.json` left over, and would otherwise take the `.probe-note.json` of a
+ * module activated after it before that module's own importer was asked.
  */
 export function importerForFile(registries: CoreRegistries, fileName: string): AssetImporter | undefined {
   const importers = registries.importers.values();
@@ -40,7 +38,7 @@ export function importerForFile(registries: CoreRegistries, fileName: string): A
  * the first registered importer of the kind is the honest choice — for models
  * that is glTF, which is the format to author against anyway.
  */
-export function importerForKind(registries: CoreRegistries, kind: AssetKind): AssetImporter | undefined {
+function importerForKind(registries: CoreRegistries, kind: AssetKind): AssetImporter | undefined {
   return registries.importers.values().find((importer) => importer.kind === kind);
 }
 
@@ -50,7 +48,7 @@ export function assetKindForFile(registries: CoreRegistries, fileName: string): 
 }
 
 /** Every double extension any registered importer claims, longest first. */
-export function importSuffixes(registries: CoreRegistries): readonly string[] {
+function importSuffixes(registries: CoreRegistries): readonly string[] {
   return registries.importers
     .values()
     .flatMap((importer) => importer.suffixes)

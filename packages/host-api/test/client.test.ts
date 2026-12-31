@@ -70,16 +70,16 @@ describe('the client', () => {
     const heard = vi.fn();
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-    const stop = bridge.build.onProgress(heard);
-    const deliver = listeners.get(EVENTS.buildProgress.name);
-    deliver?.({ fraction: 0.5, step: 'Scenes' });
-    deliver?.({ fraction: 'half' });
+    const stop = bridge.settings.onAppDataRefused(heard);
+    const deliver = listeners.get(EVENTS.appDataRefused.name);
+    deliver?.({ file: 'layouts.json', message: 'version 9' });
+    deliver?.({ file: 3 });
 
-    expect(heard.mock.calls).toEqual([[{ fraction: 0.5, step: 'Scenes' }]]);
+    expect(heard.mock.calls).toEqual([[{ file: 'layouts.json', message: 'version 9' }]]);
     expect(error).toHaveBeenCalledTimes(1);
-    expect(String(error.mock.calls[0]?.[0])).toMatch(/^build:progress: event refused/);
+    expect(String(error.mock.calls[0]?.[0])).toMatch(/^appData:refused: event refused/);
     stop();
-    expect(listeners.has(EVENTS.buildProgress.name)).toBe(false);
+    expect(listeners.has(EVENTS.appDataRefused.name)).toBe(false);
     error.mockRestore();
   });
 

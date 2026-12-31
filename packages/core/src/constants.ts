@@ -28,7 +28,8 @@ export const ENGINE_NAME = 'Three Studio';
  *
  * So: bump it when the product moves, in a commit that says so — never as part
  * of cutting a release, which already does its own job on the file that needs
- * it.
+ * it. `npm run version:packages` does, here and in every package: they share
+ * this number, and each takes the others at it.
  */
 export const ENGINE_VERSION = '0.6.0';
 
@@ -79,8 +80,22 @@ export const ENGINE_VERSION = '0.6.0';
  * (`setComponent`, `addComponent`, `removeComponent`), each decoded as a file
  * is and drawn from the end of the frame; the published `ComponentTypes`
  * types them from each type's schema.
+ *
+ * 6 — what a script touches, sees or finds is the entity itself: a collision's
+ * `other`, what `onCollisionExit`, `onTriggerEnter` and `onTriggerExit` are
+ * handed, a hit's `entity` and each entry of an overlap are its handle, where
+ * each was its id. A script that compares one to an id is never equal to it,
+ * and nothing can tell it so as it runs; one that hands it to
+ * `this.world.entity`, which finds by id, is answered `null` and told.
+ * `this.physics.body`, `joint` and `createCharacterController` take the entity
+ * or its id. And `wait` and `repeat` count the seconds of the game, handed
+ * first: `this.wait(0.5, () => …)`, where they took the page's milliseconds
+ * after what to do. The old call throws, and says so. A component is read under
+ * the names scenes 12 give it: `getComponent('rigidbody')` finds nothing, and
+ * is told so once; a field's old name reads `undefined`, which only the
+ * typings mark.
  */
-export const SCRIPT_API_VERSION = 5;
+export const SCRIPT_API_VERSION = 6;
 
 /**
  * Scene document format version.
@@ -116,13 +131,25 @@ export const SCRIPT_API_VERSION = 5;
  * source's clip, a script's script, a prefab instance's prefab — say it with
  * `null`, as every other slot does.
  *
- * And the rest of the file is decoded whole as well — each entity, the
- * environment, the shell — so that nothing in it is filled any more. Beside
- * `components`, `componentVersions` records the version of each type the file
- * holds a component of: a type this build defines at another version refuses
- * the file, and a table with no version, or a version with no table, refuses
- * it too. Only the tables that hold a component are written, where every type
- * of the build that wrote it had one.
+ * And the rest of the file is decoded whole as well — each entity, the shell —
+ * so that nothing in it is filled any more. Beside `components`,
+ * `componentVersions` records the version of each type the file holds a
+ * component of: a type this build defines at another version refuses the file,
+ * and a table with no version, or a version with no table, refuses it too. Only
+ * the tables that hold a component are written, where every type of the build
+ * that wrote it had one.
+ *
+ * And its names are put right, once, since from 1.0.0 none changes. A field
+ * that takes an asset or an entity ends in `Id`: a material's nine image slots
+ * (`colorMapId`), the body a joint is held to (`connectedEntityId`), the light
+ * a water surface is lit by (`sun.entityId`). A flag no longer says *is*: a
+ * camera's `main`, a collider's `sensor`. A water surface has a `color` and an
+ * `opacity`, as a material has. A rigid body is a `rigidBody`, and its
+ * `kinematic` type no longer names an engine's.
+ *
+ * And it holds entities and nothing beside them: what surrounds a scene — a
+ * sky, the light all around it, a fog — is the components of one, where the
+ * file had an `environment` of its own.
  */
 export const SCENE_FORMAT_VERSION = 12;
 
@@ -162,9 +189,11 @@ export const PREFAB_FORMAT_VERSION = 9;
  * output folder: that is a path on one computer, kept in the editor's data.
  * And `settings` holds overrides by registered setting id — a value that
  * differs from its default, and nothing else — in place of the sections
- * `rendering`, `physics`, `build` and `loadingScene`.
+ * `rendering`, `physics`, `build` and `loadingScene`. Each id starts with the
+ * name of what reads it: `simulation.fixedRate`, `render3d.batching`.
  *
  * And the asset sidecars are format 4 (`ASSET_META_VERSION`): each records its
  * kind's version, and its settings are read by their kind's schema, strictly.
+ * A material's file is at 2, its image slots named as a scene's are.
  */
 export const PROJECT_FORMAT_VERSION = 4;

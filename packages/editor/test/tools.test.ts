@@ -1,6 +1,7 @@
-import { createMeshEntity, fixedId, type EntityId } from '@three-studio/core';
+import { fixedId, type EntityId } from '@three-studio/core';
 import { Group, Object3D, PerspectiveCamera } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { addEntity } from '../src/commands/sceneCommands';
 import { selectSelection } from '../src/services/documents';
 import type { EditorServices } from '../src/services/services';
@@ -8,7 +9,7 @@ import { followTool, type ToolHost } from '../src/tools/followTool';
 import { selectOnClick, type ToolView, type ViewportTool } from '../src/tools/tool';
 import { MOVE_TOOL, SELECT_TOOL } from '../src/tools/transformTools';
 import type { ActiveTool, ToolPointer, ToolSurface } from '../src/viewport/toolSurface';
-import { builtInRegistries } from './registries';
+import { sampledRegistries } from './registries';
 import { captureConsole, testServices } from './services';
 
 /*
@@ -38,8 +39,9 @@ const at = (x: number, keys: Partial<Pick<ToolPointer, 'shiftKey' | 'metaKey' | 
  */
 function viewOf(services: EditorServices, picked: () => EntityId | null = () => null) {
   const drawing = new Group();
+  const camera = new PerspectiveCamera();
   const surface: ToolSurface = {
-    camera: new PerspectiveCamera(),
+    camera,
     setGizmo: (mode) => services.viewport.setGizmo(mode),
     pick: picked,
     hit: () => null,
@@ -63,7 +65,7 @@ function viewOf(services: EditorServices, picked: () => EntityId | null = () => 
 
 describe('the kernel’s tools', () => {
   it('are Select, Move, Rotate and Scale, on Q, W, E and R by position', () => {
-    const { tools } = builtInRegistries();
+    const { tools } = sampledRegistries();
     expect(tools.values().map(({ id, label, key }) => [id, label, key])).toEqual([
       ['select', 'Select', 'KeyQ'],
       ['translate', 'Move', 'KeyW'],
@@ -73,7 +75,7 @@ describe('the kernel’s tools', () => {
   });
 
   it('show their handles while active, and none once left', () => {
-    const registries = builtInRegistries();
+    const registries = sampledRegistries();
     const services = testServices({ registries });
     const stop = followTool(registries, services, viewOf(services));
     const gizmo = () => services.viewport.store.getState().gizmo;
@@ -97,7 +99,7 @@ describe('the kernel’s tools', () => {
 describe('following the tool', () => {
   /** The kernel's registries, and a tool of a test's own beside them. */
   function withTool(tool: ViewportTool) {
-    const registries = builtInRegistries();
+    const registries = sampledRegistries();
     registries.tools.register(tool);
     const services = testServices({ registries });
     const view = viewOf(services);
@@ -161,11 +163,11 @@ describe('following the tool', () => {
 });
 
 describe('the click that selects', () => {
-  const registries = builtInRegistries();
+  const registries = sampledRegistries();
 
   function clicking(target: () => EntityId | null) {
     const services = testServices({ registries });
-    const ids = [createMeshEntity('box'), createMeshEntity('sphere')].map((made) => addEntity(services.documents, made));
+    const ids = [samples.boxEntity(), samples.boxEntity()].map((made) => addEntity(services.documents, made));
     const view: ToolView = { ...viewOf(services, target).surface, services, registries };
     const handlers = selectOnClick(view);
     const click = (from: ToolPointer, to: ToolPointer = from) => {

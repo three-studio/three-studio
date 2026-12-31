@@ -1,5 +1,6 @@
 import {
   isPlaceable,
+  type AssetEntry,
   type AssetId,
   type AssetKind,
   type CoreRegistries,
@@ -124,13 +125,18 @@ export function placeAsset(views: Registry<AssetKind, AssetKindView>, ctx: Edito
 }
 
 /**
- * A template placed as a drop says, in one undo step, selected: at the point,
- * or under the parent at its origin.
+ * What a drop of `asset` makes, placed as the drop says, in one undo step,
+ * selected: at the point, or under the parent at its origin. With it, one
+ * component of each type that comes with an asset of these settings
+ * (`comesWith`), shaped from what the template holds.
  */
-export function placeTemplate(documents: DocumentsService, template: EntityTemplate, at: DropTarget): EntityId {
+export function placeTemplate(ctx: EditorContext, asset: AssetEntry, template: EntityTemplate, at: DropTarget): EntityId {
+  for (const type of ctx.registries.components.values()) {
+    if (type.comesWith(asset.settings)) template.components.push(type.createFor(template.components));
+  }
   // Positioned before insertion so the drop is a single undo step.
   template.entity.transform.position = dropPosition(at);
-  return addEntity(documents, template, dropParent(at));
+  return addEntity(ctx.services.documents, template, dropParent(at));
 }
 
 /** Where a drop puts what it places: at its point, else at its parent's origin. */

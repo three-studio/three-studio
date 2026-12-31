@@ -22,6 +22,7 @@ import { assetsScenario } from './scenarios/assets';
 import { bigAssetsScenario } from './scenarios/bigAssets';
 import type { Scenario, ScenarioContext } from './scenarios/context';
 import { dynamicsScenario } from './scenarios/dynamics';
+import { modulesScenario } from './scenarios/modules';
 import { playAndScenesScenario } from './scenarios/playAndScenes';
 import { playerScenario } from './scenarios/player';
 import { renderScenario } from './scenarios/render';
@@ -32,7 +33,7 @@ import { sceneScaleScenario } from './scenarios/sceneScale';
  * build `npm run perf` has just made. Started by `tools/perf/vitest.config.ts`,
  * one `it` per scenario; see the README.
  *
- * Everything the run makes — projects, application data, logs, exports — goes
+ * Everything the run makes — projects, application data, logs, builds — goes
  * in one folder: `$TMPDIR/three-studio-perf/<run>/`, or `PERF_SCRATCH`. It is
  * removed at the end of a run that succeeded and kept, and named, when one
  * failed; a folder `PERF_SCRATCH` named is always kept, with each scenario's
@@ -59,6 +60,7 @@ const SCENARIOS: readonly { readonly id: string; readonly title: string; readonl
   { id: 'S5', title: 'assets', run: assetsScenario },
   { id: 'S6', title: 'Play and scenes', run: playAndScenesScenario },
   { id: 'S7', title: 'player', run: playerScenario },
+  { id: 'S8', title: 'modules', run: modulesScenario },
 ];
 
 /** `PERF_LAUNCHES`: measured launches per scenario, three unless it says otherwise. */

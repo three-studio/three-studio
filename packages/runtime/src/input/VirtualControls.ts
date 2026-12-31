@@ -1,9 +1,11 @@
-export interface Vec2 {
-  x: number;
-  y: number;
+/** What a virtual axis holds: −1..1 each way. */
+export interface AxisValue {
+  readonly x: number;
+  readonly y: number;
 }
 
-export const ZERO: Readonly<Vec2> = { x: 0, y: 0 };
+/** An axis nothing pushes. */
+export const AT_REST: AxisValue = { x: 0, y: 0 };
 
 /**
  * Axes and keys something other than the keyboard and the mouse holds: the
@@ -19,15 +21,15 @@ export const ZERO: Readonly<Vec2> = { x: 0, y: 0 };
  * machine. That class models the physical keyboard; this one does not.
  */
 export class VirtualControls {
-  private readonly axes = new Map<string, Readonly<Vec2>>();
+  private readonly axes = new Map<string, AxisValue>();
   private readonly keys = new Set<string>();
 
-  /** `ZERO` when nothing set it, so a reader adds it to the keyboard's answer without asking. */
-  axis(name: string): Readonly<Vec2> {
-    return this.axes.get(name) ?? ZERO;
+  /** `AT_REST` when nothing set it, so a reader adds it to the keyboard's answer without asking. */
+  axis(name: string): AxisValue {
+    return this.axes.get(name) ?? AT_REST;
   }
 
-  setAxis(name: string, value: Readonly<Vec2>): void {
+  setAxis(name: string, value: AxisValue): void {
     this.axes.set(name, value);
   }
 

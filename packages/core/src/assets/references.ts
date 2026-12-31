@@ -1,64 +1,51 @@
 import { componentAssets, componentCandidates, componentEntities } from '../components';
-import { environmentAssets } from '../scene/environment';
-import { materialAssets } from '../scene/material';
 import { isAssetId, type AssetId, type EntityId } from '../ids';
 import type { CoreRegistries } from '../registries';
 import { componentsOfType, type ComponentHost } from '../scene/components';
-import type { ComponentDoc, ComponentType, MaterialDef, SceneDoc } from '../scene/schema';
-import type { PrefabDoc } from '../scene/prefab';
+import type { ComponentDoc, ComponentType, ComponentTypeId, SceneDoc } from '../scene/schema';
+import type { AssetKind } from './kind';
+import type { HeldDocuments, Libraries } from './libraries';
 
 /**
  * Who uses an asset.
  *
- * The inverse of what the exporter collects, and it has to walk the same
+ * The inverse of what the build collects, and it has to walk the same
  * places or the two disagree — one saying a texture ships, the other saying
- * nothing references it. It lives in core for that reason: the exporter runs
+ * nothing references it. It lives in core for that reason: the build runs
  * in the main process and this runs in the renderer, and a second walk written
  * for the second caller is how they drift.
  */
 export interface AssetUsage {
   /** Entities in the scene, by id. */
   entities: EntityId[];
-  /** Material assets whose texture slots name it. */
-  materials: AssetId[];
-  /** Prefab assets whose contents name it. */
-  prefabs: AssetId[];
-  /**
-   * The scene's own environment names it, as the background or as the light
-   * that comes off it. Not a list: there is one environment, and it is not
-   * addressable by id the way an entity or a material is.
-   */
-  environment: boolean;
+  /** Documents that name it, each with its kind: a material's texture, what a prefab holds. */
+  documents: { readonly kind: AssetKind; readonly assetId: AssetId }[];
 }
 
 export function isUsed(usage: AssetUsage): boolean {
-  return (
-    usage.entities.length > 0 ||
-    usage.materials.length > 0 ||
-    usage.prefabs.length > 0 ||
-    usage.environment
-  );
+  return totalUses(usage) > 0;
 }
 
 export function totalUses(usage: AssetUsage): number {
-  return (
-    usage.entities.length +
-    usage.materials.length +
-    usage.prefabs.length +
-    (usage.environment ? 1 : 0)
-  );
+  return usage.entities.length + usage.documents.length;
 }
 
 /**
- * Every asset id a component points at, directly or through its material.
+ * What a library's document names: its own asset fields, then what each
+ * component it holds names, read by `ofComponent`.
  *
- * Asked of the component's own type. This was a `switch` with four branches of
- * which three were identical, and it is the list that has to agree with what
- * the exporter ships: a slot named in one and not the other is either a texture
- * that does not arrive or a delete that claims nothing uses it.
+ * The format says both, so that a module's documents are followed as a material
+ * and a prefab are. Who uses an asset and what a scene needs both read this: a
+ * document followed by one and not the other is either a texture that does not
+ * arrive or a delete that claims nothing uses it.
  */
-function componentNames(registries: CoreRegistries, component: ComponentDoc): readonly (AssetId | null)[] {
-  return componentAssets(registries, component);
+function* documentNames(
+  { format }: HeldDocuments,
+  document: unknown,
+  ofComponent: (component: ComponentDoc) => Iterable<AssetId | null>,
+): Generator<AssetId | null> {
+  yield* format.assets?.(document) ?? [];
+  for (const component of format.components?.(document) ?? []) yield* ofComponent(component);
 }
 
 /**
@@ -73,27 +60,21 @@ export function findAssetUsage(
   registries: CoreRegistries,
   assetId: AssetId,
   scene: SceneDoc,
-  materials: ReadonlyMap<AssetId, MaterialDef>,
-  prefabs: ReadonlyMap<AssetId, PrefabDoc>,
+  libraries: Libraries,
 ): AssetUsage {
-  const usage: AssetUsage = { entities: [], materials: [], prefabs: [], environment: false };
+  const usage: AssetUsage = { entities: [], documents: [] };
 
   const named = new Set<EntityId>();
   for (const [entityId, component] of eachComponent(scene)) {
-    if (componentNames(registries, component).includes(assetId)) named.add(entityId);
+    if (componentAssets(registries, component).includes(assetId)) named.add(entityId);
   }
   usage.entities.push(...named);
 
-  usage.environment = environmentAssets(scene.environment).includes(assetId);
-
-  for (const [id, material] of materials) {
-    if (materialAssets(material).includes(assetId)) usage.materials.push(id);
-  }
-
-  for (const [id, prefab] of prefabs) {
-    for (const [, component] of eachComponent(prefab)) {
-      if (componentNames(registries, component).includes(assetId)) {
-        usage.prefabs.push(id);
+  for (const [kind, held] of libraries) {
+    for (const [id, document] of held.documents) {
+      for (const name of documentNames(held, document, (component) => componentAssets(registries, component))) {
+        if (name !== assetId) continue;
+        usage.documents.push({ kind, assetId: id });
         break;
       }
     }
@@ -110,7 +91,7 @@ export function findAssetUsage(
  * and a prefab — which is what these two functions have to guarantee, since one
  * says an asset ships and the other says nothing references it.
  */
-function* eachComponent(host: ComponentHost): Generator<[EntityId, ComponentDoc]> {
+export function* eachComponent(host: ComponentHost): Generator<[EntityId, ComponentDoc]> {
   for (const table of host.components.values()) {
     for (const [entityId, held] of table) {
       for (const component of held.values()) yield [entityId, component];
@@ -123,7 +104,7 @@ function* eachComponent(host: ComponentHost): Generator<[EntityId, ComponentDoc]
  * definition for — a plugin's, or a newer editor's.
  *
  * Kept exactly as found, so a save loses nothing of them; but nothing here can
- * say which assets one names, and the walks above never visit them. An export
+ * say which assets one names, and the walks above never visit them. A build
  * cannot ship what they need, and says so rather than shipping a scene that
  * works in the editor that has the plugin and nowhere else.
  *
@@ -139,8 +120,8 @@ export function unknownComponentTypes(host: Required<ComponentHost>): string[] {
 
 /** An id a document names that nothing in the project answers to. */
 export interface BrokenReference {
-  /** The entity whose component names it; `null` for the scene's environment. */
-  entityId: EntityId | null;
+  /** The entity whose component names it. */
+  entityId: EntityId;
   assetId: AssetId;
 }
 
@@ -171,7 +152,7 @@ export function findBrokenReferences(
   const broken: BrokenReference[] = [];
   const seen = new Set<string>();
 
-  const note = (entityId: EntityId | null, assetId: AssetId | null): void => {
+  const note = (entityId: EntityId, assetId: AssetId | null): void => {
     // `null` is a slot the author has not filled, which is not the same thing
     // as one pointing at something gone: an empty Texture field is how a
     // material says it has no normal map.
@@ -179,19 +160,15 @@ export function findBrokenReferences(
 
     // One entity can name the same missing id from several slots — a material
     // reusing one texture — and that is one broken reference, not four.
-    const key = `${entityId ?? ''}\u0000${assetId}`;
+    const key = `${entityId}\u0000${assetId}`;
     if (seen.has(key)) return;
     seen.add(key);
     broken.push({ entityId, assetId });
   };
 
   for (const [entityId, component] of eachComponent(scene)) {
-    for (const assetId of componentNames(registries, component)) note(entityId, assetId);
+    for (const assetId of componentAssets(registries, component)) note(entityId, assetId);
   }
-
-  // Not a component, so the walk cannot reach it — the same blind spot that
-  // once shipped a build with no sky.
-  for (const assetId of environmentAssets(scene.environment)) note(null, assetId);
 
   return broken;
 }
@@ -234,7 +211,7 @@ export function brokenReferencesOf(
     if (held === undefined) continue;
     for (const component of held.values()) {
       // `null` is a slot nobody filled, not one pointing at something gone.
-      for (const assetId of componentNames(registries, component)) {
+      for (const assetId of componentAssets(registries, component)) {
         if (assetId === null || holds(assetId) || assets?.includes(assetId)) continue;
         (assets ??= []).push(assetId);
       }
@@ -253,14 +230,14 @@ export function brokenReferencesOf(
  * loading bar counts: the document itself is a few kilobytes of JSON, and the
  * wait is entirely these.
  *
- * Follows prefabs into their contents, because an instance names one id and
- * arrives with a model and four textures behind it.
+ * Follows each document a scene names into what it names in turn, whatever its
+ * kind: a prefab's instance names one id and arrives with a model and four
+ * textures behind it, and a linked material's textures are named by nothing else.
  */
 export function collectSceneAssets(
   registries: CoreRegistries,
   scene: SceneDoc,
-  materials: ReadonlyMap<AssetId, MaterialDef>,
-  prefabs: ReadonlyMap<AssetId, PrefabDoc>,
+  libraries: Libraries,
   /**
    * Every asset id the project holds. Given, the strings a component may hold
    * an asset in — a script's properties — count where one of these answers to
@@ -269,53 +246,65 @@ export function collectSceneAssets(
    */
   knownAssets?: ReadonlySet<AssetId>,
 ): AssetId[] {
-  const ids = new Set<AssetId>();
-  const seenPrefabs = new Set<AssetId>();
+  return [...reach(registries, scene, libraries, knownAssets).assets];
+}
 
-  const addComponent = (component: ComponentDoc): void => {
+/**
+ * The type of every component a scene may come to hold: its own, and those of
+ * the documents it names — a prefab it places, or one a script's property
+ * names, which its game can place. What a world has to have started before the
+ * scene is shown.
+ *
+ * `knownAssets` as `collectSceneAssets` reads it: a script's property names a
+ * prefab where one of these answers to it.
+ */
+export function componentTypesIn(
+  registries: CoreRegistries,
+  scene: SceneDoc,
+  libraries: Libraries,
+  knownAssets: ReadonlySet<AssetId>,
+): ReadonlySet<ComponentTypeId> {
+  return reach(registries, scene, libraries, knownAssets).types;
+}
+
+/** The walk of the two above: every asset a scene names and every component type it holds, the documents it names followed. */
+function reach(
+  registries: CoreRegistries,
+  scene: SceneDoc,
+  libraries: Libraries,
+  knownAssets: ReadonlySet<AssetId> | undefined,
+): { readonly assets: ReadonlySet<AssetId>; readonly types: ReadonlySet<ComponentTypeId> } {
+  const assets = new Set<AssetId>();
+  const types = new Set<ComponentTypeId>();
+
+  const namesOf = (component: ComponentDoc): readonly (AssetId | null)[] => {
+    types.add(component.type);
+    const names = componentAssets(registries, component);
+    if (knownAssets === undefined) return names;
     // A candidate is any string a script holds, so it is checked as the id it
     // would have to be before the project is asked whether it answers to it.
-    const candidates =
-      knownAssets === undefined
-        ? []
-        : componentCandidates(registries, component).flatMap((text) =>
-            isAssetId(text) && knownAssets.has(text) ? [text] : [],
-          );
-    for (const id of [...componentNames(registries, component), ...candidates]) {
-      if (id === null) continue;
-      ids.add(id);
+    const candidates = componentCandidates(registries, component).flatMap((text) =>
+      isAssetId(text) && knownAssets.has(text) ? [text] : [],
+    );
+    return [...names, ...candidates];
+  };
 
-      // A linked material's own textures: nothing else in the scene names them.
-      // `''` is skipped though the type says `null`: `conform` lets any string
-      // through a field whose model is `null`, so a file can hold one.
-      const material = materials.get(id);
-      if (material) {
-        for (const texture of materialAssets(material)) {
-          if (texture !== null && texture !== '') ids.add(texture);
-        }
-      }
-
-      // A prefab that places other prefabs is followed too; `seenPrefabs`
-      // stops one that contains itself from looping forever.
-      const prefab = prefabs.get(id);
-      if (prefab && !seenPrefabs.has(id)) {
-        seenPrefabs.add(id);
-        for (const [, inner] of eachComponent(prefab)) addComponent(inner);
+  // Each document is followed once, the first time it is named: a prefab that
+  // places itself would otherwise be followed forever.
+  const add = (names: Iterable<AssetId | null>): void => {
+    for (const id of names) {
+      if (id === null || assets.has(id)) continue;
+      assets.add(id);
+      for (const held of libraries.values()) {
+        const document = held.documents.get(id);
+        if (document !== undefined) add(documentNames(held, document, namesOf));
       }
     }
   };
 
-  for (const [, component] of eachComponent(scene)) addComponent(component);
+  for (const [, component] of eachComponent(scene)) add(namesOf(component));
 
-  // The environment is not a component, so the walk above cannot reach it. It is
-  // also the heaviest single file a scene names — an equirectangular HDR is
-  // megabytes where a prop is kilobytes — which makes it the one asset a loading
-  // bar most needs to be counting, and the one an export most obviously misses.
-  for (const id of environmentAssets(scene.environment)) {
-    if (id !== null) ids.add(id);
-  }
-
-  return [...ids];
+  return { assets, types };
 }
 
 /**

@@ -57,7 +57,7 @@ export interface ProjectService {
    * open, or in a window made for none.
    */
   open(): Promise<void>;
-  /** Takes on a project the host has opened: its scene into the document, then its assets and scripts. */
+  /** Takes on a project the host has opened: its scene into the document, then its assets. */
   adopt(opened: OpenProject): void;
   /**
    * Writes these project settings, by id, into `project.json`, and takes on

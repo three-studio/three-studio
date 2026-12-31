@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AssetImporter,
   assetDisplayName,
   assetKindForFile,
   assetKindInfo,
@@ -8,85 +9,89 @@ import {
   importPreviewUrl,
   parseImportPreviewUrl,
 } from '../src/assets/import';
-import type { TextReader } from '../src/assets/import';
-import { GltfImporter } from '../src/assets/import/importers/GltfImporter';
+import { TextureImporter } from '../src/assets/import/importers/TextureImporter';
 import { assertDefined } from '../src/assert';
 import { fixedId } from '../src/ids';
 import type { StagedFile } from '../src/assets/import';
-import { activateCore } from '../src/activate';
 import { createCoreRegistries } from '../src/registries';
+import * as samples from '../../../test/samples/core';
 import { builtInRegistries } from './registries';
 
+/** A second format of the signal's kind, silent as it starts, which takes any `.json` nobody claims by more of its name. */
+class SignalLogImporter extends AssetImporter<ReturnType<typeof samples.signalKind.create>> {
+  readonly id = fixedId('importer', 'test.signal-log');
+  protected readonly definition = samples.signalKind;
+  readonly directory = 'signals';
+  readonly extensions = ['siglog', 'json'];
+  override readonly suffixes = ['.signal.ts'];
+
+  override get label(): string {
+    return 'Signal log';
+  }
+
+  override defaultSettings(fileName: string) {
+    return { ...super.defaultSettings(fileName), level: 0 };
+  }
+}
+
 const registries = builtInRegistries();
+samples.activate(registries);
+registries.importers.register(new SignalLogImporter());
+
 /** The directory and extensions of one kind, which every built-in kind has. */
 const kindInfo = (kind: Parameters<typeof defaultSettings>[1]) =>
   assertDefined(assetKindInfo(registries).get(kind), `the ${kind} kind`);
 
-/** A filesystem that is a map, which is the whole point of injecting the reader. */
-const reading = (files: Record<string, string>): TextReader => {
-  return async (path) => files[path] ?? null;
-};
-
 describe('the importer registry', () => {
-  it('picks an importer per format, not per kind', () => {
-    expect(importerForFile(registries, 'tree.fbx')?.id).toBe('model.fbx');
-    expect(importerForFile(registries, 'tree.glb')?.id).toBe('model.gltf');
-    expect(importerForFile(registries, 'tree.gltf')?.id).toBe('model.gltf');
-    expect(importerForFile(registries, 'tree.obj')?.id).toBe('model.obj');
+  it('picks an importer by the extension, however it is written', () => {
     expect(importerForFile(registries, 'brick.PNG')?.id).toBe('texture');
-    expect(importerForFile(registries, 'step.wav')?.id).toBe('audio');
   });
 
   it('resolves the extensions that overlap by order rather than by luck', () => {
-    // `.prefab.json`, `.material.json` and a bare `.json` are all `.json`, and
-    // `.material.ts` is also `.ts`. Registration order is the whole answer.
+    // `.prefab.json`, `.tuning.json` and a bare `.json` are all `.json`: a
+    // double extension wins, whoever registered first.
+    const own = createCoreRegistries();
+    own.importers.register(new SignalLogImporter());
+    samples.activate(own);
+    expect(assetKindForFile(own, 'Slow.tuning.json')).toBe('sample.tuning');
+    expect(assetKindForFile(own, 'legacy.json')).toBe('sample.signal');
+
     expect(assetKindForFile(registries, 'Rock.prefab.json')).toBe('prefab');
-    expect(assetKindForFile(registries, 'Stone.material.json')).toBe('material');
-    expect(assetKindForFile(registries, 'Holo.material.ts')).toBe('material');
-    expect(assetKindForFile(registries, 'Rotator.ts')).toBe('script');
+    expect(assetKindForFile(registries, 'Slow.tuning.json')).toBe('sample.tuning');
+    expect(assetKindForFile(registries, 'Horn.signal.ts')).toBe('sample.signal');
   });
 
-  it('keeps a bare .json landing on material, as every stored sidecar assumes', () => {
-    // Reclassifying one would orphan its sidecar on the next scan, and the
-    // scan deletes orphan sidecars: the id, and every scene reference to it,
-    // would go with it.
-    expect(assetKindForFile(registries, 'legacy.json')).toBe('material');
+  it('takes a module’s kind by the suffix it says', () => {
+    expect(assetDisplayName(registries, 'Slow.tuning.json')).toBe('Slow');
+    expect(assetKindInfo(registries).get('sample.tuning')?.directory).toBe('tunings');
+    expect(defaultSettings(registries, 'sample.tuning')).toEqual({ kind: 'sample.tuning' });
   });
 
-  it('a physics material is a kind of its own, and every other .json is still a material', () => {
-    expect(assetKindForFile(registries, 'Ice.physics-material.json')).toBe('physicsMaterial');
-    expect(assetKindForFile(registries, 'Stone.material.json')).toBe('material');
-    expect(assetKindForFile(registries, 'legacy.json')).toBe('material');
-
-    expect(assetDisplayName(registries, 'Ice.physics-material.json')).toBe('Ice');
-    expect(kindInfo('physicsMaterial').directory).toBe('physics-materials');
-    expect(defaultSettings(registries, 'physicsMaterial')).toEqual({ kind: 'physicsMaterial' });
+  it('is one per format, not one for the kind: each its label, its kind’s unless it says more', () => {
+    expect(importerForFile(registries, 'horn.signal')?.id).toBe('sample.signal');
+    expect(importerForFile(registries, 'horn.siglog')?.id).toBe('test.signal-log');
+    expect(importerForFile(registries, 'horn.signal')?.label).toBe('Signal');
+    expect(importerForFile(registries, 'horn.siglog')?.label).toBe('Signal log');
+    expect(kindInfo('sample.signal')).toMatchObject({ directory: 'signals', extensions: expect.arrayContaining(['signal', 'siglog']) });
   });
 
   it('takes nothing it has no importer for, sidecars included', () => {
-    expect(assetKindForFile(registries, 'tree.glb.meta.json')).toBeUndefined();
+    expect(assetKindForFile(registries, 'horn.signal.meta.json')).toBeUndefined();
     expect(assetKindForFile(registries, 'notes.txt')).toBeUndefined();
     expect(assetKindForFile(registries, 'README')).toBeUndefined();
   });
 
   it('derives the kind table from the importers themselves', () => {
-    expect(kindInfo('model').directory).toBe('models');
-    expect(kindInfo('model').extensions).toEqual(expect.arrayContaining(['glb', 'gltf', 'fbx', 'obj']));
     // Claimed only as `.prefab.json`, but a file dialog still needs `json`.
     expect(kindInfo('prefab').extensions).toContain('json');
   });
 
   it('lists the kinds in the order their first importer is registered', () => {
-    expect([...assetKindInfo(registries).keys()]).toEqual([
-      'prefab',
-      'physicsMaterial',
-      'material',
-      'script',
-      'model',
-      'texture',
-      'audio',
-      'shader',
-    ]);
+    const own = createCoreRegistries();
+    samples.activate(own);
+    own.importers.register(new SignalLogImporter());
+    own.importers.register(new TextureImporter());
+    expect([...assetKindInfo(own).keys()]).toEqual(['sample.signal', 'sample.tuning', 'sample.program', 'texture']);
   });
 
   /*
@@ -96,57 +101,27 @@ describe('the importer registry', () => {
    */
   it('knows no format in registries nobody activated', () => {
     const empty = createCoreRegistries();
-    expect(importerForFile(empty, 'tree.glb')).toBeUndefined();
+    expect(importerForFile(empty, 'brick.png')).toBeUndefined();
     expect(assetKindInfo(empty).size).toBe(0);
-    expect(() => defaultSettings(empty, 'model')).toThrow(/No importer registered/);
+    expect(() => defaultSettings(empty, 'texture')).toThrow(/No importer registered/);
   });
 
   it('refuses a second importer under an id it holds, and keeps the first', () => {
-    const own = createCoreRegistries();
-    activateCore(own);
-    const first = importerForFile(own, 'tree.glb');
+    const first = importerForFile(registries, 'brick.png');
 
-    expect(() => own.importers.register(new GltfImporter())).toThrow('The importer "model.gltf" is already registered.');
-    expect(importerForFile(own, 'tree.glb')).toBe(first);
+    expect(() => registries.importers.register(new TextureImporter())).toThrow('The importer "texture" is already registered.');
+    expect(importerForFile(registries, 'brick.png')).toBe(first);
   });
 
   it('strips a whole compound extension from a display name', () => {
-    expect(assetDisplayName(registries, 'Stone.material.json')).toBe('Stone');
+    expect(assetDisplayName(registries, 'Horn.signal.ts')).toBe('Horn');
     expect(assetDisplayName(registries, 'Rock.prefab.json')).toBe('Rock');
-    expect(assetDisplayName(registries, 'tree.glb')).toBe('tree');
+    expect(assetDisplayName(registries, 'brick.png')).toBe('brick');
     expect(assetDisplayName(registries, 'README')).toBe('README');
   });
 });
 
 describe('per-format defaults', () => {
-  it('gives each model format the shared trunk, and its own format by the extension', () => {
-    expect(defaultSettings(registries, 'model', 'tree.fbx')).toEqual({
-      kind: 'model',
-      scale: 1,
-      upAxis: 'y',
-      importMaterials: true,
-      importAnimations: true,
-      generateColliders: false,
-      maxTextureSize: 2048,
-      compressGeometry: true,
-      format: { kind: 'fbx', collisionMeshes: 'ignore' },
-    });
-    expect(defaultSettings(registries, 'model', 'tree.obj')).toMatchObject({ format: { kind: 'obj', computeNormals: true } });
-    expect(defaultSettings(registries, 'model', 'tree.gltf')).toMatchObject({
-      format: { kind: 'gltf', importCameras: false, importLights: false },
-    });
-  });
-
-  it('labels a format by its importer, else by its kind', () => {
-    expect(importerForFile(registries, 'tree.fbx')?.label).toBe('FBX');
-    expect(importerForFile(registries, 'Bounce.physics-material.json')?.label).toBe('Physics material');
-    expect(importerForFile(registries, 'kick.wav')?.label).toBe('Audio');
-  });
-
-  it('falls back to the first importer of the kind when there is no file name', () => {
-    expect(defaultSettings(registries, 'model')).toMatchObject({ kind: 'model', format: { kind: 'gltf' } });
-  });
-
   it('lets the kind win over what the name suggests', () => {
     expect(defaultSettings(registries, 'texture', 'weird.fbx')).toMatchObject({ kind: 'texture' });
   });
@@ -155,6 +130,11 @@ describe('per-format defaults', () => {
     expect(defaultSettings(registries, 'texture', 'sky.hdr')).toMatchObject({ encoding: 'hdr' });
     expect(defaultSettings(registries, 'texture', 'sky.exr')).toMatchObject({ encoding: 'hdr' });
     expect(defaultSettings(registries, 'texture', 'brick.png')).toMatchObject({ encoding: 'sdr' });
+  });
+
+  it('falls back to the first importer of the kind when there is no file name', () => {
+    expect(defaultSettings(registries, 'sample.signal', 'horn.siglog')).toMatchObject({ level: 0 });
+    expect(defaultSettings(registries, 'sample.signal')).toEqual(samples.signalKind.create());
   });
 
   it('gives every registered importer defaults of the kind it claims', () => {
@@ -166,140 +146,15 @@ describe('per-format defaults', () => {
   });
 });
 
-describe('companion files', () => {
-  it("reads a glTF's own buffers and images rather than guessing them", async () => {
-    const gltf = importerForFile(registries, 'tree.gltf')!;
-    const read = reading({
-      'tree.gltf': JSON.stringify({
-        buffers: [{ uri: 'tree.bin' }, { uri: 'data:application/octet-stream;base64,AA==' }],
-        images: [{ uri: 'textures/bark%20a.png' }, { uri: 'https://example.com/leaf.png' }],
-      }),
-    });
-
-    const found = await gltf.companions('tree.gltf', read);
-    // Decoded, so the copy uses the name the filesystem actually has.
-    expect([...found].sort()).toEqual(['textures/bark a.png', 'tree.bin']);
-  });
-
-  it('brings nothing along for the formats that pack everything in', async () => {
-    const read = reading({});
-    expect(await importerForFile(registries, 'tree.glb')!.companions('tree.glb', read)).toEqual([]);
-    expect(await importerForFile(registries, 'tree.fbx')!.companions('tree.fbx', read)).toEqual([]);
-  });
-
-  it('follows an OBJ into its material library and out to the maps', async () => {
-    const obj = importerForFile(registries, 'tree.obj')!;
-    const read = reading({
-      'tree.obj': 'mtllib mats/tree.mtl\nv 0 0 0\n',
-      // Relative to the library, not to the model that names it.
-      'mats/tree.mtl': 'newmtl bark\nmap_Kd -s 1 1 1 bark.png\nbump normal.png\n',
-    });
-
-    expect([...(await obj.companions('tree.obj', read))].sort()).toEqual([
-      'mats/bark.png',
-      'mats/normal.png',
-      'mats/tree.mtl',
-    ]);
-  });
-
-  it('imports an OBJ whose library was named but never shipped', async () => {
-    const obj = importerForFile(registries, 'tree.obj')!;
-    const read = reading({ 'tree.obj': 'mtllib missing.mtl\n' });
-    expect(await obj.companions('tree.obj', read)).toEqual(['missing.mtl']);
-  });
-
-  it('refuses a reference that would reach outside the folder it came from', async () => {
-    const gltf = importerForFile(registries, 'tree.gltf')!;
-    const read = reading({
-      'tree.gltf': JSON.stringify({
-        buffers: [{ uri: '../../../etc/passwd' }, { uri: '/absolute.bin' }, { uri: '  ' }],
-      }),
-    });
-    expect(await gltf.companions('tree.gltf', read)).toEqual([]);
-  });
-
-  it('refuses a reference that only reaches outside once it is decoded', async () => {
-    // `%2e%2e` is two dots as a URI spells them. The check used to read the
-    // text as written and decode it afterwards, so this passed as an ordinary
-    // name and came out of the set as `../` — and every caller joins what comes
-    // out onto a folder.
-    const gltf = importerForFile(registries, 'tree.gltf')!;
-    const read = reading({
-      'tree.gltf': JSON.stringify({
-        buffers: [
-          { uri: '%2e%2e/%2e%2e/.ssh/id_rsa' },
-          { uri: 'textures/..%2f..%2fsecret.png' },
-          { uri: '%5c..%5csecret.bin' },
-          { uri: '%2fabsolute.bin' },
-          { uri: 'C:\\textures\\bark.png' },
-          { uri: 'C%3A%5Ctextures%5Cbark.png' },
-          { uri: 'blob:https://example.com/1234' },
-          { uri: 'tree%00.bin' },
-        ],
-      }),
-    });
-    expect(await gltf.companions('tree.gltf', read)).toEqual([]);
-  });
-
-  it('skips a reference that does not decode, and keeps the ones after it', async () => {
-    const gltf = importerForFile(registries, 'tree.gltf')!;
-    const read = reading({
-      'tree.gltf': JSON.stringify({ images: [{ uri: '100%.png' }, { uri: 'bark.png' }] }),
-    });
-    expect(await gltf.companions('tree.gltf', read)).toEqual(['bark.png']);
-
-    // An OBJ used to throw outright, which failed whatever had asked: an import,
-    // a move, an export.
-    const obj = importerForFile(registries, 'tree.obj')!;
-    expect(await obj.companions('tree.obj', reading({ 'tree.obj': 'mtllib 100%.mtl\n' }))).toEqual(
-      [],
-    );
-  });
-
-  it('reads the paths exporters actually write', async () => {
-    const gltf = importerForFile(registries, 'tree.gltf')!;
-    const read = reading({
-      'tree.gltf': JSON.stringify({
-        // A sibling named the explicit way, a doubled slash, and two dots inside
-        // a name, which is a name and not a step up.
-        buffers: [{ uri: './tree.bin' }, { uri: 'maps//bark.png' }, { uri: 'leaf..final.png' }],
-      }),
-    });
-    expect([...(await gltf.companions('tree.gltf', read))].sort()).toEqual([
-      'leaf..final.png',
-      'maps/bark.png',
-      'tree.bin',
-    ]);
-
-    // Windows separators, in the library name and in the maps it lists.
-    const obj = importerForFile(registries, 'tree.obj')!;
-    const objRead = reading({
-      'tree.obj': 'mtllib mats\\tree.mtl\n',
-      'mats/tree.mtl': 'newmtl bark\nmap_Kd textures\\bark.png\n',
-    });
-    expect([...(await obj.companions('tree.obj', objRead))].sort()).toEqual([
-      'mats/textures/bark.png',
-      'mats/tree.mtl',
-    ]);
-  });
-
-  it('imports a malformed glTF rather than refusing it', async () => {
-    // The loader produces an error the author can act on; refusing the import
-    // only hides which file is broken.
-    const gltf = importerForFile(registries, 'tree.gltf')!;
-    expect(await gltf.companions('tree.gltf', reading({ 'tree.gltf': 'not json' }))).toEqual([]);
-  });
-});
-
 describe('the preview URL', () => {
   const staged = (id: string, fileName: string): StagedFile => ({
     id,
     fileName,
     sourcePath: `/tmp/${fileName}`,
     sizeBytes: 0,
-    importerId: fixedId('importer', 'model.fbx'),
-    kind: 'model',
-    formatLabel: 'FBX',
+    importerId: fixedId('importer', 'sample.signal'),
+    kind: 'sample.signal',
+    formatLabel: 'Signal',
     settings: null,
     conflict: null,
     companions: [],

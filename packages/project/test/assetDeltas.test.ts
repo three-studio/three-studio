@@ -4,16 +4,15 @@ import { dirname, join } from 'node:path';
 import {
   ASSETS_DIR,
   ASSET_META_SUFFIX,
-  MATERIAL_ASSET_VERSION,
   applyAssetDelta,
   assertDefined,
   createAssetId,
-  createMaterial,
   decodeAssetDelta,
   importedAssetPath,
   readAssetEntry,
   textureKind,
   unwrap,
+  writeDocument,
   type AssetDelta,
   type AssetEntry,
   type AssetManifest,
@@ -21,6 +20,7 @@ import {
 } from '@three-studio/core';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as samples from '../../../test/samples/core';
 import { createAssetIndex, type AssetIndex } from '../src/assets/assetIndex';
 import { createDocument, readLibraryTexts, saveDocument } from '../src/assets/assetLibraries';
 import { createAssetFolder, moveAsset, removeAsset, removeAssetFolder, renameAssetFolder } from '../src/assets/assetMutations';
@@ -30,6 +30,7 @@ import { builtInRegistries, sidecarText } from './registries';
 import { scanAssets } from './scan';
 
 const registries = builtInRegistries();
+samples.activate(registries);
 
 /*
  * What an open project tells of its assets. A window holds what it opened with
@@ -40,7 +41,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const materialText = (color: string): string => JSON.stringify({ version: MATERIAL_ASSET_VERSION, material: createMaterial(color) });
+const tuningText = (gain: number): string => writeDocument(registries, samples.tuningKind, { ...samples.tuningOf(null), gain });
 
 /** Puts a file under a project's `assets/`, with a sidecar of its own when it is given an id. */
 async function put(root: string, path: string, bytes: string | Buffer = 'bytes', id?: string): Promise<string> {
@@ -58,7 +59,7 @@ describe('what each call on a project tells', () => {
   async function told(): Promise<{ project: Project; brick: AssetEntry; deltas: AssetDelta[]; folders: readonly string[] }> {
     const deltas: AssetDelta[] = [];
     const project = await createProject(
-      { registries, playerRoots: [], onAssetsChanged: (delta) => deltas.push(delta) },
+      { registries, onAssetsChanged: (delta) => deltas.push(delta) },
       'Told',
       await mkdtemp(join(tmpdir(), 'studio-deltas-')),
     );
@@ -97,23 +98,23 @@ describe('what each call on a project tells', () => {
   it('carries the text of a document created or saved, which is no asset to load again', async () => {
     const { project, deltas } = await told();
     const id = createAssetId();
-    await project.createDocument('material', 'Brick', materialText('#00ff00'), id);
+    await project.createDocument('sample.tuning', 'Slow', tuningText(0.25), id);
     const created = assertDefined(deltas.pop(), 'what the creation told');
-    expect(created).toMatchObject({ number: 2, entries: [{ id, path: 'assets/materials/Brick.material.json' }], reloaded: [] });
-    expect(created.documents['material']?.[id]).toContain('#00ff00');
+    expect(created).toMatchObject({ number: 2, entries: [{ id, path: 'assets/tunings/Slow.tuning.json' }], reloaded: [] });
+    expect(created.documents['sample.tuning']).toEqual({ [id]: tuningText(0.25) });
 
-    await project.saveDocument('material', 'assets/materials/Brick.material.json', materialText('#ff0000'));
+    await project.saveDocument('sample.tuning', 'assets/tunings/Slow.tuning.json', tuningText(0.75));
     const saved = assertDefined(deltas.pop(), 'what the save told');
     expect(saved).toMatchObject({ number: 3, entries: [{ id }], folders: null, reloaded: [] });
-    expect(saved.documents['material']?.[id]).toContain('#ff0000');
+    expect(saved.documents['sample.tuning']).toEqual({ [id]: tuningText(0.75) });
 
     // Moved, it is the same document.
-    await project.moveAsset('assets/materials/Brick.material.json', 'props');
+    await project.moveAsset('assets/tunings/Slow.tuning.json', 'props');
     expect(deltas.pop()).toMatchObject({ number: 4, entries: [{ id, folder: 'props' }], documents: {} });
     expect(deltas).toEqual([]);
   });
 
-  it('lists an import and a new script once each', async () => {
+  it('lists an import once', async () => {
     const { project, deltas } = await told();
     const source = join(await mkdtemp(join(tmpdir(), 'studio-deltas-in-')), 'sky.png');
     await writeFile(source, 'pixels', 'utf8');
@@ -125,9 +126,6 @@ describe('what each call on a project tells', () => {
     const result = await project.commitImport(sessionId, [{ fileId: file.id, folder: 'textures', fileName: 'sky.png', settings }]);
     expect(result).toMatchObject({ number: 2, imported: [expect.any(String)] });
     expect(deltas.pop()).toMatchObject({ ...nothing, number: 2, entries: [{ id: result.imported[0], path: 'assets/textures/sky.png' }] });
-
-    const path = await project.createScript('Player');
-    expect(deltas.pop()).toMatchObject({ number: 3, entries: [{ kind: 'script', path }], reloaded: [] });
     expect(deltas).toEqual([]);
   });
 
@@ -170,7 +168,7 @@ describe('what each call on a project tells', () => {
   it('is nothing when nothing changed', async () => {
     const { project, brick, deltas } = await told();
     await project.moveAsset(brick.path, 'textures');
-    await project.buildScripts();
+    await project.assetsOf('texture');
     await expect(project.moveAsset('assets/textures/gone.png', 'props')).rejects.toThrow();
     expect(deltas.filter((delta) => delta.entries.length > 0 || delta.removed.length > 0)).toEqual([]);
   });
@@ -233,15 +231,15 @@ describe('the deltas, applied one by one', () => {
       const { assets, folders } = (await index.snapshot()).manifest;
       const asset = pick(assets);
       const texture = pick(assets.filter((one) => one.kind === 'texture'));
-      const material = pick(assets.filter((one) => one.kind === 'material'));
+      const tuning = pick(assets.filter((one) => one.kind === 'sample.tuning'));
       const within = pick(folders);
       const operations: (() => Promise<unknown>)[] = [
         async () => {
           await put(root, `${within ?? 'textures'}/${fresh()}.png`);
           await index.rescan();
         },
-        () => index.change(() => createDocument(registries, root, 'material', fresh(), materialText('#00ff00'), createAssetId())),
-        async () => material && index.change(() => saveDocument(registries, root, 'material', material.path, materialText(`#0000${10 + draw(80)}`))),
+        () => index.change(() => createDocument(registries, root, 'sample.tuning', fresh(), tuningText(1), createAssetId())),
+        async () => tuning && index.change(() => saveDocument(registries, root, 'sample.tuning', tuning.path, tuningText(draw(80)))),
         async () => asset && index.change(() => moveAsset(registries, root, asset.path, within ?? fresh())),
         async () => within && index.change(() => renameAssetFolder(root, within, fresh())),
         () => index.change(() => createAssetFolder(root, `${within ?? 'props'}/${fresh()}`)),
@@ -250,7 +248,7 @@ describe('the deltas, applied one by one', () => {
         async () =>
           texture && index.change(() => applyAssetSettings(registries, root, texture.path, { ...textureKind.create(), anisotropy: 1 + draw(16) })),
         async () => {
-          if (material) await writeFile(join(root, material.path), materialText(`#${10 + draw(80)}0000`), 'utf8');
+          if (tuning) await writeFile(join(root, tuning.path), tuningText(-1 - draw(80)), 'utf8');
           await index.rescan();
         },
         async () => {
@@ -267,7 +265,7 @@ describe('the deltas, applied one by one', () => {
     expect(number).toBeGreaterThan(20);
     expect(manifest).toEqual((await index.snapshot()).manifest);
     expect(sorted(manifest)).toEqual(sorted(found));
-    expect(documents['all']).toEqual((await readLibraryTexts(registries, root, found.assets))['material']);
+    expect(documents['all']).toEqual((await readLibraryTexts(registries, root, found.assets))['sample.tuning']);
   }, 30_000);
 
   it('tell an asset with its copy, never before it', async () => {
