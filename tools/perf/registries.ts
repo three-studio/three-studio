@@ -7,9 +7,8 @@ const parts = (await everythingMeasured()).flatMap((measured) => measured.parts 
 
 /**
  * The backend's registries with the kernel's built-ins and the modules' in
- * them, as the desktop main makes them: what the harness decodes, writes and
- * exports a project through when it does so itself, outside the editor it
- * measures.
+ * them, as the desktop main makes them: what the harness decodes and writes a
+ * project through when it does so itself, outside the editor it measures.
  */
 export function builtInRegistries(): BackendRegistries {
   const registries = createBackendRegistries();
@@ -20,10 +19,7 @@ export function builtInRegistries(): BackendRegistries {
   return registries;
 }
 
-/**
- * What the harness gives a project it opens itself: those registries, and for
- * one it exports, the repository its player was built in.
- */
-export function projectHost(repo?: string): ProjectHost {
-  return { registries: builtInRegistries(), playerRoots: repo === undefined ? [] : [repo], onAssetsChanged: () => undefined };
+/** What the harness gives a project it opens itself. It builds none there: `scenarios/build.ts` does. */
+export function projectHost(): ProjectHost {
+  return { registries: builtInRegistries(), playerRoots: [], onAssetsChanged: () => undefined };
 }

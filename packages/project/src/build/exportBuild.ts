@@ -7,6 +7,7 @@ import {
   buildProfiles,
   findScene,
   jsonOf,
+  missingProfile,
   normalizeBasePath,
   type AssetManifest,
   type BuildProfile,
@@ -31,21 +32,12 @@ import { planPlayer, type Player } from './steps/player';
 import { planScenes } from './steps/scenes';
 import { writeBuild } from './writeBuild';
 
-/**
- * The profile of an id, or the active one for `null`.
- *
- * Refused with those the project has: an id is the author's own text, and the
- * list is what tells a mistyped one from a profile deleted in another window,
- * which an active profile can go on naming.
- */
+/** The profile of an id, or the active one for `null`. Refused, with those the project has, when it has none of that id. */
 export function buildProfileOf(settings: SettingsValues, id: string | null): BuildProfile {
   const profiles = settings.get(buildProfiles);
   const wanted = id ?? settings.get(buildActiveProfile);
   const profile = profiles.find((candidate) => candidate.id === wanted);
-  if (profile === undefined) {
-    const known = profiles.map((each) => `${each.id} ("${each.name}")`).join(', ');
-    throw new Error(`No build profile "${wanted}". This project has ${known}.`);
-  }
+  if (profile === undefined) throw new Error(missingProfile(profiles, wanted).join());
   return profile;
 }
 

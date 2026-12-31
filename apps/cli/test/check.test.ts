@@ -1,6 +1,18 @@
 import { cp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CACHE_DIR, buildActiveProfile, isRecord } from '@three-studio/core';
+import {
+  CACHE_DIR,
+  PROJECT_CATEGORY,
+  buildActiveProfile,
+  checked,
+  checks,
+  defineSetting,
+  fixedId,
+  isRecord,
+  missingScene,
+  nullable,
+  type SchemaField,
+} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import { contentsOf, write } from './commandLine';
 import { wholeProject } from './wholeProject';
@@ -16,6 +28,26 @@ async function edited(file: string, from: string | RegExp, to: string): Promise<
 type Whole = Awaited<ReturnType<typeof wholeProject>>;
 
 describe('check', () => {
+  it('says what a setting it has never heard of names and the project lacks', async () => {
+    const { registries, project, run } = await wholeProject();
+    const field = { type: 'custom', label: 'Lobby', default: null, decode: checked(nullable(checks.sceneId)) } as const satisfies SchemaField;
+    const lobby = defineSetting({
+      id: fixedId('setting', 'arcade.lobby'),
+      scope: 'project',
+      category: PROJECT_CATEGORY,
+      field,
+      missing: (id, { scenes }) => (id === null ? [] : missingScene(scenes, id, 'as its lobby')),
+    });
+    registries.settings.register(lobby);
+    expect((await run('check', project.path)).status).toBe(0);
+
+    await project.setSettings({ [lobby.id]: fixedId('scene', 'lobby') });
+
+    const { status, printed } = await run('check', project.path);
+    expect(status).toBe(1);
+    expect(printed[0]).toBe('Error: project.json names the scene lobby as its lobby, which is not in the project.');
+  });
+
   it('finds nothing in a whole project, makes no copy of an asset, and changes nothing of the build made after it', async () => {
     const { project, run, out } = await wholeProject();
     const checkouts = ['one', 'other'].map((name) => join(out, '..', name));

@@ -228,6 +228,11 @@ export interface OpenProject extends ProjectContents {
 }
 
 export const PROJECT_FILE_NAME = 'project.json';
+
+/** What to say of a scene `project.json` names, `how` it does: nothing of one the project has. */
+export function missingScene(scenes: ReadonlySet<SceneId>, id: SceneId, how: string): readonly string[] {
+  return scenes.has(id) ? [] : [`${PROJECT_FILE_NAME} names the scene ${id} ${how}, which is not in the project.`];
+}
 export const SCENES_DIR = 'scenes';
 /**
  * What makes a file under `scenes/` a scene.

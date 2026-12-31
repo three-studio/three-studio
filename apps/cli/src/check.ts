@@ -1,16 +1,13 @@
 import {
   PROJECT_FILE_NAME,
   Registry,
-  buildProfiles,
   collectSceneAssets,
   decodeProjectSettings,
   decodeScene,
   documentsOf,
-  findScene,
+  missingScene,
   prefabKind,
   readDocument,
-  scenesLoading,
-  scenesPersistent,
   unknownComponentTypes,
   unwrap,
   type AssetEntry,
@@ -23,7 +20,6 @@ import {
   type LibraryTexts,
   type ProjectFile,
   type SceneEntry,
-  type SceneId,
 } from '@three-studio/core';
 import { BundleRefused, openProject, type Project, type ProjectRegistries } from '@three-studio/project';
 import { sidecarsIn, withoutSidecar } from './sidecars';
@@ -60,7 +56,7 @@ export async function check({ registries, playerRoots, print }: Terminal, path: 
 
   const libraries = readLibraries(registries, manifest.assets, documents, found);
   await readScenes(registries, project, scenes, manifest.assets, libraries, found);
-  await readSettings(registries, project, file, scenes, found);
+  readSettings(registries, file, scenes, found);
 
   found.warnings.push(...withoutSidecar(manifest.assets, sidecars));
   const compiled = await compile(registries, project, found);
@@ -137,26 +133,20 @@ async function readScenes(
   }
 }
 
-/** What `project.json` names: its scenes, and the profile a build with no `--profile` is made of. */
-async function readSettings(
+/** What `project.json` names and the project lacks: its start scene, and what each setting says of its own value. */
+function readSettings(
   registries: CoreRegistries,
-  project: Project,
   file: ProjectFile,
   scenes: readonly SceneEntry[],
   { errors }: Findings,
-): Promise<void> {
+): void {
   const settings = unwrap(decodeProjectSettings(registries, file.settings), PROJECT_FILE_NAME);
-  const named: readonly (readonly [id: SceneId | null, how: string])[] = [
-    [file.startScene, 'as its start scene'],
-    [settings.get(scenesLoading), 'as its loading scene'],
-    ...settings.get(scenesPersistent).map((id) => [id, 'as a persistent scene'] as const),
-    ...settings.get(buildProfiles).flatMap((profile) => profile.scenes.map((id) => [id, `in the build profile "${profile.name}"`] as const)),
-  ];
-  for (const [id, how] of named) {
-    if (id === null || findScene(scenes, id) !== undefined) continue;
-    errors.push(`${PROJECT_FILE_NAME} names the scene ${id} ${how}, which is not in the project.`);
+  const known = new Set(scenes.map(({ id }) => id));
+  errors.push(...missingScene(known, file.startScene, 'as its start scene'));
+  for (const setting of registries.settings.values()) {
+    if (setting.scope !== 'project') continue;
+    errors.push(...setting.missing(settings.get(setting), { scenes: known, read: settings.get }));
   }
-  await project.buildProfile(null).catch((cause: unknown) => errors.push(messageOf(cause)));
 }
 
 /**

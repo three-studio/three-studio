@@ -8,7 +8,7 @@ import * as environmentCore from '@three-studio/environment/core';
 import * as particlesCore from '@three-studio/particles/core';
 import * as physicsCore from '@three-studio/physics/core';
 import * as playerControllerCore from '@three-studio/player-controller/core';
-import { activateBackend, createBackendRegistries } from '@three-studio/project';
+import { activateBackend, createBackendRegistries, gameBuilder } from '@three-studio/project';
 import * as render3dBackend from '@three-studio/render3d/backend';
 import * as render3dCore from '@three-studio/render3d/core';
 import * as scriptingBackend from '@three-studio/scripting/backend';
@@ -46,6 +46,7 @@ process.exitCode = await run(process.argv.slice(2), {
   registries,
   // The player is packed beside this file, once bundled.
   playerRoots: [dirname(fileURLToPath(import.meta.url))],
+  builder: gameBuilder(registries.assetKinds),
   print: (text) => void process.stdout.write(`${text}\n`),
   say: (text) => void process.stderr.write(`${text}\n`),
 });

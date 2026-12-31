@@ -383,7 +383,7 @@ describe('the layers keep the kernel order', () => {
         // The app's own files, and the paths a window names.
         ...['MissingFileError', 'PathEscapeError', 'atomicWrite', 'isNotFound', 'resolveInside'],
         // Whether a folder still holds the build an export wrote there: of a build, with no project at hand.
-        ...['BuildVerification', 'verifyBuild'],
+        ...['BuildVerification', 'gameBuilder', 'verifyBuild'],
         // What a game holds, in parts, and what whoever delivers one works with.
         ...['GameAsset', 'GameBundle', 'GameContent', 'GameContents', 'GamePlaces', 'GameScene', 'GameSource', 'SideFile'],
         ...['GameChoice', 'SavedGame', 'SavedScene'],

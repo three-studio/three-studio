@@ -21,7 +21,8 @@ export { imageFormatOf, processTexture } from './images/textureProcessing';
 export { atomicWrite } from './atomicWrite';
 export { MissingFileError, PathEscapeError, isNotFound, resolveInside } from './paths';
 
-// Whether a folder still holds the build an export wrote there.
+// What a command line builds a game with, and whether a folder still holds the build written there.
+export { gameBuilder } from './build/builder';
 export { verifyBuild, type BuildVerification } from './build/buildFiles';
 
 // What a game holds, and what whoever delivers one works with: the player, what a module built, a page to add a tag to.

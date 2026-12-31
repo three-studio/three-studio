@@ -7,7 +7,7 @@ import { stringAt } from '../launch/cdp';
 import { serveFolder } from '../launch/serve';
 import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/results';
 import { type ScenarioContext, finished, prepared } from './context';
-import { exportProject } from './export';
+import { buildGame } from './build';
 import { folderBytes, measureBuild, oneWindow, slowFirstFrame, warmFiles } from './readings';
 
 /*
@@ -91,8 +91,8 @@ export async function playerScenario(context: ScenarioContext): Promise<Scenario
     'S7',
     async (folder) => {
       const subject = { out: join(folder, 'export'), body: join(folder, 'export-body') };
-      await exportProject(context.repo, await writeRenderProject(folder), subject.out);
-      await exportProject(context.repo, await writeBodyProject(folder), subject.body);
+      await buildGame(context.repo, await writeRenderProject(folder), subject.out);
+      await buildGame(context.repo, await writeBodyProject(folder), subject.body);
       return subject;
     },
     decodeSubject,

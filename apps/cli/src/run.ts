@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { ENGINE_VERSION } from '@three-studio/core';
 import { build } from './build';
 import { check } from './check';
-import { messageOf, told, type Terminal } from './terminal';
+import { messageOf, told, type GameBuilder, type Terminal } from './terminal';
 import { verify } from './verify';
 
 const USAGE = `Usage: three-studio-cli <command>
@@ -78,7 +78,7 @@ function commandOf(args: readonly string[], terminal: Terminal): () => Promise<b
     case 'build': {
       const project = given(target, 'build takes the folder of a project.');
       const folder = given(out, 'build takes --out, the folder to write the build into.');
-      return () => build(terminal, project, folder, profile ?? null);
+      return async () => build(terminal, builderOf(terminal), project, folder, profile ?? null);
     }
     case 'check': {
       const project = alone('check takes the folder of a project.');
@@ -86,11 +86,16 @@ function commandOf(args: readonly string[], terminal: Terminal): () => Promise<b
     }
     case 'verify': {
       const folder = alone('verify takes the folder of a build.');
-      return () => verify(terminal, folder);
+      return async () => verify(terminal, builderOf(terminal), folder);
     }
     default:
       throw new Error(`"${name}" is not a command.`);
   }
+}
+
+function builderOf({ builder }: Terminal): GameBuilder {
+  if (builder === null) throw new Error('This command line builds no game: the module that does is not in it.');
+  return builder;
 }
 
 /**

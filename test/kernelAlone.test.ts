@@ -190,7 +190,7 @@ describe('a project made with every module, in the hands of the kernel alone', (
     const printed: string[] = [];
     const print = (text: string): void => void printed.push(text);
 
-    expect(await run(['check', project.path], { registries: kernel, playerRoots: [], print, say: print })).toBe(0);
+    expect(await run(['check', project.path], { registries: kernel, playerRoots: [], builder: null, print, say: print })).toBe(0);
     const wanted = holders.map(([file, contents]) => `${file} uses ${unknownIn(contents).join(', ')}`).sort();
     const words = 'which this version does not know: nothing of it is checked.';
     expect(printed.slice(0, -1).sort()).toEqual(wanted.map((said) => `Warning: ${said}, ${words}`));

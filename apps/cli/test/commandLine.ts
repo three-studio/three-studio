@@ -12,7 +12,7 @@ import {
   type AssetId,
   type ComponentDoc,
 } from '@three-studio/core';
-import { createProject, type BackendRegistries } from '@three-studio/project';
+import { createProject, gameBuilder, type BackendRegistries } from '@three-studio/project';
 import { run } from '../src/run';
 import { builtInRegistries } from './registries';
 
@@ -57,6 +57,7 @@ export async function commandLine(registries: BackendRegistries = builtInRegistr
     const status = await run(args, {
       registries,
       playerRoots,
+      builder: gameBuilder(registries.assetKinds),
       print: (text) => void printed.push(text),
       say: (text) => void said.push(text),
     });

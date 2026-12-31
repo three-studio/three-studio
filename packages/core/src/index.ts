@@ -69,6 +69,7 @@ export {
   decodeProjectSummary,
   decodeSceneEntry,
   findScene,
+  missingScene,
   normalizeBasePath,
   resolveScene,
   sceneName,
@@ -305,7 +306,7 @@ export { createCoreRegistries } from './registries';
 export { activateCore } from './activate';
 export type { CoreRegistries } from './registries';
 export { defineSetting } from './settings/setting';
-export type { Setting, SettingScope } from './settings/setting';
+export type { NamedByProject, Setting, SettingScope } from './settings/setting';
 export { decodeProjectSettings, decodeSettingsJson, noOverrides, readSettings, withSetting, writeSettings } from './settings/values';
 export type { SettingsJson, SettingsValues } from './settings/values';
 export {
@@ -316,6 +317,7 @@ export {
 } from './settings/categories';
 export {
   DEFAULT_BUILD_PROFILE_ID,
+  missingProfile,
   buildActiveProfile,
   buildProfiles,
   fixedStepOf,

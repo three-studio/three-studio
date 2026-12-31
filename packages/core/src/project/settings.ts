@@ -3,7 +3,7 @@ import { fixedId } from '../ids';
 import { PROJECT_CATEGORY, RENDERING_CATEGORY } from '../settings/categories';
 import { defineSetting, type Setting } from '../settings/setting';
 import type { FieldValue, SchemaField } from '../fieldSchema';
-import { basePathProblem } from './schema';
+import { basePathProblem, missingScene } from './schema';
 
 /*
  * The project's settings the runtime reads: what a build, a device and Play
@@ -15,6 +15,14 @@ import { basePathProblem } from './schema';
 
 /** A scene, by id: an item of a list of scenes. A scene is no field kind. */
 const sceneIdField = { type: 'custom', label: 'Scene', default: null, decode: checked(checks.sceneId) } as const satisfies SchemaField;
+
+/** A scene is no field kind: its row is the Project page's drawer. */
+const loadingSceneField = {
+  type: 'custom',
+  label: 'Loading scene',
+  default: null,
+  decode: checked(nullable(checks.sceneId)),
+} as const satisfies SchemaField;
 
 /**
  * Shown while another scene loads, by id; `null` swaps straight over.
@@ -30,8 +38,8 @@ export const scenesLoading = defineSetting({
   category: PROJECT_CATEGORY,
   section: 'Scenes',
   hint: 'Shown while another scene loads. It loads first, and the target loads behind it.',
-  // A scene is no field kind: its row is the Project page's drawer.
-  field: { type: 'custom', label: 'Loading scene', default: null, decode: checked(nullable(checks.sceneId)) },
+  field: loadingSceneField,
+  missing: (id, { scenes }) => (id === null ? [] : missingScene(scenes, id, 'as its loading scene')),
 });
 
 /**
@@ -52,6 +60,7 @@ export const scenesPersistent = defineSetting({
   section: 'Scenes',
   hint: 'Loaded beside every scene, in this order, and started before the first one. A switch keeps them.',
   field: { type: 'list', label: 'Persistent scenes', item: sceneIdField, default: [] },
+  missing: (ids, { scenes }) => ids.flatMap((id) => missingScene(scenes, id, 'as a persistent scene')),
 });
 
 /**
@@ -201,6 +210,19 @@ function buildProfilesProblem(profiles: readonly BuildProfile[]): string | null 
   return null;
 }
 
+/**
+ * What to say of a profile's id that names none, and nothing of one that does.
+ *
+ * With those there are: an id is the author's own text, and the list is what
+ * tells a mistyped one from a profile deleted in another window, which an
+ * active profile can go on naming.
+ */
+export function missingProfile(profiles: readonly BuildProfile[], id: string): readonly string[] {
+  if (profiles.some((profile) => profile.id === id)) return [];
+  const known = profiles.map((each) => `${each.id} ("${each.name}")`).join(', ');
+  return [`No build profile "${id}". This project has ${known}.`];
+}
+
 /** The project's build profiles, edited and built in Package…: no row of Project Settings. */
 export const buildProfiles = defineSetting({
   id: fixedId('setting', 'project-build.profiles'),
@@ -216,6 +238,8 @@ export const buildProfiles = defineSetting({
     ],
   },
   problem: buildProfilesProblem,
+  missing: (profiles, { scenes }) =>
+    profiles.flatMap(({ name, scenes: shipped }) => shipped.flatMap((id) => missingScene(scenes, id, `in the build profile "${name}"`))),
 });
 
 /** The profile Package… opens on and an export runs. */
@@ -224,6 +248,7 @@ export const buildActiveProfile = defineSetting({
   scope: 'project',
   category: PROJECT_CATEGORY,
   field: { type: 'string', label: 'Active profile', shown: false, default: DEFAULT_BUILD_PROFILE_ID },
+  missing: (id, { read }) => missingProfile(read(buildProfiles), id),
 });
 
 /** The project settings the kernel registers, in the order their pages show them. */

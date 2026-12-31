@@ -30,7 +30,7 @@ import { animationFrames, waitFrames } from '../page/frames';
 import { type MetricSpec, metricsOf, type ScenarioResult } from '../report/results';
 import { longestInside } from '../report/stats';
 import { type ScenarioContext, finished, prepared } from './context';
-import { exportProject } from './export';
+import { buildGame } from './build';
 import {
   MISSED_START,
   captureView,
@@ -263,7 +263,7 @@ async function prepareRecipe(context: ScenarioContext, recipe: Recipe, folder: s
   await measureEditor(context, recipe, project, entityId, `S1-${recipe.name}-warmup`);
   const model = (await (await openProject(projectHost(), project)).listAssets()).manifest.assets.find((asset) => asset.kind === 'model');
   const out = join(folder, 'export');
-  await exportProject(context.repo, project, out);
+  await buildGame(context.repo, project, out);
   // Read where the disk is fullest: the model, its copy if it has one, the
   // export beside them, and the harness's application data. The run's own
   // folder, not the volume's free space: with the system swapping, that moved
