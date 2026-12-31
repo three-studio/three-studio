@@ -137,7 +137,7 @@ export interface AssetsService {
    * Maps asset ids onto the custom protocol the main process serves, reading
    * the manifest as it is when asked, so it stays right as assets are imported.
    *
-   * The editor's half of the runtime's `AssetResolver`; an exported web build
+   * The editor's half of the runtime's `AssetResolver`; a web build
    * supplies a different one that points at files inside the bundle, and the
    * runtime never has to know which it got.
    */

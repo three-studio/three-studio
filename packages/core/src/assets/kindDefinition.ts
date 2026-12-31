@@ -28,7 +28,7 @@ export interface AssetKindDefinition<S = AssetSettings, D = unknown, R = unknown
   readonly version: number;
   /** 'Physics material': a row's Type, a dialog's format. */
   readonly label: string;
-  /** 'Physics materials': a filter, a line of the export's report. */
+  /** 'Physics materials': a filter, a line of the build's report. */
   readonly plural: string;
   /** Where it stands among the kinds, lowest first, in tens: those filters, that report, what `check` reads. */
   readonly order: number;

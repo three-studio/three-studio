@@ -1,15 +1,15 @@
 import { formatBytes, type CoreRegistries } from '@three-studio/core';
-import type { BuildSize, ExportResult } from './result';
+import type { BuildResult, BuildSize } from './result';
 
 /**
- * The report of an export, in the editor's toast and on the command line: where
+ * The report of a build, in the editor's toast and on the command line: where
  * the megabytes went, then the modules of the player it carries, each with what
  * asked for it — which is what to take out of a game that weighs too much.
  *
  * Both draw it in a monospace face with whitespace preserved, so padding is what
  * makes these tables.
  */
-export function buildReport(kinds: CoreRegistries['assetKinds'], { size, modules }: Pick<ExportResult, 'size' | 'modules'>): string {
+export function buildReport(kinds: CoreRegistries['assetKinds'], { size, modules }: Pick<BuildResult, 'size' | 'modules'>): string {
   const ids = Math.max(0, ...modules.map(({ id }) => id.length));
   const asked = modules.map(({ id, because }) => `${id.padEnd(ids)}  ${because}`);
   return [sizeTable(kinds, size), ...(asked.length > 0 ? ['', ...asked] : [])].join('\n');

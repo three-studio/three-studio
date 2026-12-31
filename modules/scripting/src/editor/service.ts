@@ -57,7 +57,7 @@ export const scriptsService = defineWindowService<ScriptsService>({
      * simply had no effect.
      */
     const refused = (errors: readonly string[]): false => {
-      for (const error of errors) console.error(`[script build] ${error}`);
+      for (const error of errors) console.error(`[scripts] ${error}`);
       loadedCode = null;
       set({ bundle: null, errors, revision: get().revision + 1 });
       return false;
@@ -85,7 +85,7 @@ export const scriptsService = defineWindowService<ScriptsService>({
         const bundle = await loadScriptBundle(url);
         loadedCode = code;
 
-        for (const warning of warnings) console.warn(`[script build] ${warning}`);
+        for (const warning of warnings) console.warn(`[scripts] ${warning}`);
         set({ bundle, errors: [], revision: get().revision + 1 });
         return true;
       } catch (cause) {

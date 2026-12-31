@@ -1,6 +1,6 @@
 # @three-studio/devices
 
-A game of [Three Studio](https://github.com/three-studio/three-studio) on a phone, before it is exported. The editor's
+A game of [Three Studio](https://github.com/three-studio/three-studio) on a phone, before it is built. The editor's
 window launches what is on screen, unsaved edits included; a server where the project is open gives it to every device on
 the same network that opens its link; and each device reports back: its log, its frame rate, a screenshot.
 
@@ -29,7 +29,7 @@ What opens the project, in Node, takes `/core` and `/backend` the same way: the 
 
 Nothing listens before a window asks. The server then answers on every interface of the computer, under a link whose
 first segment is a secret kept with the app's own data. It serves the prebuilt player, and adds to its page the device
-client, `dist/client.js`: a script no entry gives, and no export carries.
+client, `dist/client.js`: a script no entry gives, and no build carries.
 
 | Entry | For | Beside `@three-studio/core` |
 | --- | --- | --- |

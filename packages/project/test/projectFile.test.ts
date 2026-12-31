@@ -55,7 +55,7 @@ describe('a project file', () => {
     const refusal = readProject(root);
     await expect(refusal).rejects.toBeInstanceOf(ProjectError);
     await expect(refusal).rejects.toThrow(
-      `${file}\nversion: written in format ${PROJECT_FORMAT_VERSION - 1}; this build reads format ${PROJECT_FORMAT_VERSION} and does not convert it`,
+      `${file}\nversion: written in format ${PROJECT_FORMAT_VERSION - 1}; this version reads format ${PROJECT_FORMAT_VERSION} and does not convert it`,
     );
   });
 
@@ -89,7 +89,7 @@ describe('a project file', () => {
     });
 
     await expect(readProject(root)).rejects.toThrow(
-      [file, 'engineVersion: expected a string, found 6', 'scenes: is no field this build reads'].join('\n'),
+      [file, 'engineVersion: expected a string, found 6', 'scenes: is no field this version reads'].join('\n'),
     );
   });
 

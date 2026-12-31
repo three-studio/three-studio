@@ -62,7 +62,7 @@ describe('a build plan', () => {
     );
   });
 
-  it('refuses a file outside the names the export owns', () => {
+  it('refuses a file outside the names the build owns', () => {
     // A step planning there has a bug, and the author's files are out there.
     const plan = new BuildPlan(roots);
     expect(() => plan.addBytes('README.md', '# Mine', { kind: 'page' })).toThrow(/outside the names/);

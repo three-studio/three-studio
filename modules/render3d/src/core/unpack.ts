@@ -21,7 +21,7 @@ import { modelType } from './model';
  * reason: the parts stop being a single object, which is the entire point. What
  * makes it cheap is that nothing new is invented — the pieces are ordinary
  * entities carrying ordinary `model` components, so the gizmo, the hierarchy,
- * the inspector, undo, prefabs and the web export all work on them already.
+ * the inspector, undo, prefabs and the web build all work on them already.
  */
 
 /** One node of a loaded model, as taking the model apart needs to see it. */

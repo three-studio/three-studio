@@ -26,7 +26,7 @@ import { modelShape } from '@three-studio/render3d/runtime';
  * — a link that is sometimes live is the thing nobody can reason about later.
  * What makes it cheap is that the pieces are ordinary entities carrying ordinary
  * `model` components: the gizmo, the hierarchy, undo, prefabs, the play-mode
- * snapshot and the web export all already work on them.
+ * snapshot and the web build all already work on them.
  */
 
 /** Past this many nodes it is worth saying how many before writing them. */

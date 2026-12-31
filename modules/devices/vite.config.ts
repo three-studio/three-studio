@@ -5,7 +5,7 @@ import { workspaceAliases } from '../../workspace-aliases';
  * The device client, the module's `player` part, built by the module.
  *
  * Beside the module's other parts, never in the player's folder: that one is
- * what an export copies, and a game someone publishes must not carry a script
+ * what a build copies, and a game someone publishes must not carry a script
  * that reports to an editor. The device server adds this one to the pages it
  * serves, in memory.
  *

@@ -60,11 +60,11 @@ describe('a document’s file', () => {
   it('is refused at another version in one line, and at the path of a field missing or unknown', () => {
     const read = (text: string) => faults(readDocument(registries, samples.tuningKind, text, createAssetId()));
     expect(read(JSON.stringify({ version: 7, tuning: { gain: 'none' } }))).toEqual([
-      'version: written in format 7; this build reads format 1 and does not convert it',
+      'version: written in format 7; this version reads format 1 and does not convert it',
     ]);
     expect(read(JSON.stringify({ version: 1, tuning: { ...slow, gain: undefined, size: 3 } }))).toEqual([
       'tuning.gain: is missing',
-      'tuning.size: is no field this build reads',
+      'tuning.size: is no field this version reads',
     ]);
     expect(read(JSON.stringify({ version: 1 }))).toEqual(['tuning: is missing']);
     expect(read('{ not json')[0]).toContain('is not JSON');

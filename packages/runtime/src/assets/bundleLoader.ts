@@ -41,7 +41,7 @@ export async function loadBundles(
   const load = async (kind: AssetKindId, path: string): Promise<void> => {
     const name = registries.assetKinds.get(kind)?.label ?? kind;
     const loader = registries.bundleLoaders.get(kind);
-    if (loader === undefined) throw new Error(`No module of this game loads its ${name} bundle: export it again.`);
+    if (loader === undefined) throw new Error(`No module of this game loads its ${name} bundle: build it again.`);
     try {
       bundles.set(loader.id, await loader.load(at(path)));
     } catch (cause) {

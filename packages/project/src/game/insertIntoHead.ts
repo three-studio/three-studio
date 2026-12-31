@@ -1,6 +1,6 @@
 /**
- * The page with `tag` first in its `<head>`, or `null` when it has none: an
- * export's `<base>`, or a script whoever serves a game adds to its page. First,
+ * The page with `tag` first in its `<head>`, or `null` when it has none: a
+ * build's `<base>`, or a script whoever serves a game adds to its page. First,
  * because a `<base>` governs only the URLs after it, and a classic script there
  * runs before anything the page goes on to load.
  */

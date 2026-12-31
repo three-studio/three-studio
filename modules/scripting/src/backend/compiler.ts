@@ -11,8 +11,8 @@ import { writeScriptTsconfig } from './config';
  *
  * The bundle cannot import the real runtime — that would pull a second copy of
  * three.js into it. Instead the host publishes a tiny surface on a global, and
- * this shim re-exports it. One mechanism, identical in the editor and in an
- * exported build; no import map to keep in sync.
+ * this shim re-exports it. One mechanism, identical in the editor and in a
+ * build; no import map to keep in sync.
  */
 const SHIM_SOURCE = `const api = globalThis.__STUDIO_SCRIPT_API__;
 if (!api) throw new Error('The studio script API is not available on this page.');
@@ -128,10 +128,10 @@ async function loadEsbuild(): Promise<typeof import('esbuild')> {
  *
  * - `play`: Play and a device launch, on the author's machine. An inline source
  *   map, so a stack trace and a breakpoint land in the author's TypeScript.
- * - `export`: a build that strangers download. No source map: an inline one
+ * - `build`: a game that strangers download. No source map: an inline one
  *   carried every script's source, comments and all, into the published bundle.
  */
-export type ScriptBuildPurpose = 'play' | 'export';
+export type ScriptBuildPurpose = 'play' | 'build';
 
 /**
  * Compiles a project's scripts into one file, from what is on disk, on every

@@ -193,7 +193,7 @@ describe('each recipe at a reduced size, opened by the app', () => {
     const manifest = await scanAssets(registries, path);
     expect(manifest.assets.filter((asset) => asset.kind === 'texture')).toHaveLength(30);
     expect(manifest.folders).toEqual(expect.arrayContaining(['textures/pack-00', 'textures/pack-01', 'textures/pack-02']));
-    // An export of it carries every asset, not the starter scene's none.
+    // A build of it carries every asset, not the starter scene's none.
     const { project, scenes } = await (await openProject(projectHost(), path)).load(null);
     // Shown in a second window: a window of its own shows a scene of its own.
     expect(scenes.map((scene) => scene.name)).toContain(SECOND_SCENE);

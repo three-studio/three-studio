@@ -5,7 +5,7 @@ import { walkFiles } from '../folder/walk';
 import type { BuildPlan } from './buildPlan';
 import { escapeAttribute, setTitle } from './page';
 
-/** The player an export ships from: its folder, and what each of its modules is. */
+/** The player a build ships from: its folder, and what each of its modules is. */
 export interface Player {
   readonly folder: string;
   readonly modules: readonly PlayerModule[];
@@ -24,13 +24,13 @@ export interface Page {
  * The prebuilt player: every file of its folder but those of the modules the
  * build does without, with what this build is written into the page.
  *
- * The player arrives as a directory, so the exporter never names its files one
+ * The player arrives as a directory, so the build never names its files one
  * by one — they are a walk of the folder. A walk is right *here* where it was
  * wrong over the output folder: this one holds the player and nothing else, the
  * output folder holds whatever the author keeps beside the build.
  *
  * The page is planned from the pristine one every time, which is what makes the
- * base removable: re-exporting with the field cleared leaves no tag behind from
+ * base removable: building again with the field cleared leaves no tag behind from
  * the last one.
  */
 export async function planPlayer(
@@ -46,7 +46,7 @@ export async function planPlayer(
 
   for (const file of await walkFiles(folder)) {
     if (listed.has(file.path) && !kept.has(file.path)) continue;
-    // What the player says of its modules is the export's to read. And a
+    // What the player says of its modules is the build's to read. And a
     // `.DS_Store` a Finder window left beside it is not part of the player:
     // nothing Vite emits starts with a dot.
     if (file.path === PLAYER_MODULES || file.path.split('/').some((segment) => segment.startsWith('.'))) continue;

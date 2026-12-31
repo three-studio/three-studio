@@ -14,7 +14,7 @@ import { sampledRegistries } from './registries';
 /*
  * The edit view and Play project the same document, and this is what says so.
  *
- * Three modes read one `SceneDoc` — the edit view, Play, and an exported build
+ * Three modes read one `SceneDoc` — the edit view, Play, and a build
  * — and until this file nothing compared any two of them. That is how a project
  * asking for 4096 shadow maps got 4096 in the viewport, 2048 the moment Play was
  * pressed, and 2048 in the build: three answers, no test that could hold them up
@@ -32,7 +32,7 @@ import { sampledRegistries } from './registries';
  *   naming it. A type cannot be skipped the way a test can.
  * - *Timing.* A file or an image arrives whenever it arrives; both sides are
  *   awaited, so this compares two settled scenes, not two races.
- * - *The exported build.* It runs no world here. `packages/project/test/gameFromFiles.test.ts`
+ * - *The build.* It runs no world here. `packages/project/test/gameFromFiles.test.ts`
  *   covers the half that can be checked without a browser: that `build.json`
  *   carries `rendering` at all, so the player has the same numbers to read.
  *

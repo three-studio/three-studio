@@ -9,7 +9,7 @@ import type { PlayState } from '../services/play';
  *
  * The policy lives in the editor and not beside `StudioTime`, because it *is*
  * an editor policy. The runtime owns a clock; what a transport button means is
- * not its business, and the exported player has no transport at all.
+ * not its business, and a build's player has no transport at all.
  */
 
 /**

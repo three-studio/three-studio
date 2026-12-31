@@ -1,7 +1,7 @@
 # @three-studio/cli
 
 Builds a project of [Three Studio](https://github.com/three-studio/three-studio) for the web from a terminal or a CI:
-the same files the editor exports, byte for byte, with no window and no Electron.
+the same files the editor builds, byte for byte, with no window and no Electron.
 
 ```bash
 npx @three-studio/cli build . --out dist

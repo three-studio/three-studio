@@ -179,7 +179,7 @@ describe('the component types a scene may come to hold', () => {
 });
 
 describe('component types this editor does not know', () => {
-  it('names them, so an export can say what it could not follow', () => {
+  it('names them, so a build can say what it could not follow', () => {
     const scene = sceneWith([createEntity('Lamp', [])]);
     // A type no module here defines has no place in a document: it is the file's
     // own table, kept as found, so the scene is read from a file that has one.
@@ -197,7 +197,7 @@ describe('component types this editor does not know', () => {
 
 describe('naming a scene', () => {
   it('reduces a path to what a script says', () => {
-    // Paths do not survive an export — a build files every scene under its own
+    // Paths do not survive a build — a build files every scene under its own
     // id — so a script naming one would work in the editor and break in a
     // build. The name is what both ends agree on, through the manifest's alias
     // table.

@@ -26,7 +26,7 @@ const titleOf = async (out: string): Promise<string> => {
 const web = assertDefined(buildProfiles.default[0], 'the default profile');
 
 describe('build', () => {
-  it('exports the active profile into the folder it is given, and prints what is in it, and nothing else', async () => {
+  it('builds the active profile into the folder it is given, and prints what is in it, and nothing else', async () => {
     const { registries, run, project, out, at, idOf, place } = await buildingCommandLine();
     samplesCore.activate(registries);
     await write(at('assets/textures/brick.png'), 'x');
@@ -70,7 +70,7 @@ describe('build', () => {
     expect(printed.join().split('\n').slice(-2)).toEqual(['', 'sparks  a scene or a prefab holds a sample.beacon']);
   });
 
-  it('exports the profile it is given the id of', async () => {
+  it('builds the profile it is given the id of', async () => {
     const { run, project, out } = await buildingCommandLine();
     await project.setSettings({ [buildProfiles.id]: [web, { ...web, id: 'itch', name: 'Itch page', title: 'On itch' }] });
 
@@ -100,7 +100,7 @@ describe('build', () => {
       'Warning: assets/textures/brick.png had no sidecar and was given a new id: commit its .meta.json.',
       'Warning: Asset tuning-gone is referenced by a scene but is not in the project.',
     ]);
-    // The scene first, since it can be why the export then refuses.
+    // The scene first, since it can be why the build then refuses.
     expect(said.indexOf(assertDefined(warnings[0], 'the scene'))).toBeLessThan(said.indexOf('Locating the player'));
 
     // It has one now, for a commit to take.

@@ -93,7 +93,7 @@ export interface ProjectFile {
    * How the project behaves, as against what is in it: the values of its
    * registered project settings that differ from their default, by id. Read
    * with the registries (`readSettings`) wherever they are — the main process
-   * at open, an export, the player, each window —, so that an id no part of
+   * at open, a build, the player, each window —, so that an id no part of
    * this build registers is kept as found, and a value its setting refuses
    * refuses the project.
    */
@@ -158,10 +158,10 @@ export function resolveScene(
  * The one way a name is derived, and since the list of scenes is the directory
  * it is now the only way a scene has a name at all.
  *
- * Names rather than paths, because a path does not survive an export: a build
+ * Names rather than paths, because a path does not survive a build: a build
  * files every scene under its own id and carries the names beside them as an
  * alias table. A script saying `load('Level2')` has to mean the same thing in
- * the editor and in an exported game, and a path cannot. Unity addresses scenes
+ * the editor and in a built game, and a path cannot. Unity addresses scenes
  * the same way, and for the same reason.
  */
 export function sceneName(path: string): string {

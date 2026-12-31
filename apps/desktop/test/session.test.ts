@@ -7,7 +7,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createSession, type Session } from '../src/main/session';
 import { builtInRegistries } from './registries';
 
-/** What every project a session opens is given: these open none that exports. */
+/** What every project a session opens is given: these open none to build. */
 const host: ProjectHost = { registries: builtInRegistries(), onAssetsChanged: () => undefined };
 
 /*

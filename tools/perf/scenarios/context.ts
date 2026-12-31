@@ -5,7 +5,7 @@ import type { ScenarioResult } from '../report/results';
 /** What a scenario is handed by `run.ts`. */
 export interface ScenarioContext {
   readonly repo: string;
-  /** The run's folder: projects, application data, logs and exports go inside it. */
+  /** The run's folder: projects, application data, logs and builds go inside it. */
   readonly runDir: string;
   /** Measured launches per scenario: `PERF_LAUNCHES`, three unless it says otherwise. */
   readonly launches: number;

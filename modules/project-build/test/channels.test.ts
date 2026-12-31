@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { PROJECT_FILE_NAME, assertDefined } from '@three-studio/core';
 import { callHost, createStudioBridge, listenHost, type HostHandle, type StudioBridge } from '@three-studio/host-api';
 import { buildActiveProfile, buildProfiles, type BuildProfile } from '@three-studio/project-build/core';
-import { BUILD_CHANNELS, BUILD_EVENTS, decodeExportResult, type ExportProgress } from '@three-studio/project-build/host-api';
+import { BUILD_CHANNELS, BUILD_EVENTS, decodeBuildResult, type BuildProgress } from '@three-studio/project-build/host-api';
 import { describe, expect, it, vi } from 'vitest';
 import { createAppData } from '../../../apps/desktop/src/main/appData';
 import { createAppSettings } from '../../../apps/desktop/src/main/appSettings';
@@ -86,7 +86,7 @@ async function desk() {
         smoke: false,
       },
     );
-    const heard: ExportProgress[] = [];
+    const heard: BuildProgress[] = [];
     listenHost(bridge, BUILD_EVENTS.progress, (progress) => heard.push(progress));
     return { bridge, heard, close: () => void (closed = true) };
   };
@@ -124,12 +124,12 @@ describe('a build', () => {
   it('runs the profile the file calls active, and says which has no folder', async () => {
     const { project, userData, pickFolder, openWindow } = await desk();
     const { bridge } = openWindow();
-    await expect(callHost(bridge, BUILD_CHANNELS.run)).rejects.toThrow('"Web" has no output folder. Choose one in Package.');
+    await expect(callHost(bridge, BUILD_CHANNELS.run)).rejects.toThrow('"Web" has no output folder. Choose one in File ▸ Build….');
 
     pickFolder.mockResolvedValue(join(userData, 'web'));
     await callHost(bridge, BUILD_CHANNELS.chooseFolder, 'web');
     await project.setSettings({ [buildProfiles.id]: [WEB, ITCH], [buildActiveProfile.id]: 'itch' });
-    await expect(callHost(bridge, BUILD_CHANNELS.run)).rejects.toThrow('"Itch" has no output folder. Choose one in Package.');
+    await expect(callHost(bridge, BUILD_CHANNELS.run)).rejects.toThrow('"Itch" has no output folder. Choose one in File ▸ Build….');
 
     pickFolder.mockResolvedValue(join(userData, 'itch'));
     await callHost(bridge, BUILD_CHANNELS.chooseFolder, 'itch');
@@ -146,9 +146,9 @@ describe('a build', () => {
       modules: [{ id: 'sparks', because: 'a scene or a prefab holds a spark' }],
       warnings: [],
     };
-    expect(decodeExportResult(structuredClone(answer))).toEqual({ ok: true, value: answer });
+    expect(decodeBuildResult(structuredClone(answer))).toEqual({ ok: true, value: answer });
     const { assets: _assets, ...size } = answer.size;
-    const refused = decodeExportResult({ ...answer, size });
+    const refused = decodeBuildResult({ ...answer, size });
     expect(refused.ok ? [] : refused.diagnostics.map(({ path, message }) => `${path.join('.')}: ${message}`)).toEqual(['size.assets: is missing']);
   });
 });

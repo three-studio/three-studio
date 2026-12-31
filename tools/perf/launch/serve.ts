@@ -6,13 +6,13 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 
 /*
- * A static server over an exported build, on 127.0.0.1, for Chrome to open
+ * A static server over a build, on 127.0.0.1, for Chrome to open
  * it from. Local and unthrottled: the first frame then measures the parse and
  * the load. What a network adds is read from the same folder gzipped, as a
  * host sends it, by a Chrome told to be slow (`slowFirstFrame`).
  */
 
-/** What an exported build holds. A `.wasm` must be `application/wasm`, or it cannot compile while it streams. */
+/** What a build holds. A `.wasm` must be `application/wasm`, or it cannot compile while it streams. */
 const TYPES: ReadonlyMap<string, string> = new Map([
   ['.html', 'text/html; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],

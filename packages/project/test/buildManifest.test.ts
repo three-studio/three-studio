@@ -19,7 +19,7 @@ const registries = builtInRegistries();
 samples.activate(registries);
 
 /*
- * The assembly is what an export and a device launch have in common: two
+ * The assembly is what a build and a device launch have in common: two
  * callers deciding what ships, one function deciding what `build.json` says
  * about it. Pinned here without a disk, since nothing it does needs one.
  */
@@ -62,7 +62,7 @@ function contents(overrides: Partial<ManifestContents> = {}): ManifestContents {
 describe('assembling build.json', () => {
   it('writes the same bytes whatever order the project was read in', () => {
     // The tables used to follow the order the scan met the files in, which is
-    // the order the volume lists a folder in: the same project exported on two
+    // the order the volume lists a folder in: the same project built on two
     // machines showed a diff in a build that had not changed.
     const a = { entry: asset(fixedId('asset', 'tex-a'), 'texture', 'assets/textures/a.png'), path: 'textures/a.1.png' };
     const b = { entry: asset(fixedId('asset', 'tex-b'), 'texture', 'assets/textures/b.png'), path: 'textures/b.2.png' };

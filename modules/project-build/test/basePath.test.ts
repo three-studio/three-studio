@@ -2,7 +2,7 @@ import { basePathProblem, normalizeBasePath } from '@three-studio/project-build/
 import { describe, expect, it } from 'vitest';
 
 /*
- * A base URL is one string that decides where every file in an exported build
+ * A base URL is one string that decides where every file in a build
  * is looked for. Getting it slightly wrong — a missing slash — does not produce
  * a slightly wrong build, it produces a folder of 404s, so the two rules that
  * turn what an author types into that string are worth pinning.
@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 describe('normalizeBasePath', () => {
   it('reads "", "." and "./" as the same thing', () => {
     // All three say "relative to the document", which is what the untagged page
-    // already does. Collapsing them keeps the exported page byte for byte what
+    // already does. Collapsing them keeps the built page byte for byte what
     // it was before this field existed.
     for (const raw of ['', '.', './', '   ', ' ./ ']) {
       expect(normalizeBasePath(raw)).toBe('');

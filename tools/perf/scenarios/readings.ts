@@ -134,7 +134,7 @@ export function checkExit(label: string, mode: LaunchMode, exit: EditorExit): vo
   if (exit.gpuProcessCrashes > allowed) throw new Error(`${label}: the GPU process died ${exit.gpuProcessCrashes} times`);
 }
 
-/** Opens an exported build, and answers when the first frame a person sees after Play was drawn, from navigation. */
+/** Opens a build, and answers when the first frame a person sees after Play was drawn, from navigation. */
 async function firstFrameOf(chrome: ChromeInstance, url: string): Promise<number> {
   // In place before the build's first byte: it hears the player announce
   // itself, presses Play, and stamps the first frame after.
@@ -150,7 +150,7 @@ async function firstFrameOf(chrome: ChromeInstance, url: string): Promise<number
  */
 const SLOW_NETWORK = { offline: false, latency: 40, downloadThroughput: 1_250_000, uploadThroughput: 1_250_000 };
 
-/** The first frame of an exported build in a fresh Chrome on a slow line. What it draws and holds, `measureBuild` reads. */
+/** The first frame of a build in a fresh Chrome on a slow line. What it draws and holds, `measureBuild` reads. */
 export async function slowFirstFrame(context: ScenarioContext, url: string, label: string): Promise<number> {
   const chrome = await launchChrome(context.runDir);
   try {
@@ -168,7 +168,7 @@ export async function slowFirstFrame(context: ScenarioContext, url: string, labe
 const BUILD_ALLOCATION_FRAMES = 300;
 
 /**
- * An exported build in a fresh Chrome: the first frame a person sees after
+ * A build in a fresh Chrome: the first frame a person sees after
  * Play, from navigation; the longest task before it; what the game draws and
  * holds; and, when asked, what a frame allocates. Metric names unprefixed: the
  * scenario places them.
@@ -230,7 +230,7 @@ export async function readTwiceAtMost<T>(
 }
 
 /**
- * Reads every file of an export once, so the system holds them in memory
+ * Reads every file of a build once, so the system holds them in memory
  * before the first measured launch. The editor's launches have a warm-up for
  * this; a Chrome launch has none — its fresh profile is the first visit it
  * measures — and without this the first launch of a 331 MB build read the

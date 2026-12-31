@@ -1,6 +1,6 @@
 # The performance harness
 
-Measures what the editor, Play, a device and an exported game cost — time, memory, draw calls — on generated
+Measures what the editor, Play, a device and a built game cost — time, memory, draw calls — on generated
 projects, so that a change can say what it did to them in numbers rather than impressions.
 
 It measures the **production build**: the bundles `electron-builder` packages, run unpackaged by the Electron
@@ -45,7 +45,7 @@ The harness's own tests — the generators, the statistics, the CDP decoding —
   (`packages/editor/src/devtools.ts`) and the harness's (`page/globals.ts`), and run with `toString()` through
   `Runtime.evaluate`. Each is whole in itself: no import but types, nothing from its module's scope.
   `test/pageFunctions.test.ts` holds every one to that.
-- **Chrome** (`launch/chrome.ts`), for exported builds: `open -g -n` on a fresh profile in the run's folder, so
+- **Chrome** (`launch/chrome.ts`), for builds: `open -g -n` on a fresh profile in the run's folder, so
   every launch is a first visit behind the person's work; served from `127.0.0.1` (`launch/serve.ts`). What a network
   adds is read apart, in launches of their own: the same folder gzipped, on a Chrome held to 10 Mbit/s and 40 ms
   (`slowFirstFrame`).
@@ -59,7 +59,7 @@ layout from `createProject`, sidecars and asset ids from its first look at `asse
 | Recipe | What | Written in |
 |---|---|---|
 | `render` | September's scene: 3 000 props on a 60 × 50 grid (6 shapes × 6 colours, 36 batches), a ground, a shadowed sun, 90 × 90 water, a main camera, the analytic sky; 3 005 entities, 5.4 MB | 0.1 s |
-| `body` | the `render` scene and one box that falls: the game that needs physics, exported beside `render`'s | 0.1 s |
+| `body` | the `render` scene and one box that falls: the game that needs physics, built beside `render`'s | 0.1 s |
 | `large` | 1 000 groups of 9 low-poly children on a 40 × 25 grid, a ground, a sun, a camera; 10 003 entities, 17 MB | 0.3 s |
 | `assets` | the starter scene, a second empty one for a second window, and 3 000 16 × 16 PNGs of distinct colours, in 30 folders, every one shipped by its build profile; beside it `big.png`, 8192², which each launch imports at the default Max size | 4 s |
 | `geometry` | one GLB, 331 MB: 30 groups × 50 meshes, each its own displaced 71 × 71 grid (float positions, normals and uvs, 16-bit indices), 8 untextured materials; about 15 million triangles; loaded as written | 6 s |
@@ -73,9 +73,9 @@ Times on an M1 Pro. Two recipes depend on the import pipeline, and say so:
 - **`geometry` is loaded as written.** A new model above 2 MB is loaded through a copy whose geometry is
   quantised and meshopt-encoded, a quarter of the size. Right after the scan that makes its sidecar, the
   generator turns `compressGeometry` off, removes the copy, and scans again, which writes the `.none` marker:
-  the editor, Play and the export read the source. A change to those rules fails the generators' test first.
+  the editor, Play and the build read the source. A change to those rules fails the generators' test first.
 - **`textures` keeps the default import**, which is what a user gets: the generator's scan caps its images at
-  2 048, and the editor, Play and the export load that copy.
+  2 048, and the editor, Play and the build load that copy.
 
 ## One module at a time
 

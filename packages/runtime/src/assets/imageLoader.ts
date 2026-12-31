@@ -10,7 +10,7 @@ import { applyTextureSettings } from './importSettings';
  * its format: 36 kB together, where most games ship no such file.
  *
  * DRACO's and KTX2's are not here: their decoders are binaries that have to be
- * served next to the app *and* next to an exported build, which is a build
+ * served next to the app *and* next to every game built, which is a
  * pipeline question rather than a loading one.
  */
 const LIGHT_READERS = {

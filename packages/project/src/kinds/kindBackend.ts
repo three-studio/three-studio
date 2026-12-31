@@ -34,7 +34,7 @@ export interface ProjectRegistries extends CoreRegistries {
  *
  * What `settle` or `copy` throws is said in the log, and takes nothing with it:
  * the settings stay as they were, the source is what is loaded. What `bundle`
- * throws refuses the export or the launch, in its own words: a `BundleRefused`
+ * throws refuses the build or the launch, in its own words: a `BundleRefused`
  * for what the author has to mend.
  */
 export interface AssetKindBackend {
@@ -68,22 +68,22 @@ export interface AssetKindBackend {
    * paths: a project lists a file made in its session after every other, and
    * the next opening lists it by its name. Asked before anything is written.
    *
-   * @param purpose `play` for a device, on the author's own machine; `export`
-   *   for a build that strangers download.
+   * @param purpose `play` for a device, on the author's own machine; `build`
+   *   for a game that strangers download.
    */
-  bundle?(projectPath: string, assets: readonly AssetEntry[], purpose: 'play' | 'export'): Promise<KindBundle | null>;
+  bundle?(projectPath: string, assets: readonly AssetEntry[], purpose: 'play' | 'build'): Promise<KindBundle | null>;
 }
 
 /** The file a kind's assets ship as. */
 export interface KindBundle {
-  /** Its name, no other kind's: served as it is by a launch, named by its content in an export. */
+  /** Its name, no other kind's: served as it is by a launch, named by its content in a build. */
   readonly fileName: string;
   readonly text: string;
-  /** What its author should know of it, each with its place: in the report of an export, and in a check's. */
+  /** What its author should know of it, each with its place: in the report of a build, and in a check's. */
   readonly warnings?: readonly string[];
 }
 
-/** A kind's one file that cannot be made of the files there are: it refuses the export, the launch or the check. */
+/** A kind's one file that cannot be made of the files there are: it refuses the build, the launch or the check. */
 export class BundleRefused extends AssetError {
   /** `faults` is everything wrong with them, each with its place, which a check says one by one. */
   constructor(

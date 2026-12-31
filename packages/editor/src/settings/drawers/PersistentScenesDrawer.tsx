@@ -42,7 +42,7 @@ export function PersistentScenesList({
     <div className="flex flex-col gap-1">
       {listed.map((id, index) => {
         // Kept until removed: a scene deleted in the Finder, or an id written
-        // by hand, is said at the game's start and at an export, not dropped here.
+        // by hand, is said at the game's start and at a build, not dropped here.
         const name = findScene(scenes, id)?.name ?? null;
         const label = name ?? 'Missing scene';
         return (

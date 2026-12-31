@@ -5,7 +5,7 @@ import { particleEmitterSchema } from './schema';
  * A stream of billboarded particles.
  *
  * Written as a schema: its blank component, its decoder and the sprite it
- * names — so the exporter ships it, the loading bar counts it, and deleting it
+ * names — so the build ships it, the loading bar counts it, and deleting it
  * does not claim nothing uses it — all come from `particleEmitterSchema`, and
  * nothing here repeats a field.
  */

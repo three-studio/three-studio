@@ -52,14 +52,14 @@ import {
 } from '@three-studio/core';
 import { openProject, type PlayerModule, type Project } from '@three-studio/project';
 import { buildActiveProfile, buildProfiles, type BuildProfile } from '@three-studio/project-build/core';
-import type { ExportProgress, ExportResult } from '@three-studio/project-build/host-api';
+import type { BuildProgress, BuildResult } from '@three-studio/project-build/host-api';
 import { describe, expect, it } from 'vitest';
 import { createDocument } from '../../../packages/project/src/assets/assetLibraries';
 import { sidecarText } from '../../../packages/project/test/registries';
 import { scanAssets } from '../../../packages/project/test/scan';
 import * as samples from '../../../test/samples/core';
 import * as samplesProject from '../../../test/samples/project';
-import { buildProfileOf, exportBuild } from '../src/backend/buildGame';
+import { buildGame, buildProfileOf } from '../src/backend/buildGame';
 import { BUILD_FILES_NAME, parseBuildFileList, verifyBuild, type BuildFileList } from '../src/backend/folder/buildFiles';
 import { builtInRegistries } from './registries';
 
@@ -68,7 +68,7 @@ samples.activate(registries);
 samplesProject.activate(registries);
 
 /*
- * The export is the one place the editor writes something a stranger runs, so
+ * The build is the one place the editor writes something a stranger runs, so
  * what ends up in the folder is worth pinning: the wrong asset missing is a
  * build that loads and shows nothing.
  */
@@ -102,7 +102,7 @@ async function createPrefab(projectPath: string, prefab: PrefabDoc): Promise<Ass
 
 /** A project with two textures its boxes use, one of them an HDR, an unused one, a signal a beacon plays, and a template to copy. */
 async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: string; templateRoot: string }> {
-  const root = await mkdtemp(join(tmpdir(), 'studio-export-'));
+  const root = await mkdtemp(join(tmpdir(), 'studio-build-'));
   const projectPath = join(root, 'project');
   await mkdir(join(projectPath, SCENES_DIR), { recursive: true });
 
@@ -111,7 +111,7 @@ async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: 
   await writeAsset(projectPath, `${ASSETS_DIR}/textures/sky.hdr`, TEX_SKY, 'texture');
   // An asset of a kind the kernel does not define, with what its file says.
   // Nothing about it is special in the copy loop, and this is what proves it:
-  // the exporter names no kind, and a module's ships as its own do.
+  // the build names no kind, and a module's ships as its own do.
   await writeAsset(projectPath, `${ASSETS_DIR}/signals/beep.signal`, SIGNAL_BEEP, 'sample.signal', { level: 0.5, lines: 12 });
 
   const scene = createEmptyScene();
@@ -122,14 +122,14 @@ async function makeProject(settings: SettingsJson = {}): Promise<{ projectPath: 
 
   const project: ProjectFile = {
     version: PROJECT_FORMAT_VERSION,
-    name: 'Export Test',
+    name: 'Build Test',
     engineVersion: '0.1.0',
     startScene: scene.id,
     settings,
   };
   await writeFile(join(projectPath, PROJECT_FILE_NAME), JSON.stringify(project), 'utf8');
 
-  // Stands in for `apps/player/dist`, which the exporter copies wholesale.
+  // Stands in for `apps/player/dist`, which the build copies wholesale.
   const templateRoot = join(root, 'roots');
   const template = join(templateRoot, 'player');
   await mkdir(join(template, 'player'), { recursive: true });
@@ -188,7 +188,7 @@ async function addProgram(
   if (values !== null) await addToMainScene(projectPath, { ...samples.runnerType.create(), programId, values });
 }
 
-/** The modules of the player the export finds, as its build writes them: what `makeProject` holds asks for none. */
+/** The modules of the player the build finds, as its build writes them: what `makeProject` holds asks for none. */
 const PLAYER: readonly PlayerModule[] = [
   { id: 'trails', needs: [], files: ['player/trails.js', 'player/shared.js'], later: ['player/touch.js'], types: [], kinds: [], members: [] },
   { id: 'sparks', needs: ['trails'], files: ['player/sparks.js', 'player/shared.js'], later: [], types: ['sample.relay'], kinds: [], members: [] },
@@ -207,21 +207,21 @@ const TEMPLATE_HTML = `<!doctype html>
 </html>
 `;
 
-/** The page an export writes with no base: the template, titled after the game. */
-const PAGE = TEMPLATE_HTML.replace('<title>Studio Build</title>', '<title>Export Test</title>');
+/** The page a build writes with no base: the template, titled after the game. */
+const PAGE = TEMPLATE_HTML.replace('<title>Studio Build</title>', '<title>Build Test</title>');
 
 /** The project as an app opens it. */
 const opened = (projectPath: string): Promise<Project> => openProject({ registries, onAssetsChanged: () => undefined }, projectPath);
 
-/** An export of one profile into one folder, of the project just opened. */
-const exportInto = async (
+/** A build of one profile into one folder, of the project just opened. */
+const buildInto = async (
   projectPath: string,
   chosen: BuildProfile,
   outputDir: string,
   playerRoots: readonly string[],
-): Promise<ExportResult> => exportBuild({ registries, playerRoots }, await opened(projectPath), chosen, outputDir, () => undefined);
+): Promise<BuildResult> => buildGame({ registries, playerRoots }, await opened(projectPath), chosen, outputDir, () => undefined);
 
-/** The manifest an export wrote, read as its player reads it. */
+/** The manifest a build wrote, read as its player reads it. */
 const manifestOf = (json: string): BuildManifest => unwrap(decodeBuildManifest(unwrap(decodeJson(json), 'build.json')), 'build.json');
 
 /** The first scene of a manifest, or the one at `index`: a build that lists fewer is the failure itself. */
@@ -245,7 +245,7 @@ function profile(overrides: Partial<BuildProfile> = {}): BuildProfile {
     target: 'web',
     scenes: [],
     includeAllAssets: false,
-    title: 'Export Test',
+    title: 'Build Test',
     basePath: '',
     ...overrides,
   };
@@ -257,22 +257,22 @@ async function openedProject(settings: SettingsJson = {}) {
   await writeFile(join(projectPath, ASSETS_DIR, 'textures', 'dropped.png'), 'x', 'utf8');
   const looked = async () => (await readdir(join(projectPath, ASSETS_DIR, 'textures'))).includes('dropped.png.meta.json');
   const project = await opened(projectPath);
-  const exportWith = (playerRoots: readonly string[]) => (chosen: BuildProfile, outputDir: string, onProgress: (progress: ExportProgress) => void = () => undefined) =>
-    exportBuild({ registries, playerRoots }, project, chosen, outputDir, onProgress);
+  const buildWith = (playerRoots: readonly string[]) => (chosen: BuildProfile, outputDir: string, onProgress: (progress: BuildProgress) => void = () => undefined) =>
+    buildGame({ registries, playerRoots }, project, chosen, outputDir, onProgress);
   return {
     projectPath,
     project,
     looked,
     /** Builds it with the player its host names. */
-    build: exportWith([join(templateRoot, 'nothing-here'), templateRoot]),
+    build: buildWith([join(templateRoot, 'nothing-here'), templateRoot]),
     /** The same, from a host that names a folder with no player. */
-    buildWithNoPlayer: exportWith([join(projectPath, 'nothing-here')]),
+    buildWithNoPlayer: buildWith([join(projectPath, 'nothing-here')]),
   };
 }
 
 /*
- * What a build is comes from `project.json`, whoever asks for it: Package… saves
- * its choice before it exports, and a command line names a profile by its id.
+ * What a build is comes from `project.json`, whoever asks for it: Build… saves
+ * its choice before it builds, and a command line names a profile by its id.
  */
 describe('the profile a build is made of', () => {
   const itch = profile({ id: 'itch', name: 'Itch page' });
@@ -306,9 +306,9 @@ describe('the profile a build is made of', () => {
 
 /*
  * What whoever asks for a build gives is the profile, the folder and somewhere
- * to say how far the export is. The rest is the open project's own.
+ * to say how far the build is. The rest is the open project's own.
  */
-describe('an export of the open project', () => {
+describe('a build of the open project', () => {
   it('builds the profile it is given into the folder it is given, with the player its host named', async () => {
     const { projectPath, build } = await openedProject();
     const outputDir = join(projectPath, '..', 'out-itch');
@@ -335,32 +335,32 @@ describe('an export of the open project', () => {
     expect(await looked()).toBe(true);
   });
 
-  it('refuses a second export into a folder while the first is still writing, and takes it after', async () => {
+  it('refuses a second build into a folder while the first is still writing, and takes it after', async () => {
     const { projectPath, build } = await openedProject();
     const outputDir = join(projectPath, '..', 'out-twice');
-    const exported = () => build(profile(), outputDir);
+    const built = () => build(profile(), outputDir);
 
-    const both = await Promise.allSettled([exported(), exported()]);
+    const both = await Promise.allSettled([built(), built()]);
     expect(both.filter((one) => one.status === 'fulfilled')).toHaveLength(1);
     const reasons = both.flatMap((one) => (one.status === 'rejected' ? [String(one.reason)] : []));
     expect(reasons.join()).toMatch(/already running/);
 
-    await expect(exported()).resolves.toMatchObject({ outputDir });
+    await expect(built()).resolves.toMatchObject({ outputDir });
   });
 });
 
-describe('web export', () => {
+describe('web build', () => {
   it('writes a folder that carries the player, the scene and what it references', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out');
 
-    const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const result = await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     // The player, copied as-is.
     expect(await readdir(outputDir)).toContain('index.html');
     expect(await readdir(join(outputDir, 'player'))).toContain('player.js');
 
-    // Read once, and against the declaration the exporter writes to: an inline
+    // Read once, and against the declaration the build writes to: an inline
     // shape here would be a fourth statement of the same manifest.
     const build = await buildOf(outputDir);
 
@@ -397,7 +397,7 @@ describe('web export', () => {
         .sort(),
     );
 
-    expect(build.title).toBe('Export Test');
+    expect(build.title).toBe('Build Test');
     // Named, not probed for: a static server that answers unknown paths with
     // its index page returns 200 and HTML, so asking it whether the bundle
     // exists cannot be answered. This project has no such file.
@@ -430,7 +430,7 @@ describe('web export', () => {
     await addToMainScene(projectPath, { ...samples.relayType.create(), tuningId: SHARED });
 
     const outputDir = join(projectPath, '..', 'out-manifest');
-    const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const result = await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
     expect(build.formatVersion).toBe(BUILD_FORMAT_VERSION);
@@ -455,7 +455,7 @@ describe('web export', () => {
      * A document holds Maps, and the manifest is written by the encoder for
      * messages, which keeps the order things were built in. The writer for files
      * sorts every key, and would put `assetSettings` first and rewrite every
-     * export's bytes: nothing about the format moved, so no export's does.
+     * build's bytes: nothing about the format moved, so no build's does.
      */
     const { projectPath, templateRoot } = await makeProject();
     const crate = samples.boxEntity('Crate');
@@ -468,7 +468,7 @@ describe('web export', () => {
     await writeFile(scenePath, serializeScene(registries, scene), 'utf8');
 
     const outputDir = join(projectPath, '..', 'out-order');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const text = await readFile(join(outputDir, ...BUILD_LAYOUT.manifest.split('/')), 'utf8');
     const build = manifestOf(text);
@@ -501,7 +501,7 @@ describe('web export', () => {
     await writeFile(scenePath, serializeScene(registries, scene), 'utf8');
     const outputDir = join(projectPath, '..', 'out-refused');
 
-    const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const result = await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const said = result.warnings.join('\n');
     expect(said).toMatch(
@@ -526,7 +526,7 @@ describe('web export', () => {
     await writeFile(scenePath, serializeScene(registries, scene), 'utf8');
     const outputDir = join(projectPath, '..', 'out-tuning');
 
-    const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const result = await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     expect(result.warnings).toEqual([]);
     const build = await buildOf(outputDir);
@@ -537,11 +537,11 @@ describe('web export', () => {
     expect(build.assets[DRONE]).toMatch(/drone/);
   });
 
-  it('renames an asset whose bytes changed, so a re-export is not served stale', async () => {
+  it('renames an asset whose bytes changed, so a rebuild is not served stale', async () => {
     /*
      * The bug this closes was silent and only ever hit people who had already
      * visited the page: the player bundle was hashed by Vite from the start,
-     * the project's own files were not, so a re-exported texture kept its URL
+     * the project's own files were not, so a rebuilt texture kept its URL
      * and the browser went on serving the one it had.
      *
      * The file is rewritten *outside* the editor, which is the case that decides
@@ -554,21 +554,21 @@ describe('web export', () => {
     const outputDir = join(projectPath, '..', 'out-rehash');
     const texture = join(projectPath, ASSETS_DIR, 'textures', 'used.png');
 
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
     const before = await buildOf(outputDir);
 
     await writeFile(texture, 'something else entirely', 'utf8');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
     const after = await buildOf(outputDir);
 
     expect(after.assets?.['tex-used']).not.toBe(before.assets?.['tex-used']);
     // The one that did not change keeps its name, or the hash would be naming
-    // the export rather than the file.
+    // the build rather than the file.
     expect(after.assets?.['tex-sky']).toBe(before.assets?.['tex-sky']);
 
     // And the folder holds one of it, not two. A hashed copy lands beside its
     // predecessor rather than over it, so without taking the old one back a
-    // folder re-exported through a morning of tweaking carries every round.
+    // folder rebuilt through a morning of tweaking carries every round.
     const shipped = await readdir(join(outputDir, 'game', 'assets', 'textures'));
     const usedAfter = assertDefined(after.assets?.['tex-used'], 'the used texture after the edit');
     const usedBefore = assertDefined(before.assets?.['tex-used'], 'the used texture before the edit');
@@ -583,7 +583,7 @@ describe('web export', () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out');
 
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
     expect(build.assetSettings['signal-beep']).toEqual({ kind: 'sample.signal', level: 0.5, lines: 12 });
@@ -608,7 +608,7 @@ describe('web export', () => {
     const { projectPath, templateRoot } = await makeProject(settings);
     const outputDir = join(projectPath, '..', 'out-settings');
 
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
     expect(build.settings).toEqual(settings);
@@ -619,7 +619,7 @@ describe('web export', () => {
   it('refuses a project whose setting its registered setting refuses, naming it', async () => {
     const { projectPath, templateRoot } = await makeProject({ 'rendering.exposure': 'bright' });
 
-    await expect(exportInto(projectPath, profile(), join(projectPath, '..', 'out-refused'), [templateRoot])).rejects.toThrow(
+    await expect(buildInto(projectPath, profile(), join(projectPath, '..', 'out-refused'), [templateRoot])).rejects.toThrow(
       'settings.rendering.exposure: expected a finite number, found "bright"',
     );
   });
@@ -628,15 +628,15 @@ describe('web export', () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-untitled');
 
-    await exportInto(projectPath, profile({ title: '' }), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile({ title: '' }), outputDir, [templateRoot]);
 
-    expect((await buildOf(outputDir)).title).toBe('Export Test');
-    expect(await readFile(join(outputDir, BUILD_LAYOUT.page), 'utf8')).toContain('<title>Export Test</title>');
+    expect((await buildOf(outputDir)).title).toBe('Build Test');
+    expect(await readFile(join(outputDir, BUILD_LAYOUT.page), 'utf8')).toContain('<title>Build Test</title>');
   });
 
   it('tells the player which images its file names do not describe', async () => {
     const { projectPath, templateRoot } = await makeProject();
-    // An Ultra HDR image is a `.jpg`. Without a word from the exporter the
+    // An Ultra HDR image is a `.jpg`. Without a word from the build the
     // player sends it through the ordinary image path, where it decodes
     // perfectly and loses every stop of range above white — a sky that casts
     // no light, with nothing anywhere saying why.
@@ -647,7 +647,7 @@ describe('web export', () => {
     );
 
     const outputDir = join(projectPath, '..', 'out-encodings');
-    await exportInto(projectPath, profile({ includeAllAssets: true }), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile({ includeAllAssets: true }), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
     const manifest = await scanAssets(registries, projectPath);
@@ -662,10 +662,10 @@ describe('web export', () => {
     await writeAsset(projectPath, `${ASSETS_DIR}/_shared/stone.png`, 'tex-stone', 'texture');
     const outputDir = join(projectPath, '..', 'out-underscore');
 
-    const plain = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const plain = await buildInto(projectPath, profile(), outputDir, [templateRoot]);
     expect(plain.warnings).toEqual([]);
 
-    const result = await exportInto(projectPath, profile({ includeAllAssets: true }), outputDir, [
+    const result = await buildInto(projectPath, profile({ includeAllAssets: true }), outputDir, [
       templateRoot,
     ]);
     expect(result.warnings.join('\n')).toMatch(/\.nojekyll file: game\/assets\/_shared\/stone\./);
@@ -675,7 +675,7 @@ describe('web export', () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-all');
 
-    const result = await exportInto(
+    const result = await buildInto(
       projectPath,
       profile({ includeAllAssets: true }),
       outputDir,
@@ -694,12 +694,12 @@ describe('web export', () => {
   });
 
   it('refuses to write into the project, and leaves its assets and scenes as they were', async () => {
-    // The export empties the build's `assets/` and `scenes/`, which in the
+    // The build empties the build's `assets/` and `scenes/`, which in the
     // project's own folder are the project's.
     const { projectPath, templateRoot } = await makeProject();
     const before = await readdir(join(projectPath, ASSETS_DIR, 'textures'));
 
-    await expect(exportInto(projectPath, profile(), projectPath, [templateRoot])).rejects.toThrow(
+    await expect(buildInto(projectPath, profile(), projectPath, [templateRoot])).rejects.toThrow(
       /project itself/,
     );
     expect(await readdir(join(projectPath, ASSETS_DIR, 'textures'))).toEqual(before);
@@ -709,22 +709,22 @@ describe('web export', () => {
   it('refuses a player that does not say what its modules are, or says it badly', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-modules');
-    const exported = () => exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const built = () => buildInto(projectPath, profile(), outputDir, [templateRoot]);
     const table = join(templateRoot, 'player', 'modules.json');
 
     await writeFile(table, '[{ "id": "sparks" }]', 'utf8');
-    await expect(exported()).rejects.toThrow(/modules\.json\n0\.needs: [\s\S]*npm run build:web/);
+    await expect(built()).rejects.toThrow(/modules\.json\n0\.needs: [\s\S]*npm run build:web/);
 
     // One built before the player was cut into its modules.
     await rm(table);
-    await expect(exported()).rejects.toThrow(/modules\.json[\s\S]*npm run build:web/);
+    await expect(built()).rejects.toThrow(/modules\.json[\s\S]*npm run build:web/);
     await expect(readdir(outputDir)).rejects.toThrow('ENOENT');
   });
 
   it('refuses when the player has not been built', async () => {
     const { projectPath } = await makeProject();
     await expect(
-      exportInto(projectPath, profile(), join(projectPath, '..', 'out-none'), []),
+      buildInto(projectPath, profile(), join(projectPath, '..', 'out-none'), []),
     ).rejects.toThrow(/has not been built/);
   });
 });
@@ -738,11 +738,11 @@ describe('web export', () => {
 describe('a profile that names a scene the project no longer has', () => {
   /*
    * A profile is written once; the scenes it names live in the Finder, where
-   * one can be deleted or moved out months later. Refusing the whole export for
+   * one can be deleted or moved out months later. Refusing the whole build for
    * that would mean the author cannot ship the levels that are still there —
    * so it is a warning, in the same place the missing-asset warnings go.
    *
-   * This is what lets a deletion stop rewriting build profiles: the export was
+   * This is what lets a deletion stop rewriting build profiles: the build was
    * always going to have to survive an id with no file, because a deletion in
    * the Finder never went through the editor. See `sceneOperations.test.ts`.
    */
@@ -754,7 +754,7 @@ describe('a profile that names a scene the project no longer has', () => {
       await readFile(join(projectPath, SCENES_DIR, 'main.scene.json'), 'utf8'),
     ), 'Scene file');
 
-    const result = await exportInto(
+    const result = await buildInto(
       projectPath,
       profile({ scenes: [scene.id, fixedId('scene', 'a-scene-that-was-deleted')] }),
       outputDir,
@@ -781,7 +781,7 @@ describe('a profile that names a scene the project no longer has', () => {
     const outputDir = join(projectPath, '..', 'out');
 
     await expect(
-      exportInto(
+      buildInto(
         projectPath,
         profile({ scenes: [fixedId('scene', 'gone'), fixedId('scene', 'also-gone')] }),
         outputDir,
@@ -800,7 +800,7 @@ describe('base URL', () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-none');
 
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     // Byte for byte the template but for its title: an empty base is what
     // every build produced before this field existed, and it has to stay that.
@@ -811,7 +811,7 @@ describe('base URL', () => {
     const { projectPath, templateRoot } = await makeProject();
     for (const [index, basePath] of ['.', './', '  '].entries()) {
       const outputDir = join(projectPath, '..', `out-dot-${index}`);
-      await exportInto(projectPath, profile({ basePath }), outputDir, [templateRoot]);
+      await buildInto(projectPath, profile({ basePath }), outputDir, [templateRoot]);
       // All three resolve against the document, which is what the untagged page
       // already does. A tag saying so would be a difference with no effect.
       expect(await indexOf(outputDir)).toBe(PAGE);
@@ -822,7 +822,7 @@ describe('base URL', () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-root');
 
-    await exportInto(projectPath, profile({ basePath: '/' }), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile({ basePath: '/' }), outputDir, [templateRoot]);
 
     const html = await indexOf(outputDir);
     expect(html).toContain('<base href="/" />');
@@ -835,7 +835,7 @@ describe('base URL', () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-sub');
 
-    await exportInto(projectPath, profile({ basePath: '/games/demo' }), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile({ basePath: '/games/demo' }), outputDir, [templateRoot]);
 
     // Without it, `assets/x.png` resolves to `/games/assets/x.png` — one level
     // too high, and every file in the build a 404.
@@ -846,7 +846,7 @@ describe('base URL', () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-dollar');
 
-    await exportInto(projectPath, profile({ basePath: 'https://host/v$1/' }), outputDir, [
+    await buildInto(projectPath, profile({ basePath: 'https://host/v$1/' }), outputDir, [
       templateRoot,
     ]);
 
@@ -861,11 +861,11 @@ describe('base URL', () => {
 
     for (const [index, basePath] of ['http://localhost:8080', '//cdn.example.com'].entries()) {
       const outputDir = join(projectPath, '..', `out-abs-${index}`);
-      const result = await exportInto(projectPath, profile({ basePath }), outputDir, [
+      const result = await buildInto(projectPath, profile({ basePath }), outputDir, [
         templateRoot,
       ]);
       expect(await indexOf(outputDir)).toContain(`<base href="${basePath}/" />`);
-      // Conditional, not a verdict: the exporter does not know which origin the
+      // Conditional, not a verdict: the build does not know which origin the
       // page will be served from, so it cannot say this one is a different one.
       expect(result.warnings).toHaveLength(1);
       expect(result.warnings[0]).toMatch(/Access-Control-Allow-Origin/);
@@ -877,7 +877,7 @@ describe('base URL', () => {
     const outputDir = join(projectPath, '..', 'out-rel');
 
     const base = profile({ basePath: '/games/demo/' });
-    const result = await exportInto(projectPath, base, outputDir, [
+    const result = await buildInto(projectPath, base, outputDir, [
       templateRoot,
     ]);
 
@@ -890,23 +890,23 @@ describe('base URL', () => {
 
     // Normalizing would run straight through it and produce `?v=1/`.
     await expect(
-      exportInto(projectPath, profile({ basePath: '/app?v=1' }), outputDir, [templateRoot]),
+      buildInto(projectPath, profile({ basePath: '/app?v=1' }), outputDir, [templateRoot]),
     ).rejects.toThrow(/query or a fragment/);
     // Refused before the folder was touched, so the author is not left with a
     // half-written build to clean up.
     await expect(readdir(outputDir)).rejects.toThrow();
   });
 
-  it('drops the base of a previous export when the field is cleared', async () => {
+  it('drops the base of a previous build when the field is cleared', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-again');
 
-    await exportInto(projectPath, profile({ basePath: '/demo/' }), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile({ basePath: '/demo/' }), outputDir, [templateRoot]);
     expect(await indexOf(outputDir)).toContain('<base');
 
     // The copy overwrites `index.html` with the pristine template, so nothing
     // is left of the last base. Nothing else guarantees that.
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
     expect(await indexOf(outputDir)).toBe(PAGE);
   });
 
@@ -916,7 +916,7 @@ describe('base URL', () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-title');
 
-    await exportInto(
+    await buildInto(
       projectPath,
       profile({ title: 'Tom & Jerry <3 $& more', basePath: '/demo/' }),
       outputDir,
@@ -928,8 +928,8 @@ describe('base URL', () => {
     expect(html).not.toContain('Studio Build');
 
     // No title of its own: the project's name, rather than a tab saying nothing.
-    await exportInto(projectPath, profile({ title: '  ' }), outputDir, [templateRoot]);
-    expect(await indexOf(outputDir)).toContain('<title>Export Test</title>');
+    await buildInto(projectPath, profile({ title: '  ' }), outputDir, [templateRoot]);
+    expect(await indexOf(outputDir)).toContain('<title>Build Test</title>');
   });
 
   it('refuses a player page with no head to put the base in', async () => {
@@ -941,7 +941,7 @@ describe('base URL', () => {
     );
 
     await expect(
-      exportInto(projectPath, profile({ basePath: '/' }), join(projectPath, '..', 'out-nohead'), [
+      buildInto(projectPath, profile({ basePath: '/' }), join(projectPath, '..', 'out-nohead'), [
         templateRoot,
       ]),
     ).rejects.toThrow(/no <head>/);
@@ -953,24 +953,24 @@ describe('base URL', () => {
  * complete folder from a half-copied one, and nobody could tell a published
  * folder from a published folder with one file swapped.
  */
-describe('the list of what an export wrote', () => {
+describe('the list of what a build wrote', () => {
   it('names the player, the scenes, the assets and the manifest itself', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-files');
 
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
     const listed = (await listOf(outputDir)).files;
     const paths = listed.map((file) => file.path);
 
-    // The player arrives as a directory, so the exporter never names its files
+    // The player arrives as a directory, so the build never names its files
     // one by one: they are read off the template, which holds nothing else —
     // never off the output folder, which holds whatever the author keeps there.
     expect((await listOf(outputDir)).formatVersion).toBe(1);
     expect(paths).toContain('index.html');
     expect(paths).toContain('player/player.js');
-    // What the player says of itself to an export, and to nobody else.
+    // What the player says of itself to a build, and to nobody else.
     expect(paths).not.toContain('modules.json');
     expect(paths).toContain(`game/${sceneAt(build).path}`);
     expect(paths).toContain(`game/${assertDefined(build.assets['tex-used'], 'the used texture')}`);
@@ -986,7 +986,7 @@ describe('the list of what an export wrote', () => {
       expect(file.sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(file.bytes).toBeGreaterThan(0);
     }
-    // Sorted, so re-exporting an unchanged project writes the same bytes.
+    // Sorted, so building again an unchanged project writes the same bytes.
     expect(paths).toEqual([...paths].sort());
 
     expect(await verifyBuild(outputDir)).toEqual({
@@ -997,10 +997,10 @@ describe('the list of what an export wrote', () => {
     });
   });
 
-  it('fails when a byte of the player changes after the export', async () => {
+  it('fails when a byte of the player changes after the build', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-tampered');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const page = join(outputDir, 'index.html');
     await writeFile(page, `${await readFile(page, 'utf8')}<!-- -->`, 'utf8');
@@ -1016,7 +1016,7 @@ describe('the list of what an export wrote', () => {
     // manifest carrying the list could never be checked.
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-manifest-edit');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const manifest = join(outputDir, ...BUILD_LAYOUT.manifest.split('/'));
     const build = await buildOf(outputDir);
@@ -1028,7 +1028,7 @@ describe('the list of what an export wrote', () => {
   it('names what has gone missing and what has appeared', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-moved');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     await rm(join(outputDir, 'player', 'player.js'));
     await writeFile(join(outputDir, 'player', 'analytics.js'), 'fetch("//elsewhere")', 'utf8');
@@ -1040,14 +1040,14 @@ describe('the list of what an export wrote', () => {
     const verified = await verifyBuild(outputDir);
     expect(verified.missing).toEqual(['player/player.js']);
     // Neither missing nor altered, and reported anyway: a file that appeared
-    // among the player's after the export is what an injected one looks like.
+    // among the player's after the build is what an injected one looks like.
     expect(verified.unexpected).toEqual(['player/analytics.js']);
   });
 
   it('reports a link inside the build, which can point anywhere', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-linked');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
     const elsewhere = join(projectPath, '..', 'elsewhere.js');
     await writeFile(elsewhere, '// not the player', 'utf8');
 
@@ -1068,7 +1068,7 @@ describe('the list of what an export wrote', () => {
     // verifier hashing files outside the build, or crashed it.
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-badlist');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
     const digest = 'a'.repeat(64);
 
     for (const broken of [
@@ -1082,7 +1082,7 @@ describe('the list of what an export wrote', () => {
           { path: 'Page.js', bytes: 1, sha256: digest },
         ],
       },
-      // What an export walked out of the folder before the list had a format.
+      // What a build walked out of the folder before the list had a format.
       { files: [{ path: 'index.html', bytes: 1, sha256: digest }] },
     ]) {
       await writeFile(join(outputDir, BUILD_FILES_NAME), JSON.stringify(broken), 'utf8');
@@ -1090,21 +1090,21 @@ describe('the list of what an export wrote', () => {
     }
   });
 
-  it('takes back a scene it no longer ships, so the folder holds this export alone', async () => {
+  it('takes back a scene it no longer ships, so the folder holds this build alone', async () => {
     /*
      * The list is the plan, so a stale scene would not be in it — but it would
      * still be in the folder, published with the build and reported by every
-     * verification after. The export takes back whatever its own folders hold
+     * verification after. The build takes back whatever its own folders hold
      * that this build does not.
      */
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-stale');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     // What a scene deleted or renamed in the project leaves behind.
     const scenes = join(outputDir, 'game', 'scenes');
     await writeFile(join(scenes, 'a-scene-since-deleted.1a2b3c4d.json'), '{}', 'utf8');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     expect(await readdir(scenes)).not.toContain('a-scene-since-deleted.1a2b3c4d.json');
     expect((await verifyBuild(outputDir)).ok).toBe(true);
@@ -1116,7 +1116,7 @@ describe('the list of what an export wrote', () => {
     // tampered build.
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-nolist');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
     await rm(join(outputDir, BUILD_FILES_NAME));
 
     await expect(verifyBuild(outputDir)).rejects.toThrow(/nothing to check it against/);
@@ -1124,7 +1124,7 @@ describe('the list of what an export wrote', () => {
 });
 
 /*
- * The folder an export writes into is often a repository published as it is —
+ * The folder a build writes into is often a repository published as it is —
  * GitHub Pages serves a branch — so it holds the author's `.git/`, README,
  * CNAME and a `.DS_Store` beside the build. The list used to be a walk of the
  * whole folder: `.git/` went into it, every commit changed it, and its 27 MB
@@ -1153,8 +1153,8 @@ describe('a folder the build shares with its author', () => {
     const shared = join(projectPath, '..', 'out-shared');
     const seeded = await seedRepository(shared);
 
-    const alone = await exportInto(projectPath, profile(), clean, [templateRoot]);
-    const beside = await exportInto(projectPath, profile(), shared, [templateRoot]);
+    const alone = await buildInto(projectPath, profile(), clean, [templateRoot]);
+    const beside = await buildInto(projectPath, profile(), shared, [templateRoot]);
 
     const listed = (await listOf(shared)).files.map((file) => file.path);
     for (const [path, text] of seeded) {
@@ -1170,29 +1170,29 @@ describe('a folder the build shares with its author', () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-committed');
     await seedRepository(outputDir);
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
     const before = await readFile(join(outputDir, BUILD_FILES_NAME), 'utf8');
 
     // What a commit does to the folder.
     await writeFile(join(outputDir, '.git', 'HEAD'), 'ref: refs/heads/release\n', 'utf8');
     await mkdir(join(outputDir, '.git', 'objects', '12'), { recursive: true });
     await writeFile(join(outputDir, '.git', 'objects', '12', '3456'), 'commit', 'utf8');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     expect(await readFile(join(outputDir, BUILD_FILES_NAME), 'utf8')).toBe(before);
   });
 });
 
-describe('what a re-export takes back', () => {
+describe('what a rebuild takes back', () => {
   it('a chunk of the player it no longer ships', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-chunk');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     // What an older build of the player leaves behind: Vite names a chunk by
     // its content, so the next one lands beside it rather than over it.
     await writeFile(join(outputDir, 'player', 'index-OLD.js'), '// last week', 'utf8');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     expect(await readdir(join(outputDir, 'player'))).toEqual(['player.js']);
     expect((await verifyBuild(outputDir)).ok).toBe(true);
@@ -1201,10 +1201,10 @@ describe('what a re-export takes back', () => {
   it('the one file of a kind the project no longer has an asset of', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-noprograms');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
     await writeFile(join(outputDir, 'game', 'programs.1a2b3c4d.json'), '{}', 'utf8');
 
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     expect((await readdir(join(outputDir, 'game'))).sort()).toEqual(['assets', 'build.json', 'scenes']);
     expect((await buildOf(outputDir)).bundles).toEqual({});
@@ -1217,13 +1217,13 @@ describe('what a re-export takes back', () => {
     // ignore case, answers 404 for every texture.
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-case');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
     const assets = join(outputDir, 'game', 'assets');
     // In two steps, so a volume that ignores case renames it at all.
     await rename(join(assets, 'textures'), join(assets, 'renaming'));
     await rename(join(assets, 'renaming'), join(assets, 'TEXTURES'));
 
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     expect(await readdir(assets)).toContain('textures');
     expect(await readdir(assets)).not.toContain('TEXTURES');
@@ -1231,7 +1231,7 @@ describe('what a re-export takes back', () => {
   });
 });
 
-/** Every file under a folder with its bytes, to prove an export that failed changed nothing. */
+/** Every file under a folder with its bytes, to prove a build that failed changed nothing. */
 async function snapshot(root: string): Promise<Record<string, string>> {
   const files: Record<string, string> = {};
   const walk = async (directory: string, prefix: string): Promise<void> => {
@@ -1246,23 +1246,23 @@ async function snapshot(root: string): Promise<Record<string, string>> {
 }
 
 /*
- * Everything is planned before anything is written, so whatever stops an
- * export stops it while the folder still holds the previous build, whole.
+ * Everything is planned before anything is written, so whatever stops a
+ * build stops it while the folder still holds the previous build, whole.
  * A script that did not compile used to be found after `assets/` and
  * `scenes/` had been replaced.
  */
-describe('an export that cannot finish', () => {
+describe('a build that cannot finish', () => {
   it('leaves the folder as it was when the one file of a kind cannot be made', async () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-broken');
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
     const before = await snapshot(outputDir);
 
     await addProgram(projectPath, fixedId('asset', 'program-broken'), 'wrong turn');
     // And a texture that changed, so there is something an early write would replace.
     await writeFile(join(projectPath, ASSETS_DIR, 'textures', 'used.png'), 'repainted', 'utf8');
 
-    await expect(exportInto(projectPath, profile(), outputDir, [templateRoot])).rejects.toThrow(
+    await expect(buildInto(projectPath, profile(), outputDir, [templateRoot])).rejects.toThrow(
       /did not compile/,
     );
     expect(await snapshot(outputDir)).toEqual(before);
@@ -1297,7 +1297,7 @@ describe('what a scene needs beyond its slots', () => {
     await addProgram(projectPath, DOOR, 'x', { texture: 'tex-spare', greeting: 'Hello' });
     const outputDir = join(projectPath, '..', 'out-handed');
 
-    const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const result = await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     expect((await buildOf(outputDir)).assets['tex-spare']).toMatch(/^assets\/textures\/spare\./);
     // A string that names no asset is not a reference to a missing one.
@@ -1312,7 +1312,7 @@ describe('what a scene needs beyond its slots', () => {
     await setProjectSetting(projectPath, scenesLoading, loading.id);
     const outputDir = join(projectPath, '..', 'out-loading');
 
-    const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const result = await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
     expect(build.settings['scenes.loading']).toBe(loading.id);
@@ -1328,7 +1328,7 @@ describe('what a scene needs beyond its slots', () => {
     await setProjectSetting(projectPath, scenesLoading, fixedId('scene', 'scene-deleted-in-the-finder'));
     const outputDir = join(projectPath, '..', 'out-noloading');
 
-    const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const result = await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     expect(result.warnings.join(' ')).toMatch(/loading scene \(scene-deleted-in-the-finder\)/);
     // `null`, the default, is no override: the build has none.
@@ -1345,7 +1345,7 @@ describe('what a scene needs beyond its slots', () => {
     await setProjectSetting(projectPath, scenesPersistent, [persistent]);
     const outputDir = join(projectPath, '..', 'out-persistent');
 
-    const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const result = await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
     expect(build.scenes.map(({ id }) => id)).toEqual([await mainSceneId(projectPath), loading, persistent]);
@@ -1362,7 +1362,7 @@ describe('what a scene needs beyond its slots', () => {
     await setProjectSetting(projectPath, scenesPersistent, [persistent]);
     const outputDir = join(projectPath, '..', 'out-ticked');
 
-    await exportInto(projectPath, profile({ scenes: [main, persistent] }), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile({ scenes: [main, persistent] }), outputDir, [templateRoot]);
 
     expect((await buildOf(outputDir)).scenes.map(({ id }) => id)).toEqual([main, persistent]);
   });
@@ -1373,7 +1373,7 @@ describe('what a scene needs beyond its slots', () => {
     const gone = fixedId('scene', 'scene-deleted-in-the-finder');
     await setProjectSetting(projectPath, scenesPersistent, [gone, persistent]);
 
-    const result = await exportInto(projectPath, profile(), join(projectPath, '..', 'out-gone'), [templateRoot]);
+    const result = await buildInto(projectPath, profile(), join(projectPath, '..', 'out-gone'), [templateRoot]);
 
     expect(result.warnings).toEqual([
       'The persistent scene (scene-deleted-in-the-finder) is not in the project any more, so this build runs without it.',
@@ -1381,7 +1381,7 @@ describe('what a scene needs beyond its slots', () => {
     expect((await buildOf(join(projectPath, '..', 'out-gone'))).settings['scenes.persistent']).toEqual([persistent]);
 
     await setProjectSetting(projectPath, scenesPersistent, [gone]);
-    await exportInto(projectPath, profile(), join(projectPath, '..', 'out-none'), [templateRoot]);
+    await buildInto(projectPath, profile(), join(projectPath, '..', 'out-none'), [templateRoot]);
     expect((await buildOf(join(projectPath, '..', 'out-none'))).settings).not.toHaveProperty('scenes.persistent');
   });
 
@@ -1389,7 +1389,7 @@ describe('what a scene needs beyond its slots', () => {
     const { projectPath, templateRoot } = await makeProject();
     await setProjectSetting(projectPath, scenesPersistent, [await mainSceneId(projectPath)]);
 
-    const result = await exportInto(projectPath, profile(), join(projectPath, '..', 'out-entry'), [templateRoot]);
+    const result = await buildInto(projectPath, profile(), join(projectPath, '..', 'out-entry'), [templateRoot]);
 
     expect(result.warnings).toEqual([
       'The entry scene "main" is persistent: this build runs it as the active scene, and its first switch replaces it.',
@@ -1401,7 +1401,7 @@ describe('what a scene needs beyond its slots', () => {
     await addUnknownToMainScene(projectPath, { id: 'c1', type: 'plugin.flicker', sprite: 'tex-flame' });
     const outputDir = join(projectPath, '..', 'out-plugin');
 
-    const result = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const result = await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     expect(result.warnings.join(' ')).toMatch(/Scene "main" uses plugin\.flicker/);
   });
@@ -1410,7 +1410,7 @@ describe('what a scene needs beyond its slots', () => {
 /*
  * A file is asked for once the one that names it has come: the modules after
  * the manifest, then the scene, then the scripts, a round trip each on a
- * network that is the slowest part of a first frame. An export knows them all,
+ * network that is the slowest part of a first frame. A build knows them all,
  * so its page asks for them at once.
  */
 describe('what the page asks ahead for', () => {
@@ -1425,7 +1425,7 @@ describe('what the page asks ahead for', () => {
     await addProgram(projectPath, DOOR, 'x');
     const outputDir = join(projectPath, '..', 'out-ahead');
 
-    await exportInto(projectPath, profile({ scenes: [await mainSceneId(projectPath), level] }), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile({ scenes: [await mainSceneId(projectPath), level] }), outputDir, [templateRoot]);
 
     const { scenes, bundles } = await buildOf(outputDir);
     const pathOf = (name: string) => assertDefined(scenes.find((scene) => scene.name === name), name).path;
@@ -1446,7 +1446,7 @@ describe('what the page asks ahead for', () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-ahead-based');
 
-    await exportInto(projectPath, profile({ basePath: '/games/demo' }), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile({ basePath: '/games/demo' }), outputDir, [templateRoot]);
 
     const html = await pageOf(outputDir);
     const places = ['<base ', '<meta charset', '<link rel="preload"', '<script type="module"'].map((tag) => html.indexOf(tag));
@@ -1467,7 +1467,7 @@ describe('a kind whose assets ship as one file', () => {
     await addProgram(projectPath, fixedId('asset', 'program-step'), 'y', null);
     const outputDir = join(projectPath, '..', 'out-bundle');
 
-    const { assetCount, size } = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const { assetCount, size } = await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     const build = await buildOf(outputDir);
     const path = assertDefined(build.bundles['sample.program'], 'the programs in the build');
@@ -1483,22 +1483,22 @@ describe('a kind whose assets ship as one file', () => {
     await addProgram(projectPath, fixedId('asset', 'program-broken'), 'wrong turn', null);
     const outputDir = join(projectPath, '..', 'out-unnamed');
 
-    await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile(), outputDir, [templateRoot]);
     expect((await buildOf(outputDir)).bundles).toEqual({});
 
-    await expect(exportInto(projectPath, profile({ includeAllAssets: true }), outputDir, [templateRoot])).rejects.toThrow('did not compile');
+    await expect(buildInto(projectPath, profile({ includeAllAssets: true }), outputDir, [templateRoot])).rejects.toThrow('did not compile');
   });
 });
 
 /*
  * A game carries the modules it uses: what the others weigh is neither in its
  * folder nor on the way to whoever plays it. `modulesUsed` holds the rule; this
- * is what an export reads it off, and what it ships of it.
+ * is what a build reads it off, and what it ships of it.
  */
 describe('the modules of the player a build carries', () => {
   async function carried(projectPath: string, templateRoot: string, chosen = profile()) {
     const outputDir = join(projectPath, '..', 'out-modules');
-    const { modules } = await exportInto(projectPath, chosen, outputDir, [templateRoot]);
+    const { modules } = await buildInto(projectPath, chosen, outputDir, [templateRoot]);
     expect((await verifyBuild(outputDir)).ok).toBe(true);
     expect((await buildOf(outputDir)).modules).toEqual(modules.map(({ id }) => id));
     return { modules, files: (await readdir(join(outputDir, 'player'))).sort() };
@@ -1560,7 +1560,7 @@ describe('a scene whose id is not a name', () => {
     const evil = { ...JSON.parse(serializeScene(registries, createEmptyScene())), id: '../../escaped' };
     await writeFile(join(projectPath, SCENES_DIR, 'evil.scene.json'), JSON.stringify(evil), 'utf8');
 
-    const result = await exportInto(
+    const result = await buildInto(
       projectPath,
       profile({ scenes: [main.id, fixedId('scene', '../../escaped')] }),
       outputDir,
@@ -1593,7 +1593,7 @@ describe('what ships through a link', () => {
     );
 
     const outputDir = join(projectPath, '..', 'out-link');
-    await exportInto(projectPath, profile({ includeAllAssets: true }), outputDir, [templateRoot]);
+    await buildInto(projectPath, profile({ includeAllAssets: true }), outputDir, [templateRoot]);
 
     const shipped = inGame(
       outputDir,
@@ -1605,7 +1605,7 @@ describe('what ships through a link', () => {
 });
 
 /*
- * The first thing an author looks at after an export, and the one thing the
+ * The first thing an author looks at after a build, and the one thing the
  * result could not answer: it counted scenes and assets, never bytes.
  */
 describe('what the build weighs', () => {
@@ -1613,7 +1613,7 @@ describe('what the build weighs', () => {
     const { projectPath, templateRoot } = await makeProject();
     const outputDir = join(projectPath, '..', 'out-size');
 
-    const { size } = await exportInto(projectPath, profile(), outputDir, [templateRoot]);
+    const { size } = await buildInto(projectPath, profile(), outputDir, [templateRoot]);
 
     // The page, the bundle and `build.json`: what a build carries whatever is
     // in it.

@@ -79,7 +79,7 @@ function withoutBlobFetch(loader: GLTFLoader): GLTFLoader {
  * A glTF, or a GLB.
  *
  * DRACO and KTX2 are not wired up: their decoders are binaries that have to be
- * served next to the app *and* next to an exported build, which is a build
+ * served next to the app *and* next to every game built, which is a
  * pipeline question rather than a loading one. Meshopt is, because it is a
  * plain module that bundles — and it is what glTF-Transform emits by default,
  * so it covers a good share of what people actually have.

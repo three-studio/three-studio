@@ -49,7 +49,7 @@ export type Invocations<C extends Calls> = { [M in keyof C]: (...args: C[M]['arg
  * Contract for the Electron preload bridge.
  *
  * Its own package so the preload script, the main process and the editor UI compile
- * against exactly the same shape, and so that core — the data layer an exported game
+ * against exactly the same shape, and so that core — the data layer a built game
  * ships — carries nothing about the desktop app's windows.
  *
  * The surface stays deliberately small: the renderer is sandboxed with no file

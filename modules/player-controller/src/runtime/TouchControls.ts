@@ -14,7 +14,7 @@ type Collection = ReturnType<typeof import('nipplejs').create>;
  * The on-screen sticks, and the only place in this package that builds DOM.
  *
  * That is worth defending rather than apologising for. The editor's play mode
- * and an exported build have to offer the same controls, or the thing being
+ * and a build have to offer the same controls, or the thing being
  * tested is not the thing being shipped — the same argument that makes
  * `render3d.batching` a project setting rather than a per-view flag. Both
  * hosts hand the world a canvas and nothing else, so putting this on the host

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ProfileScenes } from '../src/editor/dialog/BuildDialog';
 
 /*
- * Package…'s scene rows: what a profile ships, and what ships beside it
+ * Build…'s scene rows: what a profile ships, and what ships beside it
  * whatever it ticks.
  */
 
@@ -23,7 +23,7 @@ function rowOf(markup: string, name: string): string {
   return markup.slice(markup.lastIndexOf('<label', at), markup.indexOf('</label>', at));
 }
 
-describe('Package…', () => {
+describe('Build…', () => {
   it('says which scene is the entry, and which is persistent, ticked or not', () => {
     const main = scene(fixedId('scene', 'main'), 'Main');
     const level = scene(fixedId('scene', 'level'), 'Level');

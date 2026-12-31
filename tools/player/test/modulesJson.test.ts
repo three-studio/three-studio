@@ -8,7 +8,7 @@ import { chunkName } from '../chunks';
 import { playerModulesOf, whatEachBrings } from '../modulesJson';
 
 /*
- * What the player's build says of its modules, for an export to choose from:
+ * What the player's build says of its modules, for a build to choose from:
  * which files each one is, read off the bundler's graph, and what each brings,
  * learned by activating it.
  */

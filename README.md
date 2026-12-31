@@ -24,13 +24,13 @@
 
 Three Studio is a **scene editor and game runtime for the web, running as a native desktop app**.
 You open a project, drag models into a viewport, place lights, cameras, colliders and sounds,
-attach TypeScript behaviours, press **Play** to test inside the editor — then **package the whole
-thing as a static web build** that runs in any browser.
+attach TypeScript behaviours, press **Play** to test inside the editor — then **build the whole
+thing into a static web page** that runs in any browser.
 
 ## 🚧 Project status
 
 > **This is a proof of concept.** It is a personal R&D project: it runs, it edits, it plays, it
-> exports — but it is **not production software**. Expect rough edges, missing features, breaking
+> builds — but it is **not production software**. Expect rough edges, missing features, breaking
 > changes to on-disk formats between commits. Installers are published on the
 > [Releases page](https://github.com/three-studio/three-studio/releases) but are **unsigned**, so
 > macOS and Windows will both warn before letting them run. There is no support commitment and no
@@ -80,7 +80,7 @@ and entity references.
 - **Nothing is written until you press Import** — the session lives in memory in the main process.
 - **Stable ids in `.meta.json` sidecars**: scenes reference ids, never paths, so folders and assets
   can be renamed freely.
-- **Import settings are read everywhere** — editor, play mode and exported build agree on scale,
+- **Import settings are read everywhere** — editor, play mode and a build agree on scale,
   gain, mono downmix, colour space.
 
 ### Models
@@ -102,14 +102,14 @@ and entity references.
 - **Audio** (in progress): a hand-built Web Audio graph — 32-voice mixer with priority stealing,
   a continuous 2D↔3D `spatialBlend` dial, buses, per-window editor/game isolation.
 
-### Export
-- **Package for web** — copies the prebuilt player and adds the scenes, the assets and the compiled
+### Build
+- **Build for the web** — copies the prebuilt player and adds the scenes, the assets and the compiled
   scripts. The output is a static folder you can drop on any host.
 - **Only what a game uses** — the physics engine, the audio, the scripts: each module ships when a scene, a
   prefab or a script asks for it, and the report says what did. Without a physics engine to download, a
   small scene is 4.4 MB lighter.
 - **Base URL** — left empty, every URL stays relative to the page, which works at any address that
-  ends in a slash. Set it (`/`, `/games/demo/`, `http://localhost:8080/`) and the exporter writes a
+  ends in a slash. Set it (`/`, `/games/demo/`, `http://localhost:8080/`) and the build writes a
   `<base>` on the page, which moves the player bundle, the JSON, the assets and the scripts
   together. It is also the fix for a host that serves `/games/demo` without redirecting to
   `/games/demo/`, where relative URLs resolve one level too high.
@@ -160,7 +160,7 @@ project folder — the editor window opens on it, with renderer HMR live.
 | `npm run build` | Production build of the app into `apps/desktop/out`, and of the command line into `apps/cli/dist` |
 | `npm run dist` | Build + package for **this** machine into `apps/desktop/release` |
 | `npm run dist:mac` / `dist:win` / `dist:linux` | Same, targeting one platform explicitly |
-| `npm run build:web` | Builds the exported-game player into `apps/player/dist`, and the device client into `modules/devices/dist` |
+| `npm run build:web` | Builds the player a built game ships with into `apps/player/dist`, and the device client into `modules/devices/dist` |
 | `npm run build:packages` | Builds every package for npm — the libraries, the modules, the command line —, each into its `dist/` |
 | `npm run check:packages` | Builds them, installs them in a project outside the repository, compiles their declarations and the examples of their READMEs there, and builds a game with them. On a Mac, draws that game and the editor's window in Chrome too; `PICTURES=<folder>` keeps what each looked like |
 | `npm run version:packages 0.7.0` | Moves the one number they share: every manifest, every pin between them, the lock file and `ENGINE_VERSION` |
@@ -230,7 +230,7 @@ Four more environment variables steer it, all read in
 
 ## 🧰 Command line
 
-`@three-studio/cli` does without the editor what its **Package for web** does, in Node 22.12 or later: no
+`@three-studio/cli` does without the editor what its **File ▸ Build…** does, in Node 22.12 or later: no
 window, no Electron, and the same files to the byte.
 
 ```bash
@@ -307,7 +307,7 @@ packages/ui          @three-studio/ui — The kit the windows are drawn with: di
                      the overlay stack, the tokens and the stylesheet. Imports no workspace package.
 packages/editor      @three-studio/editor — Editor UI: React shell, dock layout, viewport tooling, inspector, commands.
 modules/audio        @three-studio/audio — Sound, a module: clips, sources and the ear, the mix a game plays, the editor's audition.
-modules/devices      @three-studio/devices — A game on a phone before it is exported, a module: the server, its page, what comes back.
+modules/devices      @three-studio/devices — A game on a phone before it is built, a module: the server, its page, what comes back.
 modules/environment  @three-studio/environment — What surrounds a scene, a module: a sky, the light all around it, a fog.
 modules/particles    @three-studio/particles — Particle emitters, a module.
 modules/physics      @three-studio/physics — Physics, a module on Rapier: bodies, colliders, joints, characters, and what a script
@@ -324,7 +324,7 @@ modules/scripting    @three-studio/scripting — A project's own TypeScript, a m
 modules/water        @three-studio/water — Flat reflective water, a module.
                      Each module is a package with an entry per layer, activated by the apps' roots alone.
 apps/desktop         Electron main / preload / renderer, packaging.
-apps/player          The player an exported game ships with.
+apps/player          The player a built game ships with.
 apps/cli             @three-studio/cli — The command line: checks a project, builds it, verifies a build. Core and project, in Node.
 ```
 

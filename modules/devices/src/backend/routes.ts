@@ -317,7 +317,7 @@ async function answer(
     const page = launch
       ? await readFile(join(routes.templateDir, 'index.html'), 'utf8')
       : WAITING_PAGE;
-    // In memory, on every page: the template on disk stays the one an export
+    // In memory, on every page: the template on disk stays the one a build
     // copies, and a game someone publishes never carries the client. A launch's
     // id is made here, of letters and digits: nothing in it to escape.
     const client = `<script src="__studio/client.js" data-launch="${launch?.id ?? ''}"></script>`;
@@ -353,7 +353,7 @@ async function answer(
   }
   // Everything below belongs to a launch, and before the first there is none.
   if (launch === null) return notFound();
-  // Under `game/`, where an export puts the project, so a device runs the
+  // Under `game/`, where a build puts the project, so a device runs the
   // layout a build has and the player resolves every path one way.
   if (head !== BUILD_LAYOUT.game) return notFound();
   const wanted = tail.join('/');

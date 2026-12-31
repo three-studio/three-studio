@@ -252,7 +252,7 @@ describe('what a window sends is refused before anything is written', () => {
     expect(JSON.parse(await readFile(`${file}.meta.json`, 'utf8'))).toMatchObject({ id, kind: 'sample.tuning' });
 
     await expect(invoke(CHANNELS.assets.saveDocument, 1, 'sample.tuning', SLOW, trapped)).rejects.toThrow(
-      /trap: is no field this build reads/,
+      /trap: is no field this version reads/,
     );
     await invoke(CHANNELS.assets.saveDocument, 1, 'sample.tuning', SLOW, tuning(0.05));
     expect(await readFile(file, 'utf8')).toBe(tuning(0.05));
@@ -304,7 +304,7 @@ describe('what a window sends is refused before anything is written', () => {
     const before = await readFile(join(root, PROJECT_FILE_NAME), 'utf8');
 
     await expect(invoke(CHANNELS.project.setSettings, 1, { evil: 1, 'rendering.shadows': false })).rejects.toThrow(
-      'Project settings\nevil: is no project setting this build registers',
+      'Project settings\nevil: is no project setting this version registers',
     );
     await expect(
       invoke(CHANNELS.project.setSettings, 1, { 'scenes.persistent': ['hub', 3] }),
@@ -430,7 +430,7 @@ describe('what a window sends is refused before anything is written', () => {
     const { invoke, settingsFile } = await desk();
     await expect(
       invoke(CHANNELS.settings.setApplication, 1, { 'editor.secret': 'ZYXWVUTSRQ', 'editor.snap.move': -1 }),
-    ).rejects.toThrow(/editor\.secret: is no application setting this build registers[\s\S]*editor\.snap\.move: must be more than zero/);
+    ).rejects.toThrow(/editor\.secret: is no application setting this version registers[\s\S]*editor\.snap\.move: must be more than zero/);
     expect(await readFile(settingsFile.path, 'utf8')).toBe(settingsFile.contents);
   });
 
@@ -457,7 +457,7 @@ describe('what a window sends is refused before anything is written', () => {
         trap: 1,
       }),
     ).rejects.toThrow(
-      refusal(CHANNELS.preferences.saveLayouts, '[0].templates: expected a list', '[0].trap: is no field this build reads'),
+      refusal(CHANNELS.preferences.saveLayouts, '[0].templates: expected a list', '[0].trap: is no field this version reads'),
     );
     expect(await readFile(file, 'utf8').catch(() => null)).toBe(before);
   });

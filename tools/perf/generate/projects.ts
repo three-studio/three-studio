@@ -407,7 +407,7 @@ export async function repaintAssetTexture(project: string, texture: AssetTexture
 
 /**
  * Writes the `assets` recipe's project into `parent`, sidecars included, and
- * answers its path. Its build profile ships every asset: what an export costs
+ * answers its path. Its build profile ships every asset: what a build costs
  * is then the assets', where the starter scene names none.
  */
 export async function writeAssetsProject(parent: string, recipe: AssetsRecipe = ASSETS): Promise<string> {

@@ -11,7 +11,7 @@ import { buildGame } from './build';
 import { folderBytes, measureBuild, oneWindow, slowFirstFrame, warmFiles } from './readings';
 
 /*
- * S7 — Player: the render scene exported, as a person's browser first sees it.
+ * S7 — Player: the render scene built, as a person's browser first sees it.
  *
  * The first frame is measured from a local server, in a fresh Chrome profile
  * per launch — every launch a first visit, so there is no warm-up to throw
@@ -74,7 +74,7 @@ function metricTable(chunks: Iterable<string>): ReadonlyMap<string, MetricSpec> 
   ]);
 }
 
-/** The two exported builds: the render scene's, and the same scene's with one box that falls. */
+/** The two builds: the render scene's, and the same scene's with one box that falls. */
 interface PlayerSubject {
   readonly out: string;
   readonly body: string;

@@ -81,7 +81,7 @@ describe('the project payloads', () => {
   it('refuses a project of another format in one line, at its version', () => {
     const project = { ...contents().project, version: PROJECT_FORMAT_VERSION + 1 };
     expect(faults(decodeProjectContents({ ...contents(), project }))).toEqual([
-      `project.version: written in format ${PROJECT_FORMAT_VERSION + 1}; this build reads format ${PROJECT_FORMAT_VERSION} and does not convert it`,
+      `project.version: written in format ${PROJECT_FORMAT_VERSION + 1}; this version reads format ${PROJECT_FORMAT_VERSION} and does not convert it`,
     ]);
   });
 
@@ -92,7 +92,7 @@ describe('the project payloads', () => {
   });
 
   it('refuses a key that is none of the payload\'s', () => {
-    expect(faults(decodeProjectSummary({ ...opened().summary, evil: true }))).toEqual(['evil: is no field this build reads']);
+    expect(faults(decodeProjectSummary({ ...opened().summary, evil: true }))).toEqual(['evil: is no field this version reads']);
   });
 });
 
@@ -133,6 +133,6 @@ describe('the decoding kernel', () => {
     const path: DecodePath = [];
     const reader = new RecordReader({ a: 1 }, path);
     expect([reader.has('a'), reader.has('b'), reader.has('constructor')]).toEqual([true, false, false]);
-    expect(faults(reader.done(null))).toEqual(['a: is no field this build reads']);
+    expect(faults(reader.done(null))).toEqual(['a: is no field this version reads']);
   });
 });

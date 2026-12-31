@@ -4,20 +4,20 @@ import { dirname, join, parse, resolve } from 'node:path';
 import { ASSETS_DIR, BUILD_LAYOUT, CACHE_DIR, SCENES_DIR, isRecord } from '@three-studio/core';
 
 /*
- * Which folder an export may write into, and what in it is the export's.
+ * Which folder a build may write into, and what in it is the build's.
  *
  * The folder is chosen in a file picker and nothing stood between the choice
  * and the first `rm`. Picking the project itself emptied its `assets/` and
- * `scenes/` — the export cleared the build's folders of those names, which
+ * `scenes/` — the build cleared the build's folders of those names, which
  * were the project's. Picking a site that already had its own `assets/`
  * emptied that. Neither was a crash; both were the author's files gone.
  */
 
 /**
- * The names an export owns at the top of its folder.
+ * The names a build owns at the top of its folder.
  *
  * Everything else in the folder belongs to the author — a repository's `.git`,
- * its README, a `CNAME` — and the export neither writes, deletes nor lists it.
+ * its README, a `CNAME` — and the build neither writes, deletes nor lists it.
  */
 export const BUILD_ROOTS: readonly string[] = [
   BUILD_LAYOUT.page,
@@ -62,7 +62,7 @@ async function identitiesAbove(path: string): Promise<string[]> {
 }
 
 /**
- * Why an export must not write into this folder, or `null` when it may.
+ * Why a build must not write into this folder, or `null` when it may.
  *
  * Asked before anything is written — the folder itself is not even created —
  * so a refusal leaves the disk exactly as it was.
@@ -79,7 +79,7 @@ export async function outputFolderProblem(
 
   if (self !== null && self === (await identityOf(projectPath))) {
     return (
-      'The output folder is the project itself, and an export there would replace the ' +
+      'The output folder is the project itself, and a build there would replace the ' +
       "project's own assets/ and scenes/ with the build's. Choose a folder of its own."
     );
   }
@@ -104,11 +104,11 @@ export async function outputFolderProblem(
 }
 
 /**
- * Whether a folder holds a build an export made, which it may then replace.
+ * Whether a folder holds an earlier build, which this one may then replace.
  *
- * Read off the manifest, which every export since builds were versioned has
+ * Read off the manifest, which every build since builds were versioned has
  * written with a `formatVersion` — under `game/`, or at the top of the folder
- * before format 7, so a folder exported by an earlier version is still one.
+ * before format 7, so a folder built by an earlier version is still one.
  * A folder some other tool filled with an `index.html` has no such file, and
  * is not ours to empty.
  */
@@ -127,10 +127,10 @@ async function isBuildFolder(outputDir: string): Promise<boolean> {
 }
 
 /**
- * The names an export would replace in a folder that is not one of its builds.
+ * The names a build would replace in a folder that is not one of its builds.
  *
  * Compared without case, as the volumes this runs on mostly compare them:
- * `Assets/` is the folder an export writing `assets/` would empty.
+ * `Assets/` is the folder a build writing `assets/` would empty.
  */
 async function takenNames(outputDir: string, owned: readonly string[]): Promise<string[]> {
   let entries: string[];
@@ -145,23 +145,23 @@ async function takenNames(outputDir: string, owned: readonly string[]): Promise<
 }
 
 /**
- * Checks the folder, creates it, and holds it for one export.
+ * Checks the folder, creates it, and holds it for one build.
  *
  * In that order, and the order is the point: every refusal that can be decided
- * without writing is decided first, so a refused export leaves nothing behind —
+ * without writing is decided first, so a refused build leaves nothing behind —
  * not even an empty folder inside the project.
  *
- * @param owned Every name the export will write at the top of the folder.
- * @param exporting The folders this project's exports are writing into, by
+ * @param owned Every name the build will write at the top of the folder.
+ * @param writing The folders this project's builds are writing into, by
  *   identity, which this one joins until it is released: two into one folder
  *   interleave their deletes and copies into a folder that is neither.
- * @returns What releases the folder, which the caller runs however the export ends.
+ * @returns What releases the folder, which the caller runs however the build ends.
  */
 export async function claimOutputFolder(
   outputDir: string,
   projectPath: string,
   owned: readonly string[],
-  exporting: Set<string>,
+  writing: Set<string>,
   home?: string,
 ): Promise<() => void> {
   const problem = await outputFolderProblem(outputDir, projectPath, home);
@@ -170,21 +170,21 @@ export async function claimOutputFolder(
   const taken = await takenNames(outputDir, owned);
   if (taken.length > 0) {
     throw new Error(
-      `This folder already holds ${taken.join(', ')}, which an export would replace, and ` +
-        'nothing in it says an export put them there. Choose an empty folder, or move them out first.',
+      `This folder already holds ${taken.join(', ')}, which a build would replace, and ` +
+        'nothing in it says a build put them there. Choose an empty folder, or move them out first.',
     );
   }
 
   await mkdir(outputDir, { recursive: true });
   const identity = await identityOf(outputDir);
   if (identity === null) throw new Error(`${outputDir} could not be created as a folder.`);
-  // Checked and taken with nothing awaited in between, so two exports that got
+  // Checked and taken with nothing awaited in between, so two builds that got
   // this far together cannot both take it.
-  if (exporting.has(identity)) {
-    throw new Error('An export into this folder is already running. Wait for it to finish.');
+  if (writing.has(identity)) {
+    throw new Error('A build into this folder is already running. Wait for it to finish.');
   }
-  exporting.add(identity);
+  writing.add(identity);
   return () => {
-    exporting.delete(identity);
+    writing.delete(identity);
   };
 }

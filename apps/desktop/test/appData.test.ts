@@ -53,7 +53,7 @@ describe('a file of Three Studio’s own data', () => {
     expect(said).toEqual([
       {
         file: 'counter.json',
-        message: `${join(directory, 'counter.json')}\nversion: written in format 1; this build reads format 2 and does not convert it`,
+        message: `${join(directory, 'counter.json')}\nversion: written in format 1; this version reads format 2 and does not convert it`,
       },
     ]);
   });

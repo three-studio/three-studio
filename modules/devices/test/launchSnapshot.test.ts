@@ -100,7 +100,7 @@ describe('a launch snapshot, decoded where it arrives and received with its docu
   });
 
   it('refuses a part that is not one at its place, with no number to say which build wrote it', () => {
-    expect(faults(decodeLaunchSnapshotJson({ ...sent(), version: 2 }))).toEqual(['version: is no field this build reads']);
+    expect(faults(decodeLaunchSnapshotJson({ ...sent(), version: 2 }))).toEqual(['version: is no field this version reads']);
     expect(faults(decodeLaunchSnapshotJson({ ...sent(), libraries: [] }))[0]).toMatch(/^libraries: expected/);
   });
 
@@ -125,7 +125,7 @@ describe('a launch snapshot, decoded where it arrives and received with its docu
     ]);
     expect(faults(decodeLaunchSnapshotJson({ ...sent(), settings: 'x', trap: 1 }))).toEqual([
       'settings: expected an object of settings, found "x"',
-      'trap: is no field this build reads',
+      'trap: is no field this version reads',
     ]);
   });
 

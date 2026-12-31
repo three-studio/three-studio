@@ -1,6 +1,6 @@
 import { checked, checks, fixedId, orNull, recordDecoder } from '@three-studio/core';
 import { noArguments, nothing, oneArgument, type ContributedChannel, type ContributedEvent } from '@three-studio/host-api';
-import { decodeExportProgress, decodeExportResult } from './result';
+import { decodeBuildProgress, decodeBuildResult } from './result';
 
 const text = checked(checks.string);
 
@@ -17,11 +17,11 @@ export const BUILD_CHANNELS = {
    *
    * **Which** profile is not a parameter, and that is the same decision as the
    * destination: a build should be reproducible from what is on disk. The
-   * Package dialog writes the active one before it asks for this, so the choice
-   * is already saved by the time the export runs — passing it again would let
+   * build dialog writes the active one before it asks for this, so the choice
+   * is already saved by the time the build runs — passing it again would let
    * the two disagree, with the dialog's copy winning over the file's.
    */
-  run: { name: fixedId('channel', 'project-build.run'), args: noArguments(), reply: decodeExportResult },
+  run: { name: fixedId('channel', 'project-build.run'), args: noArguments(), reply: decodeBuildResult },
   /**
    * Native folder picker for a profile's output folder, by the profile's id,
    * opened where the last one was. `null` when dismissed.
@@ -39,5 +39,5 @@ export const BUILD_CHANNELS = {
 
 /** What a build tells the window that asked for it, and no other. */
 export const BUILD_EVENTS = {
-  progress: { name: fixedId('channel', 'project-build.progress'), decode: decodeExportProgress },
+  progress: { name: fixedId('channel', 'project-build.progress'), decode: decodeBuildProgress },
 } as const satisfies Record<string, ContributedEvent<unknown>>;

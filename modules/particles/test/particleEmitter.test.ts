@@ -160,7 +160,7 @@ describe('a scene holding a particle emitter', () => {
     });
 
     expect(() => unwrap(decodeScene(registries, malformed), 'Scene file')).toThrow(
-      /components\.particleEmitter\.\w+\.\w+\.radius: expected a finite number, found "wide"[\s\S]*\.burst: is no field this build reads/,
+      /components\.particleEmitter\.\w+\.\w+\.radius: expected a finite number, found "wide"[\s\S]*\.burst: is no field this version reads/,
     );
   });
 

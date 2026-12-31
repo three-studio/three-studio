@@ -6,7 +6,7 @@ import * as projectBuildBackend from '@three-studio/project-build/backend';
 import { buildProfiles } from '@three-studio/project-build/core';
 import { commandLine, contentsOf, write } from '../../../test/samples/commandLine';
 import { wholeProject } from '../../../test/samples/wholeProject';
-import { buildProfileOf, exportBuild } from '../src/backend/buildGame';
+import { buildGame, buildProfileOf } from '../src/backend/buildGame';
 import { builtInRegistries } from './registries';
 
 /*
@@ -53,7 +53,7 @@ export async function buildingCommandLine(registries: BackendRegistries = builtI
     /** Builds a profile of a project held open, as an editor does: from its session, and not from the files alone. */
     async buildOpen(session: Project = project, profileId: string | null = null): Promise<void> {
       const profile = await buildProfileOf(registries, session, profileId);
-      await exportBuild({ registries, playerRoots: [root] }, session, profile, cli.out, () => undefined);
+      await buildGame({ registries, playerRoots: [root] }, session, profile, cli.out, () => undefined);
     },
     /**
      * The build it makes of what git keeps of the project, in another place, as
@@ -89,7 +89,7 @@ export async function wholeBuildingProject() {
 export async function builtFrom({ project, root }: { readonly project: Project; readonly root: string }, registries: BackendRegistries, folder = 'out') {
   const out = join(root, folder);
   const everything = { ...(await buildProfileOf(registries, project, null)), includeAllAssets: true };
-  const report = await exportBuild({ registries, playerRoots: [await playerIn(root)] }, project, everything, out, () => undefined);
+  const report = await buildGame({ registries, playerRoots: [await playerIn(root)] }, project, everything, out, () => undefined);
   const json = await readFile(join(out, BUILD_LAYOUT.manifest), 'utf8');
   const build = unwrap(decodeBuildManifest(unwrap(decodeJson(json), 'build.json')), 'build.json');
   const bundleOf = async (kind: AssetKind) => {

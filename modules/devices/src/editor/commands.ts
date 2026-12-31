@@ -223,7 +223,7 @@ async function sendLaunch(
  * Serves what is on screen to devices: what Play would run, unsaved edits
  * included, with nothing saved.
  *
- * One toast for the whole of it, as an export has: the launch takes a compile
+ * One toast for the whole of it, as a build has: the launch takes a compile
  * and a scan, and the running message becomes the result.
  */
 export async function launchProject(registries: CoreRegistries, services: EditorServices): Promise<void> {

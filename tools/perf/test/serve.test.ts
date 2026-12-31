@@ -6,14 +6,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { contentType, serveFolder, type StaticServer } from '../launch/serve';
 
 /*
- * The server an exported build is opened from. Its two duties are the types —
+ * The server a build is opened from. Its two duties are the types —
  * a `.wasm` served as anything but `application/wasm` cannot be compiled while
  * it streams, and Rapier and meshopt are WebAssembly — and staying inside the
  * folder it was given.
  */
 
 describe('the content types', () => {
-  it('names what an exported build holds', () => {
+  it('names what a build holds', () => {
     expect(contentType('index.html')).toBe('text/html; charset=utf-8');
     expect(contentType('player/main-1a2b.js')).toBe('text/javascript; charset=utf-8');
     expect(contentType('player/rapier.wasm')).toBe('application/wasm');

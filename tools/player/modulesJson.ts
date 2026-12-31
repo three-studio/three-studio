@@ -7,7 +7,7 @@ import { MODULES, type GameModule } from '../../apps/player/src/modules';
 import { manifestsIn, type Manifest } from '../packages/manifests.ts';
 
 /*
- * What the player says of its modules, for an export to choose from
+ * What the player says of its modules, for a build to choose from
  * (`PlayerModule`). None of it is listed by hand: what a module brings is what
  * activating it registers, and which files it is, what the bundler cut.
  */

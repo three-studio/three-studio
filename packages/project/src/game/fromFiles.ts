@@ -101,7 +101,7 @@ export async function gameFromFiles(
 
   // Not a kind nothing here names an asset of: a game that runs no script is
   // not refused for one that does not compile, nor made to carry them.
-  const bundles = await bundleKinds(registries, projectPath, assets.filter(({ kind }) => reached.kinds.has(kind)), 'export');
+  const bundles = await bundleKinds(registries, projectPath, assets.filter(({ kind }) => reached.kinds.has(kind)), 'build');
   warnings.push(...bundles.flatMap((bundle) => bundle.warnings ?? []));
 
   const files = reached.files.map((entry) => gameAsset(registries, projectPath, entry));

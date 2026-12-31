@@ -332,7 +332,7 @@ describe('the page', () => {
     expect(page.headers['cache-control']).toBe('no-store');
   });
 
-  it('leaves the player’s page on disk as an export copies it', async ({ served: { templateDir, ask } }) => {
+  it('leaves the player’s page on disk as a build copies it', async ({ served: { templateDir, ask } }) => {
     await ask(under(''));
 
     expect(await readFile(join(templateDir, 'index.html'), 'utf8')).toBe(TEMPLATE_HTML);

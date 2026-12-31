@@ -117,7 +117,7 @@ describe('a prefab as text', () => {
     const older = jsonOf({ ...prefabJsonOf(registries, treePrefab()), version, root: undefined });
 
     expect(() => readPrefab(older)).toThrow(
-      new RegExp(`^Prefab file\\nversion: written in .*; this build reads format ${PREFAB_FORMAT_VERSION} and does not convert it$`),
+      new RegExp(`^Prefab file\\nversion: written in .*; this version reads format ${PREFAB_FORMAT_VERSION} and does not convert it$`),
     );
     expect(PREFAB_FORMAT_VERSION).toBe(9);
   });

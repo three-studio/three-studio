@@ -70,7 +70,7 @@ export interface RunConditions {
   readonly electron: string;
   /** The Chromium inside Electron, which is what renders the editor. */
   readonly chromium: string;
-  /** The Chrome an exported build is opened in. */
+  /** The Chrome a build is opened in. */
   readonly chrome: string;
   readonly three: string;
   readonly commit: string;

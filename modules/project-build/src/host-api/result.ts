@@ -1,8 +1,8 @@
 import { checked, checks, listDecoder, listOf, RecordReader, recordDecoder, type DecodePath, type Decoded } from '@three-studio/core';
 
-/* What an export tells the window that asked for it: how it goes, then what it wrote. */
+/* What a build tells the window that asked for it: how it goes, then what it wrote. */
 
-export interface ExportProgress {
+export interface BuildProgress {
   /** `0..1`. */
   fraction: number;
   step: string;
@@ -11,17 +11,17 @@ export interface ExportProgress {
 /**
  * What a build weighs, in bytes, and where the weight is.
  *
- * The first thing an author looks at after an export, and the one thing the
+ * The first thing an author looks at after a build, and the one thing the
  * result could not answer: it counted scenes and assets, and never counted
  * bytes.
  *
- * Every file the export wrote falls in exactly one row, so the parts sum to
+ * Every file the build wrote falls in exactly one row, so the parts sum to
  * `total`. That is what makes a breakdown worth reading — a set of numbers that
  * nearly add up sends the reader looking for the rest.
  */
 export interface BuildSize {
   /**
-   * Every byte the export wrote, minus the list of what it wrote: that one is
+   * Every byte the build wrote, minus the list of what it wrote: that one is
    * written last and cannot appear in its own list. See `files.json`.
    */
   total: number;
@@ -44,7 +44,7 @@ export interface BuildSize {
   assets: Readonly<Record<string, number>>;
 }
 
-export interface ExportResult {
+export interface BuildResult {
   /** The profile it was made from: the active one, as the file said when it began. */
   profile: { id: string; name: string };
   outputDir: string;
@@ -65,8 +65,8 @@ export interface ShippedModule {
   because: string;
 }
 
-/** A phase of an export, as the window's progress bar reads it. */
-export function decodeExportProgress(value: unknown, path: DecodePath = []): Decoded<ExportProgress> {
+/** A phase of a build, as the window's progress bar reads it. */
+export function decodeBuildProgress(value: unknown, path: DecodePath = []): Decoded<BuildProgress> {
   const progress = new RecordReader(value, path);
   return progress.done({
     fraction: progress.read('fraction', checks.number),
@@ -88,8 +88,8 @@ const decodeShippedModules = listDecoder((value, path): Decoded<ShippedModule> =
   return module.done({ id: module.read('id', checks.string), because: module.read('because', checks.string) });
 });
 
-/** What an export wrote, and what it weighs. */
-export function decodeExportResult(value: unknown, path: DecodePath = []): Decoded<ExportResult> {
+/** What a build wrote, and what it weighs. */
+export function decodeBuildResult(value: unknown, path: DecodePath = []): Decoded<BuildResult> {
   const result = new RecordReader(value, path);
   const profile = result.record('profile');
   return result.done({

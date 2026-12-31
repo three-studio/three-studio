@@ -50,7 +50,7 @@ export const scenesLoading = defineSetting({
  *
  * No `problem`: a project value a problem refuses refuses the project at open,
  * and nothing here deserves that. A scene listed twice loads once, and one the
- * project lacks is said where it is missed — at a start, at an export — as
+ * project lacks is said where it is missed — at a start, at a build — as
  * `scenes.loading` and a profile's scenes tolerate one.
  */
 export const scenesPersistent = defineSetting({

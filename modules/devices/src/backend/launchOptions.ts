@@ -8,7 +8,7 @@ import { devicesLaunchForceWebGL, devicesLaunchMaxPixelRatio } from '@three-stud
  * Applied as `build.json` is served rather than kept in the launch, so that an
  * option changed while devices run needs no new launch — no snapshot, no
  * compile, no scan: the devices restart and fetch it. And written where the
- * player reads any export's settings, so that neither it nor the runtime has a
+ * player reads any build's settings, so that neither it nor the runtime has a
  * notion of a device, or of options.
  *
  * Forcing WebGL2 only ever adds to what the project says: unticking it gives

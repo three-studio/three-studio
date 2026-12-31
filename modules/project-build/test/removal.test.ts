@@ -27,7 +27,7 @@ const fileMenu = (registries: ReturnType<typeof windowRegistries>): (string | un
 
 describe('a window', () => {
   it('offers a build in its File menu', () => {
-    expect(fileMenu(windowRegistries())).toEqual(['Open Project…', 'Close Project', undefined, 'Package…']);
+    expect(fileMenu(windowRegistries())).toEqual(['Open Project…', 'Close Project', undefined, 'Build…']);
   });
 
   it('without the module, has no row for one, no command and no setting of it', () => {

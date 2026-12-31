@@ -4,7 +4,7 @@ import { playerModules } from '../../tools/player/plugin';
 import { threeWebgpuAlias, workspaceAliases } from '../../workspace-aliases';
 
 export default defineConfig({
-  // Relative, so the exported folder runs from any path — a subdirectory of a
+  // Relative, so the built folder runs from any path — a subdirectory of a
   // site, or a bare `npx serve` at its root.
   base: './',
   resolve: {
@@ -18,7 +18,7 @@ export default defineConfig({
     /*
      * `player/`, which says what it holds to whoever opens the folder.
      *
-     * Not `assets/`, which is where the exporter puts the project's own files:
+     * Not `assets/`, which is where the build puts the project's own files:
      * two things writing into one directory is a collision waiting for the
      * first texture named like a chunk.
      *
@@ -34,7 +34,7 @@ export default defineConfig({
         entryFileNames: 'player/main.[hash].js',
         chunkFileNames: (chunk) => `player/${chunkName(chunk)}.[hash].js`,
         assetFileNames: 'player/[name].[hash][extname]',
-        // Hex, the alphabet the exporter names the project's files in: no two
+        // Hex, the alphabet the build names the project's files in: no two
         // names that differ only by case, which a case-blind volume would store
         // as one file.
         hashCharacters: 'hex',

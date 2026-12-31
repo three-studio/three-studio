@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BuildPathError, foldKey, toBuildPath } from '../src/backend/plan/buildPath';
 
 /*
- * Almost no name in a build is the exporter's: assets are named by the
+ * Almost no name in a build is the builder's: assets are named by the
  * project, scenes by the id in their own file, side files by the model that
  * names them. This is the one gate they all pass.
  */

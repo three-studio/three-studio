@@ -18,15 +18,15 @@ import type { LibraryValues } from './libraries';
 import type { AssetSettingsJson } from './schema';
 
 /*
- * What an exported build carries beside the player: where each file is, and
+ * What a build carries beside the player: where each file is, and
  * `build.json`, which says what they are.
  */
 
 /**
- * Shape of the files an exported build carries beside the player.
+ * Shape of the files a build carries beside the player.
  *
  * Since format 7 the player and its data are written together and never need
- * to read each other across versions: an export always copies the player it
+ * to read each other across versions: a build always copies the player it
  * came with, and the device server serves the editor's own. The number is no
  * longer what lets a player read an older build — it is what lets a player say
  * plainly that the folder holds another version's data, which is what a
@@ -64,7 +64,7 @@ import type { AssetSettingsJson } from './schema';
  * the player reads this format and no other; see `BuildManifest`.
  *
  * 8 — `physics` carries the collision layers and the pairs that pass through
- * each other. An export copies the player it came with, so this only lets a
+ * each other. A build copies the player it came with, so this only lets a
  * player of 7 dropped beside this data say so, rather than build every
  * collider on one layer.
  *
@@ -86,11 +86,11 @@ import type { AssetSettingsJson } from './schema';
 export const BUILD_FORMAT_VERSION = 8;
 
 /**
- * Where everything is in an exported build, said once.
+ * Where everything is in a build, said once.
  *
- * The export owns these names in the folder it writes, and nothing else there:
+ * The build owns these names in the folder it writes, and nothing else there:
  * whatever an author keeps beside a build — a repository's `.git`, a README, a
- * `CNAME` — is never read, written or listed. Read by the exporter, by the
+ * `CNAME` — is never read, written or listed. Read by the build, by the
  * player (which finds the manifest here), by the device server (which serves
  * the same layout) and by the Package dialog (which says which names are the
  * build's).
@@ -100,7 +100,7 @@ export const BUILD_LAYOUT = {
   page: 'index.html',
   /** Its icon, beside it. */
   icon: 'favicon.svg',
-  /** What the export wrote, with a digest of each file, for a verifier. */
+  /** What the build wrote, with a digest of each file, for a verifier. */
   files: 'files.json',
   /** The prebuilt engine, the same for every game. */
   player: 'player',
@@ -128,14 +128,14 @@ export interface BuildScene {
  * entry scene and the compiled scripts.
  *
  * Declared here rather than at either end, because it crosses a boundary
- * neither side can import across: the exporter writes it from the main process
+ * neither side can import across: the build writes it from the main process
  * and the player reads it in a browser, through `decodeBuildManifest`. It used
  * to be stated three times — written from an unannotated literal, read back
  * through an interface kept by hand, and restated in part a third time for the
  * entry scene.
  *
  * **Every field is required, and none is ever kept for an older reader.** This
- * file is only ever read by the player copied beside it in the same export, so
+ * file is only ever read by the player copied beside it in the same build, so
  * a field it no longer needs is simply gone, and a player meeting another
  * format says so instead of guessing. `files.json`, which tools outside this
  * repository read, keeps every field it has ever had.
@@ -231,7 +231,7 @@ const decodeBundles = recordDecoder(checks.assetKind, text);
  */
 export function decodeBuildManifest(value: unknown, path: DecodePath = []): Decoded<BuildManifest> {
   if (isRecord(value) && value['formatVersion'] !== BUILD_FORMAT_VERSION) {
-    const message = `holds format ${shown(value['formatVersion'])} data beside a player that reads format ${BUILD_FORMAT_VERSION}: export the game again`;
+    const message = `holds format ${shown(value['formatVersion'])} data beside a player that reads format ${BUILD_FORMAT_VERSION}: build the game again`;
     return { ok: false, diagnostics: [{ code: 'format.version', message, path: [...path, 'formatVersion'] }] };
   }
   const build = new RecordReader(value, path);

@@ -338,7 +338,7 @@ function countOf(component: ParticleEmitterComponent): number {
  *
  * They can, because the seeds below are a pure function of those two — which is
  * the second thing determinism buys, after making an emitter look the same in
- * the editor and in the exported build.
+ * the editor and in the build.
  */
 function geometryKeyOf(count: number, shape: ParticleEmitterComponent['shape']): string {
   return `particles:${count}:${shape}`;
@@ -424,7 +424,7 @@ function bakeGeometry(
  * mulberry32: thirty-two bits of state, and good enough for a cloud of dots.
  *
  * Seeded on purpose, and it is not a detail. The constants are baked once, so
- * `Math.random` would give the editor and the exported build two different
+ * `Math.random` would give the editor and the build two different
  * plumes out of one document, and would reshuffle every particle each time the
  * count was nudged by one. A document that describes a scene has to describe
  * this one too.

@@ -20,7 +20,7 @@ import { ViewportOverlay } from './overlay/ViewportOverlay';
  * Everything this projection lays over the scene, and a build will not.
  *
  * The list is the deliverable, not a convenience. Three modes project the same
- * `SceneDoc` — the edit view, Play, and an exported build — and until this
+ * `SceneDoc` — the edit view, Play, and a build — and until this
  * existed the difference between the first and the other two was not written
  * down anywhere: it had to be deduced by reading a thousand lines of viewport.
  * A difference that is **stated** is a decision; a difference that has to be

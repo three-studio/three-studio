@@ -30,7 +30,7 @@ describe('a model’s settings', () => {
     expect(modelKind.decode(fbx, [])).toEqual({ ok: true, value: fbx });
     expect(faults(modelKind.decode({ ...fbx, format: { kind: 'fbx', importCameras: true } }, []))).toEqual([
       'format.collisionMeshes: is missing',
-      'format.importCameras: is no field this build reads',
+      'format.importCameras: is no field this version reads',
     ]);
   });
 
@@ -82,11 +82,11 @@ describe('a material', () => {
     const read = (file: unknown) => faults(readDocument(registries, materialKind, JSON.stringify(file), fixedId('asset', 'stone')));
 
     expect(read({ version: 1, material: { ...older, colorMap: colorMapId } })).toEqual([
-      'version: written in format 1; this build reads format 2 and does not convert it',
+      'version: written in format 1; this version reads format 2 and does not convert it',
     ]);
     expect(read({ version: MATERIAL_ASSET_VERSION, material: { ...older, colorMap: colorMapId } })).toEqual([
       'material.colorMapId: is missing',
-      'material.colorMap: is no field this build reads',
+      'material.colorMap: is no field this version reads',
     ]);
   });
 

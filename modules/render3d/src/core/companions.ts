@@ -35,8 +35,8 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
  * and the decoding came after it, so `%2e%2e/` — two dots, spelled the way a
  * URI spells them — passed as an ordinary name and came out as `../`. Every
  * caller joins what this returns onto a folder: an import copied the file it
- * named into the project, the preview served it, a move renamed it, and an
- * export put it in a folder the author then publishes. A model downloaded from
+ * named into the project, the preview served it, a move renamed it, and a
+ * build put it in a folder the author then publishes. A model downloaded from
  * anywhere decided which file.
  *
  * `..` is refused as a segment, not as two characters: `leaf..final.png` is a

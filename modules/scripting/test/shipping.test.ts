@@ -51,7 +51,7 @@ describe('the scripts of a game a window launches', () => {
 });
 
 describe('a script that does not compile', () => {
-  it('refuses an export and a launch, in the compiler’s words', async () => {
+  it('refuses a build and a launch, in the compiler’s words', async () => {
     const shop = await projectWith(registries, BROKEN);
 
     for (const refused of [() => builtFrom(shop, registries), shop.game]) await expect(refused()).rejects.toThrow(/^Scripts did not compile:\n.*Spin\.ts.*\n?/s);

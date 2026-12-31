@@ -17,12 +17,12 @@ files:
 asarUnpack:
   - '**/node_modules/sharp/**/*'
   - '**/node_modules/@img/**/*'
-# The prebuilt web player, which `File > Export for Web` copies. Without it a
-# packaged build can open projects but cannot export one, and `findPlayer`
+# The prebuilt web player, which `File > Build…` copies. Without it a
+# packaged build can open projects but cannot build one, and `findPlayer`
 # looks here first.
 #
 # The device client beside it, never inside it: the device server adds it to
-# the pages it serves a phone, and an export copies the player's folder whole —
+# the pages it serves a phone, and a build copies the player's folder whole —
 # a published game must not carry a script that reports to an editor.
 # The device server looks here first.
 extraResources:

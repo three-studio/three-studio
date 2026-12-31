@@ -25,7 +25,7 @@ samples.activate(registries);
 /*
  * Deleting an asset is the one operation no undo takes back, so what uses it
  * has to be answerable before the file goes. This walks the same places the
- * exporter collects from — the two disagreeing would mean one shipping a
+ * build collects from — the two disagreeing would mean one shipping a
  * texture the other says nothing references.
  */
 

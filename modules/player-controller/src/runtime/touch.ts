@@ -36,8 +36,8 @@ class TouchSet {
     private readonly world: World,
     private readonly mode: TouchControlsMode,
   ) {
-    // On the window rather than the canvas, which is what lets the tap on an
-    // exported build's Start button be the one that summons the controls —
+    // On the window rather than the canvas, which is what lets the tap on a
+    // build's Start button be the one that summons the controls —
     // they are then already there when the game begins rather than costing a
     // first, wasted touch. Absent in Node, where nothing is ever built.
     if (typeof window === 'undefined') return;

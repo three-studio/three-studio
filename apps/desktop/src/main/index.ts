@@ -64,7 +64,7 @@ void app.whenReady().then(async () => {
   const registries = createBackendRegistries();
   activateCore(registries);
   // The modules' core parts too: the main process decodes scenes, and reads
-  // which assets each component names for an export.
+  // which assets each component names for a build.
   audioCore.activate(registries);
   devicesCore.activate(registries);
   particlesCore.activate(registries);

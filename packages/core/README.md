@@ -5,7 +5,7 @@ editor built on Three.js, React and Electron.
 
 Scene documents, project files, prefabs, the component tables, the asset manifest, and the
 serialization that reads and writes all of it. **It depends on nothing** — not three, not React, not
-Node — which is what lets the editor, the runtime, the Electron main process and an exported web
+Node — which is what lets the editor, the runtime, the Electron main process and a web
 build all agree on one shape for a scene.
 
 ```bash

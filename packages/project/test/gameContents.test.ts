@@ -50,7 +50,7 @@ function source(overrides: Partial<GameSource> = {}): GameSource {
   return { entry: { id: ENTRY, name: 'Level', sceneJson: UNSAVED }, libraries: {}, settings: {}, ...overrides };
 }
 
-/** Places no launch and no export gives, so that a manifest can only have them from here. */
+/** Places no launch and no build gives, so that a manifest can only have them from here. */
 const PLACES: GamePlaces = {
   scene: ({ id }) => `s/${id}`,
   asset: ({ entry }) => `a/${entry.id}`,

@@ -13,7 +13,7 @@ import type { SceneDoc } from './schema';
  *
  * This is Blender's `poll()` and Unreal's `CanEditChange`, as a function on
  * plain data rather than a method: `EntityDoc` is JSON, and it has to stay JSON
- * for the play-mode snapshot, the save and the web export to work.
+ * for the play-mode snapshot, the save and the web build to work.
  *
  * **Not a permission system.** These say what makes sense, not what is allowed.
  * Every command keeps its own refusals — see `graph.ts` — so a capability

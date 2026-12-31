@@ -6,7 +6,7 @@ import { applyLaunchOptions } from '../src/backend/launchOptions';
 
 /*
  * The launch options a device's renderer reads, applied to the manifest as it
- * is served: the player reads them as it reads any export's, and neither it
+ * is served: the player reads them as it reads any build's, and neither it
  * nor the runtime ever learns that a device asked.
  */
 

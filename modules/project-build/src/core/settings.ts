@@ -81,7 +81,7 @@ export function missingProfile(profiles: readonly BuildProfile[], id: string): r
   return [`No build profile "${id}". This project has ${known}.`];
 }
 
-/** The project's build profiles, edited and built in Package…: no row of Project Settings. */
+/** The project's build profiles, edited and built in File ▸ Build…: no row of Project Settings. */
 export const buildProfiles = defineSetting({
   id: fixedId('setting', 'project-build.profiles'),
   scope: 'project',
@@ -100,7 +100,7 @@ export const buildProfiles = defineSetting({
     profiles.flatMap(({ name, scenes: shipped }) => shipped.flatMap((id) => missingScene(scenes, id, `in the build profile "${name}"`))),
 });
 
-/** The profile Package… opens on and an export runs. */
+/** The profile that dialog opens on and a build runs. */
 export const buildActiveProfile = defineSetting({
   id: fixedId('setting', 'project-build.activeProfile'),
   scope: 'project',

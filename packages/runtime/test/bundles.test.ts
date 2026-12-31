@@ -83,7 +83,7 @@ describe('the bundles of a build', () => {
     registries.bundleLoaders.register({ id: 'sample.signal', load: () => Promise.resolve('signals') });
 
     await expect(loadBundles(registries, { 'sample.signal': 'signals.1a2b.txt', sparks: 'sparks.5e6f.txt' }, at)).rejects.toThrow(
-      'No module of this game loads its sparks bundle: export it again.',
+      'No module of this game loads its sparks bundle: build it again.',
     );
   });
 });

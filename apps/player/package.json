@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "The player an exported web build ships, which runs a scene document with no editor.",
+  "description": "The player a web build ships, which runs a scene document with no editor.",
   "scripts": {
     "build": "vite build",
     "build:web": "npm run build"

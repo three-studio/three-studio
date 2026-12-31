@@ -511,7 +511,7 @@ describe('a collider', () => {
     const where = `components.collider.${gate.entity.id}.${id}`;
     expect(read.ok ? [] : read.diagnostics.map(({ path, message }) => `${path.join('.')}: ${message}`)).toEqual([
       `${where}.sensor: is missing`,
-      `${where}.isSensor: is no field this build reads`,
+      `${where}.isSensor: is no field this version reads`,
     ]);
   });
 

@@ -102,13 +102,13 @@ export const devicesLiveReload = defineSetting({
 
 /*
  * The launch options: how this person looks at their phones today, not how
- * the game is made — an export never carries them.
+ * the game is made — a build never carries them.
  */
 
 /**
  * Draw with WebGL2 even where WebGPU is offered. Laid over the project's
  * settings in the `build.json` a device fetches, so the player reads it as it
- * reads any export's, and every device restarts on it.
+ * reads any build's, and every device restarts on it.
  */
 export const devicesLaunchForceWebGL = defineSetting({
   id: fixedId('setting', 'devices.launch.forceWebGL'),

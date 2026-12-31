@@ -97,7 +97,7 @@ export class StudioTime {
    * @param raw Real seconds since the previous frame, already clamped by the
    *   caller. Clamping stays with the render loop because it is the render loop
    *   that knows what a missed frame means there — a backgrounded editor tab and
-   *   a stalled exported build want the same ceiling for different reasons.
+   *   a stalled build want the same ceiling for different reasons.
    */
   advance(raw: number): void {
     if (!Number.isFinite(raw) || raw < 0) return;

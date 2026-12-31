@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { BUILD_LAYOUT } from '@three-studio/core';
 import { serveChannel, type ServedChannel } from '@three-studio/project';
 import { BUILD_CHANNELS, BUILD_EVENTS } from '@three-studio/project-build/host-api';
-import { buildProfileOf, exportBuild } from './buildGame';
+import { buildGame, buildProfileOf } from './buildGame';
 import { readOutputFolders, rememberOutputFolder } from './outputFolders';
 
 /**
@@ -18,8 +18,8 @@ export const buildChannels: readonly ServedChannel[] = [
     // profile, and of a project just opened on another computer, so the
     // message names the panel where one is chosen.
     const folder = (await readOutputFolders(host.appData, project.path))[profile.id];
-    if (folder === undefined) throw new Error(`"${profile.name}" has no output folder. Choose one in Package.`);
-    return exportBuild(host, project, profile, folder, (progress) => window.tell(BUILD_EVENTS.progress, progress));
+    if (folder === undefined) throw new Error(`"${profile.name}" has no output folder. Choose one in File ▸ Build….`);
+    return buildGame(host, project, profile, folder, (progress) => window.tell(BUILD_EVENTS.progress, progress));
   }),
   serveChannel(BUILD_CHANNELS.chooseFolder, async ({ host, window }, profileId) => {
     const { path } = host.project();

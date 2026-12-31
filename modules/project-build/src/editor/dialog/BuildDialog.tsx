@@ -43,7 +43,7 @@ const TARGETS: Record<BuildTargetId, { label: string; description: string }> = {
 /**
  * Which names in the folder are the build's, said where the folder is chosen.
  *
- * The export keeps exactly these in step with the project — what it no longer
+ * The build keeps exactly these in step with the project — what it no longer
  * ships is taken back from them — and never reads, writes or lists anything
  * else there. A repository's `.git`, a README or a CNAME beside a build is the
  * author's, and an author who knows which names are not is an author who does
@@ -52,7 +52,7 @@ const TARGETS: Record<BuildTargetId, { label: string; description: string }> = {
 const OUTPUT_FOLDER_HINT =
   `The build is ${BUILD_LAYOUT.page}, ${BUILD_LAYOUT.icon}, ${BUILD_LAYOUT.files}, ` +
   `${BUILD_LAYOUT.player}/ and ${BUILD_LAYOUT.game}/, kept in step with the project on every ` +
-  'export. Everything else in the folder is yours and is left as it is.';
+  'build. Everything else in the folder is yours and is left as it is.';
 
 const INPUT =
   'w-full rounded-xs border border-line-soft bg-surface-0 px-2 py-1 text-2xs text-ink outline-none focus:border-accent';
@@ -69,7 +69,7 @@ function BuildDialog({ onClose, onBuild }: { readonly onClose: () => void; reado
   // claimed first would ship that other file. See `SceneEntry.shadowedBy`.
   const known = useStore(services.project.store, (s) => s.scenes).filter((scene) => scene.shadowedBy === null);
   const [draft, setDraft] = useState<BuildProfile[]>(() => services.settings.get(buildProfiles));
-  // Shipped with every profile, ticked or not: the export adds them.
+  // Shipped with every profile, ticked or not: the build adds them.
   const persistent = services.settings.get(scenesPersistent);
   const [activeId, setActiveId] = useState(() => services.settings.get(buildActiveProfile));
   const [busy, setBusy] = useState(false);
@@ -94,7 +94,7 @@ function BuildDialog({ onClose, onBuild }: { readonly onClose: () => void; reado
     setDraft(draft.map((candidate) => (candidate.id === activeId ? { ...candidate, ...changes } : candidate)));
   };
 
-  // The profiles and the one chosen, written together: the export runs the
+  // The profiles and the one chosen, written together: the build runs the
   // active one, as the file says.
   const persist = (): Promise<void> =>
     saveSettings(services, new Map<Setting<unknown>, unknown>([[buildProfiles, draft], [buildActiveProfile, activeId]]));
@@ -161,7 +161,7 @@ function BuildDialog({ onClose, onBuild }: { readonly onClose: () => void; reado
 
   return (
     <Modal
-      title="Package"
+      title="Build"
       sections={sections}
       activeSection={activeId}
       onSelectSection={setActiveId}
@@ -267,7 +267,7 @@ function BuildDialog({ onClose, onBuild }: { readonly onClose: () => void; reado
               <p className="mt-1 text-2xs text-error">{baseProblem}</p>
             ) : (
               // The resolved example, so a missing trailing slash is visible
-              // here rather than as a folder of 404s after the export.
+              // here rather than as a folder of 404s after the build.
               <p
                 className="mt-1 truncate text-2xs text-ink-dim"
                 {...tooltip(`${base}${BUILD_LAYOUT.game}/…`)}
@@ -331,7 +331,7 @@ function BuildDialog({ onClose, onBuild }: { readonly onClose: () => void; reado
 
 /**
  * A profile's scenes, in the project's order: ticked to ship, the first ticked
- * the entry, a persistent scene marked — the export ships it whatever is
+ * the entry, a persistent scene marked — the build ships it whatever is
  * ticked. Apart from the dialog, which floats above the window, so that its
  * rows render on their own.
  */

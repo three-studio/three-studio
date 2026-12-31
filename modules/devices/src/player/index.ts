@@ -10,7 +10,7 @@ import { clearAlive, markAlive, readReload, type MarkStorage } from './reloadMar
 /*
  * The device client: the script the device server puts first in the `<head>`
  * of every page it serves — the player's and the waiting page — and that no
- * export carries.
+ * build carries.
  *
  * A classic script, so that it runs before the player's module, which is
  * deferred: it listens before the player can say anything. Every URL here is

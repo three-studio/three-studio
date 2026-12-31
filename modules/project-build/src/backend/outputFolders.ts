@@ -3,7 +3,7 @@ import type { AppData, AppDataFile } from '@three-studio/project';
 
 /*
  * `output-folders.json`, in the app's data directory: the folder each build
- * profile of each project last exported to, on this computer.
+ * profile of each project was last built into, on this computer.
  *
  * Not in the project, where it was a field of the profile: it is an absolute
  * path on the author's computer, and a project is a thing that gets shared.
@@ -16,7 +16,7 @@ import type { AppData, AppDataFile } from '@three-studio/project';
  */
 
 /**
- * The folder each build profile of each project last exported to, on this
+ * The folder each build profile of each project was last built into, on this
  * computer: by project path, since a project has no id, then by profile id.
  */
 interface OutputFolders {

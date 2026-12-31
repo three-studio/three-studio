@@ -1,7 +1,7 @@
 /*
  * A path inside a build, and the one place it is decided what may be one.
  *
- * Almost no file in a build is named by the exporter: an asset by its place in
+ * Almost no file of a build is named here: an asset by its place in
  * the project, a scene by the id in its file, a model's side files by the
  * model, the player's chunks by Vite. Each name used to go straight into
  * `join(outputDir, …)`, so a scene file carrying `"id": "../../x"` wrote outside
@@ -63,7 +63,7 @@ export function isBuildPath(path: string): path is BuildPath {
  * name came from somewhere that should not be naming files, and quietly fixing
  * it would hide where.
  *
- * **Windows' rules too**, though the export may run on a Mac: a build is a
+ * **Windows' rules too**, though the build may run on a Mac: a build is a
  * folder that travels, and a repository holding `con.png` or `name.` cannot be
  * checked out on a PC at all.
  */

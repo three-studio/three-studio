@@ -132,7 +132,7 @@ export function writeSettings(
   for (const [key, value] of Object.entries(change)) {
     const setting = isSettingId(key) ? registries.settings.get(key) : undefined;
     if (setting?.scope !== scope) {
-      refused.push({ code: 'field.unexpected', message: `is no ${scope} setting this build registers`, path: [key] });
+      refused.push({ code: 'field.unexpected', message: `is no ${scope} setting this version registers`, path: [key] });
       continue;
     }
     const decoded = setting.decode(value, [key]);

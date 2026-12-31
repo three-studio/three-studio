@@ -2,5 +2,5 @@
 
 export { BUILD_CHANNELS, BUILD_EVENTS } from './channels';
 export { buildReport } from './report';
-export { decodeExportProgress, decodeExportResult } from './result';
-export type { BuildSize, ExportProgress, ExportResult, ShippedModule } from './result';
+export { decodeBuildProgress, decodeBuildResult } from './result';
+export type { BuildProgress, BuildResult, BuildSize, ShippedModule } from './result';

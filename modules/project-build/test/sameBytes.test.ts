@@ -12,11 +12,11 @@ import { shippedIn, wholeBuildingProject } from './building';
  * nobody can tell a difference that does not matter from one that does.
  *
  * What could tell them apart is where the project is, the order its folders are
- * read in, what its cache holds, and the session it was exported from. The two
+ * read in, what its cache holds, and the session it was built from. The two
  * builds below differ by all four.
  */
 
-describe('a project exported by the editor, and its checkout built by the command line', () => {
+describe('a project built by the editor, and its checkout built by the command line', () => {
   const always = [
     'files.json',
     'game/assets/images/brick.png',

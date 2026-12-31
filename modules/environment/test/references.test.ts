@@ -15,7 +15,7 @@ import { lightSource, skySource, surrounding } from './scenes';
 /*
  * The images that surround a scene are its components', as a model is: every
  * walk that follows what a scene holds finds them there. The scene's own once,
- * which each walk had to ask apart, they were forgotten by the export: a build
+ * which each walk had to ask apart, they were forgotten by the build: a build
  * came up with no sky and every surface unlit.
  */
 

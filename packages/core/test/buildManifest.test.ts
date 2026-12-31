@@ -11,7 +11,7 @@ import {
 } from '../src';
 
 /*
- * `build.json` crosses from the exporter to a browser, and the player used to
+ * `build.json` crosses from the build to a browser, and the player used to
  * take it as it came, asserted: a folder half uploaded failed on whatever field
  * was read first. Its structure is decoded here, with no registries; what only
  * they can read — a setting, an asset's settings, a document — rides through as
@@ -53,7 +53,7 @@ describe('build.json', () => {
   it('of another format is refused first and alone, saying what to do', () => {
     const older = { formatVersion: 7, title: 3, scripts: null };
     expect(faults(older)).toEqual([
-      `format.version formatVersion: holds format 7 data beside a player that reads format ${BUILD_FORMAT_VERSION}: export the game again`,
+      `format.version formatVersion: holds format 7 data beside a player that reads format ${BUILD_FORMAT_VERSION}: build the game again`,
     ]);
     expect(faults({ title: 'Races' })).toHaveLength(1);
     expect(faults({ title: 'Races' })[0]).toMatch(/^format\.version formatVersion: holds format undefined data/);
@@ -63,8 +63,8 @@ describe('build.json', () => {
     const { title: _title, ...untitled } = manifest();
     expect(faults(untitled)).toEqual(['field.missing title: is missing']);
     expect(faults({ ...manifest(), scripts: null, textureEncodings: {} })).toEqual([
-      'field.unexpected scripts: is no field this build reads',
-      'field.unexpected textureEncodings: is no field this build reads',
+      'field.unexpected scripts: is no field this version reads',
+      'field.unexpected textureEncodings: is no field this version reads',
     ]);
     expect(
       faults({

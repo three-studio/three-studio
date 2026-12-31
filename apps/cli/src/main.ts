@@ -19,7 +19,7 @@ import * as waterCore from '@three-studio/water/core';
 import { run } from './run';
 
 /*
- * The command line's composition root: a project opened, read and exported as
+ * The command line's composition root: a project opened, read and built as
  * the desktop app does it, in Node, with no Electron and no window.
  *
  * With no window it has nobody to answer: it serves no channel, and makes none

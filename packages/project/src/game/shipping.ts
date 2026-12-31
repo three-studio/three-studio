@@ -31,7 +31,7 @@ export async function bundleKinds(
   registries: ProjectRegistries,
   projectPath: string,
   assets: readonly AssetEntry[],
-  purpose: 'play' | 'export',
+  purpose: 'play' | 'build',
 ): Promise<readonly BundledKind[]> {
   const bundled: BundledKind[] = [];
   for (const part of registries.assetKindBackends.values()) {

@@ -96,7 +96,7 @@ export type {
   AssetSettings,
   AssetSettingsJson,
 } from './assets/schema';
-/* What an exported build carries, and where: written by the exporter, read by the player. */
+/* What a build carries, and where: written by the build, read by the player. */
 export {
   BUILD_FORMAT_VERSION,
   BUILD_LAYOUT,

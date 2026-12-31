@@ -26,7 +26,7 @@ import type { ComponentDoc, ComponentTypeId, ComponentTypes, SceneDoc } from '..
  * a behaviour per type in `packages/runtime/src/behaviour`.
  *
  * **It describes a type; it does not live in the data.** `EntityDoc` stays plain
- * JSON, which is what makes the play-mode snapshot, the save and the web export
+ * JSON, which is what makes the play-mode snapshot, the save and the web build
  * work.
  */
 

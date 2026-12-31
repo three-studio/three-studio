@@ -75,7 +75,7 @@ describe('the asset settings', () => {
     ]);
     const texture = imported.find((settings) => settings.kind === 'texture');
     expect(faults(decodeAssetSettings(registries, { ...texture, ...samples.signalKind.create() }))).toContain(
-      'colorSpace: is no field this build reads',
+      'colorSpace: is no field this version reads',
     );
   });
 });

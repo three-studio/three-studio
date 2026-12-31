@@ -68,7 +68,7 @@ export interface PlayHost {
 /**
  * Where a running game finds its scenes: by id or by name, never by path — a
  * build files every scene under its id, so a script naming a path would work
- * here and break once exported.
+ * here and break once built.
  *
  * The entry is answered from what Play started with every time it is asked
  * for, not only the first: a script that restarts the level asks for the scene
@@ -317,7 +317,7 @@ export class PlaySession {
 
       // A game rather than a world alone, so a script can move to another
       // scene while playing in the editor — a menu that starts a level has to
-      // be testable without exporting a build first. The scene it starts on is
+      // be testable without making a build first. The scene it starts on is
       // the document being edited, not `startScene`: pressing Play means "run
       // what is on screen".
       const source = playSceneSource(this.host.registries, project, inputs.entry, (path) =>
@@ -367,7 +367,7 @@ export class PlaySession {
       // handed the document, a script wrote the editor's scene, silently while
       // it had not been edited since it was opened, and with a `TypeError` that
       // disabled the script once immer had frozen it, where the same script
-      // works in the exported player. Still one copy per Play: it used to be
+      // works in a build's player. Still one copy per Play: it used to be
       // taken for Stop, and is taken for the game.
       //
       // Not the expansion: the game expands every scene it runs, and handing
@@ -425,7 +425,7 @@ export class PlaySession {
    * the scene started — no camera, no light, a body with no collider — which
    * goes into `warnings` without `onWarning` hearing of it, then whatever it
    * raises later. The game clears those of the scene left as it goes, so they
-   * are never listed over the next one's. The exported player says them again
+   * are never listed over the next one's. A build's player says them again
    * at every scene; so does this.
    *
    * `entryId` is the scene Play started from: the window's, the one the

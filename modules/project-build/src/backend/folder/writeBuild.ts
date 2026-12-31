@@ -7,7 +7,7 @@ import type { BuildPlan, PlannedFile } from '../plan/buildPlan';
 import { walkFiles, type WalkedFile } from './walk';
 
 /*
- * The one place an export writes, and it writes the plan.
+ * The one place a build writes, and it writes the plan.
  *
  * In four passes, and their order is what keeps a folder usable:
  *
@@ -37,13 +37,13 @@ const SWITCH_FILES: readonly string[] = [BUILD_LAYOUT.manifest, BUILD_LAYOUT.pag
 export async function writeBuild(
   plan: BuildPlan,
   outputDir: string,
-  /** The names the export owns at the top of the folder; nothing else in it is read or touched. */
+  /** The names the build owns at the top of the folder; nothing else in it is read or touched. */
   roots: readonly string[],
   onProgress: (fraction: number) => void = () => {},
 ): Promise<void> {
   const files = plan.files();
   // Compared without case, as the volumes this runs on mostly compare them:
-  // `Assets/` is the folder an export writing `assets/` writes into.
+  // `Assets/` is the folder a build writing `assets/` writes into.
   const owned = new Set(roots.map((name) => name.toLowerCase()));
   const found = await walkFiles(
     outputDir,
@@ -78,7 +78,7 @@ export async function writeBuild(
   // --- 3. what the build no longer holds --------------------------------------
   /*
    * Content-addressed names land beside their predecessors rather than over
-   * them, so a folder re-exported through a morning of tweaking one texture
+   * them, so a folder rebuilt through a morning of tweaking one texture
    * would carry every round of it — and a stale chunk of the player, a scene
    * deleted from the project, or the scripts of a project that has none left
    * would be published with the build. Under the build's own names only:

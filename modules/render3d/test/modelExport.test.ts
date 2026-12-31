@@ -14,7 +14,7 @@ const registries = backendRegistries();
 const gltf = (buffers: readonly string[], images: readonly string[] = []): string =>
   JSON.stringify({ asset: { version: '2.0' }, buffers: buffers.map((uri) => ({ uri })), images: images.map((uri) => ({ uri })) });
 
-/** An export of the project, where it put its model, and every file it lists. */
+/** A build of the project, where it put its model, and every file it lists. */
 async function shipped(shop: Awaited<ReturnType<typeof projectWith>>, folder?: string) {
   const { out, build, warnings } = await builtFrom(shop, registries, folder);
   const model = assertDefined(Object.values(build.assets).find((path) => path.endsWith('.gltf')), 'the model in the build');
@@ -57,7 +57,7 @@ describe('models that come with other files', () => {
     expect((await verifyBuild(out)).ok).toBe(true);
 
     /*
-     * A side file edited after an export used to keep its URL, the model's
+     * A side file edited after a build used to keep its URL, the model's
      * name did not change, and a visitor who had seen the model was served the
      * old texture from the cache. Any of them changing is a new folder.
      */
@@ -69,7 +69,7 @@ describe('models that come with other files', () => {
 
   it('ships nothing a model names outside its own folder', async () => {
     // `%2e%2e` decodes to `..`. The name was checked before it was decoded, so
-    // the export copied a file from beside the project into the build — and,
+    // the build copied a file from beside the project into the build — and,
     // the same name joined onto the output, wrote it beside the build too.
     const shop = await projectWith(registries, { 'models/Tri.gltf': gltf(['%2e%2e/%2e%2e/%2e%2e/secret.txt']) });
     await writeFile(join(shop.root, 'secret.txt'), 'private', 'utf8');

@@ -48,7 +48,7 @@ export interface DeviceServerOptions {
   settings: BackendHost['settings'];
   /** `device-certificate.json`, beside it: the certificate HTTPS is served under, and its key. */
   certificateFile: string;
-  /** Where to look for the prebuilt player, as the exporter looks, and for the device client beside it. */
+  /** Where to look for the prebuilt player, as the build looks, and for the device client beside it. */
   templateRoots: readonly string[];
   /** The device client, the module's own unless a test looks for one nobody built. */
   client?: Prebuilt;
@@ -66,7 +66,7 @@ export interface DeviceServerOptions {
   trace?: ((line: string) => void) | undefined;
 }
 
-/** The device client, which the server adds to every page it serves: apart from the player's folder, which an export copies. */
+/** The device client, which the server adds to every page it serves: apart from the player's folder, which a build copies. */
 export const DEVICE_CLIENT: Prebuilt = {
   packaged: 'device-client',
   workspace: join('modules', 'devices', 'dist'),

@@ -83,7 +83,7 @@ describe('a document read in this process', () => {
     const refused = libraries.get('sample.tuning')?.refused;
     expect(refused?.get(FUTURE)).toMatchObject({ path: 'assets/tunings/Future.tuning.json' });
     expect(refused?.get(FUTURE)?.diagnostics.map((fault) => fault.message)).toEqual([
-      'written in format 99; this build reads format 1 and does not convert it',
+      'written in format 99; this version reads format 1 and does not convert it',
     ]);
     expect(refused?.get(OLD)?.diagnostics.map((fault) => fault.path.at(-1))).toEqual(['gain']);
   });

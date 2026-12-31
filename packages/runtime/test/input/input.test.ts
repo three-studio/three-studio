@@ -4,8 +4,8 @@ import { Input, type InputOptions } from '../../src/input/Input';
 /*
  * Where the game hears its keys.
  *
- * Window-wide, every key the page received was the game's. That is right for the
- * exported player, where the page is the game, and wrong in the editor, where the
+ * Window-wide, every key the page received was the game's. That is right for a
+ * build's player, where the page is the game, and wrong in the editor, where the
  * page is also a Console and an Inspector: a space typed in a field during Play
  * made the player jump, and never reached the field, because the game kept Space
  * from the browser. Asked to, `Input` hears keys on its element alone.

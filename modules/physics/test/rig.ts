@@ -51,7 +51,7 @@ const registries = gameRegistries();
  * joints physics' tests put there.
  *
  * The world rather than a binder and a physics world beside it: Play, a device
- * and an exported build all run this `World`, so a test that drove physics on its
+ * and a build all run this `World`, so a test that drove physics on its
  * own would test an order of calls no game ever makes.
  */
 

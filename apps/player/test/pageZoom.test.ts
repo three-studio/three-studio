@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { blockPageZoom } from '../src/pageZoom';
 
 /*
- * The exported page holds still under a pinch. Two thumbs on the touch sticks
+ * The built page holds still under a pinch. Two thumbs on the touch sticks
  * are a pinch as far as a browser knows, and a zoomed page crops the game with
  * no way back but the same gesture.
  */
@@ -84,7 +84,7 @@ describe('refusing the zoom gestures', () => {
 });
 
 /*
- * The page's half, read as the export ships it: Android honours the viewport
+ * The page's half, read as the build ships it: Android honours the viewport
  * and the CSS, and iOS the CSS. A template edited without them would zoom
  * again with every test above still passing.
  */

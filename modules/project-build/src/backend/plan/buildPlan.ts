@@ -7,21 +7,21 @@ import { foldKey, isBuildPath, toBuildPath, type BuildPath } from './buildPath';
 /*
  * Every file a build will hold, decided before one of them is written.
  *
- * The export used to write as it went and then walk the folder to find out what
+ * The build used to write as it went and then walk the folder to find out what
  * it had written. The walk could not tell the build from what else was in the
  * folder — a repository's `.git/` went into the list, 27 MB of it counted as
  * the player — and writing as it went meant a script that failed to compile
  * left a folder half replaced. Now each step adds what it means to ship to a
  * plan, the plan refuses anything that cannot be a build's, and one writer
  * writes exactly the plan. `files.json` is the plan, so it cannot forget a file
- * the export wrote, nor name one it did not.
+ * the build wrote, nor name one it did not.
  */
 
 /** Where a planned file's bytes come from. */
 export type FileSource =
   /** A file on disk, copied as it is: one of the player's, an asset, a model's side file. */
   | { kind: 'file'; path: string }
-  /** Bytes the export made itself: the page, the manifest, a scene, a kind's bundle. */
+  /** Bytes the build made itself: the page, the manifest, a scene, a kind's bundle. */
   | { kind: 'bytes'; data: Uint8Array };
 
 /**
@@ -96,7 +96,7 @@ export class BuildPlan {
   private readonly folders = new Set<string>();
 
   /**
-   * @param roots The names the export owns at the top of its folder. A step
+   * @param roots The names the build owns at the top of its folder. A step
    *   planning anything else has a bug, and the author's files are out there.
    */
   constructor(private readonly roots: ReadonlySet<string>) {}
@@ -106,7 +106,7 @@ export class BuildPlan {
     const segments = checked.split('/');
     const [root = ''] = segments;
     if (!this.roots.has(root)) {
-      throw new Error(`${describeRole(role)} planned ${checked}, outside the names the export owns.`);
+      throw new Error(`${describeRole(role)} planned ${checked}, outside the names the build owns.`);
     }
 
     const key = foldKey(checked);
@@ -140,7 +140,7 @@ export class BuildPlan {
     return planned;
   }
 
-  /** A file the export made, as text or bytes. */
+  /** A file the build made, as text or bytes. */
   addBytes(path: string, data: string | Uint8Array, role: FileRole): PlannedFile {
     const bytes = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
     return this.add(path, { kind: 'bytes', data: bytes }, role, digestOf(bytes));

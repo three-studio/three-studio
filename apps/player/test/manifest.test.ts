@@ -21,7 +21,7 @@ activateCore(registries);
 samples.activate(registries);
 
 /*
- * What the player says of a folder that is not what its exporter wrote — half
+ * What the player says of a folder that is not what its build wrote — half
  * uploaded, of another version, edited by hand —: the game stops, and the page
  * shows these words. It used to take the file as it came, and to stop on
  * whichever field it read first.
@@ -34,7 +34,7 @@ const box = samples.boxEntity();
 const tuning = { ...samples.tuningOf(null), gain: 0.25 };
 const prefab = { ...createPrefabDoc('Crate', [box.entity], box.entity.id), id: crate };
 
-/** `build.json` as an export writes it, `changes` laid over it. */
+/** `build.json` as a build writes it, `changes` laid over it. */
 const written = (changes: Readonly<Record<string, unknown>> = {}): string =>
   jsonOf({
     formatVersion: BUILD_FORMAT_VERSION,
@@ -97,7 +97,7 @@ describe('build.json, as its player reads it', () => {
   it('of another format is refused in one line that says what to do', () => {
     const older = refusal(written({ formatVersion: 7, scripts: null, prefabs: {} }));
     expect(older).toContain(
-      `holds format 7 data beside a player that reads format ${BUILD_FORMAT_VERSION}: export the game again`,
+      `holds format 7 data beside a player that reads format ${BUILD_FORMAT_VERSION}: build the game again`,
     );
     expect(older).not.toContain('scripts');
   });

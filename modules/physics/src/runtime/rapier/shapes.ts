@@ -63,7 +63,7 @@ const PARTS_RESOLUTION = 32;
 
 /**
  * Each mesh's convex parts, or `null` where it decomposed to nothing, for as
- * long as the page lives: the editor's window, a device's player or an exported
+ * long as the page lives: the editor's window, a device's player or a built
  * game. A second Play reuses what the first computed. The parts are Rapier's
  * own description of a shape, not a body of any world, so one world's disposal
  * leaves them whole and another builds from them as the first did.

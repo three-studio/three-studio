@@ -18,7 +18,7 @@ import {
   normalizeBasePath,
   type BuildProfile,
 } from '@three-studio/project-build/core';
-import type { ExportProgress, ExportResult } from '@three-studio/project-build/host-api';
+import type { BuildProgress, BuildResult } from '@three-studio/project-build/host-api';
 import { sizeOf } from './folder/buildFiles';
 import { BUILD_ROOTS, claimOutputFolder } from './folder/outputFolder';
 import { writeBuild } from './folder/writeBuild';
@@ -67,9 +67,9 @@ function writingOf(project: Project): Set<string> {
 /**
  * Writes a self-contained web build from a build profile.
  *
- * The player itself is prebuilt (`apps/player`), so exporting copies it
+ * The player itself is prebuilt (`apps/player`), so a build copies it
  * and adds what the profile asks for: the scenes, the assets and the documents
- * they reference, and the compiled scripts. No bundler runs here — an export
+ * they reference, and the compiled scripts. No bundler runs here — a build
  * should not depend on a toolchain being installed next to the app.
  *
  * **Planned, then written.** Every file is decided, read and hashed first, and
@@ -79,13 +79,13 @@ function writingOf(project: Project): Set<string> {
  * needs no asset is refused before `assets/` is looked at, so a wrong folder does
  * not wait for the copies a fresh checkout lacks.
  */
-export async function exportBuild(
+export async function buildGame(
   { registries, playerRoots }: BuildingHost,
   project: Project,
   profile: BuildProfile,
   outputDir: string,
-  onProgress: (progress: ExportProgress) => void,
-): Promise<ExportResult> {
+  onProgress: (progress: BuildProgress) => void,
+): Promise<BuildResult> {
   const report = (fraction: number, step: string) => onProgress({ fraction, step });
   report(0, 'Locating the player');
   // Read, not assumed. Adding a target to the union without a branch here is
@@ -95,19 +95,19 @@ export async function exportBuild(
       break;
     default: {
       const unreachable: never = profile.target;
-      throw new Error(`No exporter for target "${String(unreachable)}".`);
+      throw new Error(`No build for target "${String(unreachable)}".`);
     }
   }
 
   // Before anything is written: a base that cannot be expressed is a typo in
   // the profile, and finding out after the assets have been copied costs the
-  // author a whole export to learn one line.
+  // author a whole build to learn one line.
   const problem = basePathProblem(profile.basePath);
   if (problem) throw new Error(problem);
   const base = normalizeBasePath(profile.basePath);
 
   const folder = await findPlayer(playerRoots, import.meta.url);
-  // The player's own names have to be the layout's, or the export would ship
+  // The player's own names have to be the layout's, or the build would ship
   // what it does not own — a player built before format 7 still has `_studio/`.
   const playerNames: readonly string[] = [BUILD_LAYOUT.page, BUILD_LAYOUT.icon, BUILD_LAYOUT.player, PLAYER_MODULES];
   const unknown = (await readdir(folder)).filter(
@@ -123,13 +123,13 @@ export async function exportBuild(
   const roots = BUILD_ROOTS;
 
   // Before anything is read or written, and after the two refusals above that
-  // need no folder at all: a folder the export must not touch is the author's
+  // need no folder at all: a folder the build must not touch is the author's
   // to fix, and finding out once the copy has started is too late.
   const release = await claimOutputFolder(outputDir, project.path, roots, writingOf(project));
   try {
     const plan = new BuildPlan(new Set(roots));
     report(0.05, 'Reading the project');
-    const planned = await planExport(plan, project, profile, player, base, report);
+    const planned = await planBuild(plan, project, profile, player, base, report);
 
     report(0.8, 'Writing the build');
     await writeBuild(plan, outputDir, roots, (fraction) =>
@@ -150,26 +150,26 @@ export async function exportBuild(
   }
 }
 
-/** Everything the export decides, read and hashed, with nothing written. */
-async function planExport(
+/** Everything the build decides, read and hashed, with nothing written. */
+async function planBuild(
   plan: BuildPlan,
   project: Project,
   profile: BuildProfile,
   player: Player,
   base: string,
   report: (fraction: number, step: string) => void,
-): Promise<Pick<ExportResult, 'sceneCount' | 'assetCount' | 'modules' | 'warnings'>> {
+): Promise<Pick<BuildResult, 'sceneCount' | 'assetCount' | 'modules' | 'warnings'>> {
   const warnings: string[] = [];
   const { project: file, scenes: known } = await project.load(null);
   // An empty list means the start scene, so a project that never opened the
-  // build settings still exports something sensible. Ids, as everything that
+  // build settings still builds something sensible. Ids, as everything that
   // refers to a scene is.
   const wanted = profile.scenes.length > 0 ? profile.scenes : [file.startScene];
   const scenes = wanted.filter((id) => {
     const there = findScene(known, id) !== undefined;
     // A warning, not a refusal. A profile is written once and the scenes it
     // names live in the Finder, where one can be deleted or moved out months
-    // later; refusing the whole export for that means the author cannot ship
+    // later; refusing the whole build for that means the author cannot ship
     // the eleven levels that are still there. Loud, and it does not stop the
     // build — the same trade an asset that is gone makes.
     if (!there) warnings.push(`This profile ships a scene the project no longer has (${id}).`);
@@ -180,7 +180,7 @@ async function planExport(
   const game = await project.gameFromFiles({ scenes, everyAsset: profile.includeAllAssets });
   warnings.push(...game.warnings);
 
-  // Any absolute base, `//host/` included. The exporter does not know which
+  // Any absolute base, `//host/` included. The build does not know which
   // origin the page will be served from, so it cannot tell whether this is a
   // different one — hence a conditional sentence rather than a verdict.
   if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(base)) {

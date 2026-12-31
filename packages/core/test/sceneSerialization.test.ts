@@ -306,7 +306,7 @@ describe('a scene of another format', () => {
     file.entities = 'none';
 
     expect(() => read(JSON.stringify(file))).toThrow(
-      new RegExp(`^Scene file\\nversion: written in .*; this build reads format ${SCENE_FORMAT_VERSION} and does not convert it$`),
+      new RegExp(`^Scene file\\nversion: written in .*; this version reads format ${SCENE_FORMAT_VERSION} and does not convert it$`),
     );
   });
 
@@ -353,7 +353,7 @@ describe('the versions a scene records of its types', () => {
     for (const key of Object.keys(beacons)) beacons[key].strength = 'bright';
 
     expect(faults(file)).toEqual([
-      'type.version componentVersions.sample.beacon: sample.beacon written at version 2; this build reads version 1 and does not convert it',
+      'type.version componentVersions.sample.beacon: sample.beacon written at version 2; this version reads version 1 and does not convert it',
     ]);
   });
 

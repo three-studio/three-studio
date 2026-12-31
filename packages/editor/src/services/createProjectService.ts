@@ -163,7 +163,7 @@ export function createProjectService(
 
     adopt(opened) {
       // Decoded here rather than in the main process keeps the scene format
-      // owned entirely by @three-studio/core, which the web export also uses.
+      // owned entirely by @three-studio/core, which the web build also uses.
       const decoded = decodeScene(registries, opened.sceneJson);
       if (!decoded.ok) {
         // Nothing of the project is taken on: the window has no scene to show,

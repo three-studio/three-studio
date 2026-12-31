@@ -229,7 +229,7 @@ export interface WorldOptions {
   element?: HTMLElement;
   /**
    * How the game's `Input` listens. Omitted, keys are heard window-wide, which
-   * is the exported player's choice; the editor hears them on `element` alone,
+   * is a build's player to choose; the editor hears them on `element` alone,
    * so that a key typed in one of its panels never reaches the game.
    */
   input?: InputOptions;
@@ -252,7 +252,7 @@ export interface WorldOptions {
    * absent entirely, so a running game answered `shadowMapSize` with the
    * binder's own 2048 whatever the project said, and answered `batching` with a
    * default of its own that happened to match the editor's. Being required
-   * means the three modes — the edit view, Play, and an exported build — cannot
+   * means the three modes — the edit view, Play, and a build — cannot
    * each quietly answer this for themselves; `npm run typecheck` names any that
    * tries. `noOverrides()` is every default, said out loud.
    */
@@ -290,7 +290,7 @@ export interface LoadSceneOptions {
  * renderer nor the frame loop — the host calls `frame(delta)` and has it drawn
  * by `RenderHost.drawWorld`, which asks `prepareDraw` for its matrices and draws
  * `world.scene` through `world.cameras.active`. That is what lets the editor
- * play a scene inside its own viewport while an exported build runs the exact
+ * play a scene inside its own viewport while a build runs the exact
  * same code from a bare `requestAnimationFrame`.
  *
  * **Where post-processing would enter, and why nothing in here moves for it.**
@@ -315,7 +315,7 @@ export interface LoadSceneOptions {
  * the exposure inside it is a `rendererReference` — so ACES and
  * `rendering.exposure` still arrive. What would drop them is composing with
  * `outputColorTransform = false` and no `renderOutput()` of one's own, and it
- * would drop them in an exported build while the edit view carried on looking
+ * would drop them in a build while the edit view carried on looking
  * right: the same shape of divergence that `WorldOptions.settings` was made
  * required to end.
  */

@@ -11,7 +11,7 @@ import {
 /**
  * One asset a build carries as a file, and where the player finds it.
  *
- * The path is the caller's, relative to `build.json`: an export names a file by
+ * The path is the caller's, relative to `build.json`: a build names a file by
  * its content, a device launch by the asset's id, and the manifest only has to
  * repeat it.
  */
@@ -38,7 +38,7 @@ export interface ManifestContents {
 /**
  * What `build.json` says about what a build ships.
  *
- * The one place it is said. An export and a device launch choose differently —
+ * The one place it is said. A build and a device launch choose differently —
  * one ships what its scenes reach and names files by their content, the other
  * ships everything under the asset's id — and the player cannot tell them
  * apart, so what a field means has to be decided once. Two literals kept in
@@ -51,7 +51,7 @@ export interface ManifestContents {
  * **The same bytes for the same project, on any machine.** Every table is
  * filled in id order, and those by kind in the kinds'. They used to follow the
  * order the asset scan met the files in, which is whatever order the volume
- * lists a folder in — so the same project exported on two machines, or after a
+ * lists a folder in — so the same project built on two machines, or after a
  * copy, showed a diff in a build that had not changed. The scenes keep the
  * caller's order, which means something: the first is where the game starts.
  */

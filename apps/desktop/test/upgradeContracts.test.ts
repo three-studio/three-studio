@@ -62,11 +62,11 @@ describe('the asset sidecar', () => {
   });
 
   it('agrees with itself when three scans run at once', async () => {
-    // An export once started three: its own, plus one inside `readMaterialAssets`
+    // A build once started three: its own, plus one inside `readMaterialAssets`
     // and one inside `readPrefabAssets`. Since a scan writes sidecars as well
     // as reading them, they race — and the failure is silent. A reader catching
     // a half-written file adopts the asset under a **fresh id**, so the scene
-    // that referenced it now references nothing and the export ships a level
+    // that referenced it now references nothing and the build ships a level
     // with a texture missing.
     const project = await mkdtemp(join(tmpdir(), 'studio-sidecar-'));
     const textures = join(project, ASSETS_DIR, 'textures');

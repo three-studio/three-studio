@@ -15,13 +15,13 @@ import { buildDialog } from './dialog/BuildDialog';
  * Said first among the build's warnings when the window held edits that were
  * not on disk.
  *
- * The export reads the project off disk, as a build has to — it is what makes
+ * The build reads the project off disk, as a build has to — it is what makes
  * one reproducible — and it never saves on the author's behalf. So an edit made
  * since the last save is simply not in the build, and a build that does not
  * look like the editor is the one surprise worth a sentence.
  */
 const UNSAVED_WARNING =
-  'This window has unsaved changes. The build was made from the saved files: save, then package again to include them.';
+  'This window has unsaved changes. The build was made from the saved files: save, then build again to include them.';
 
 /**
  * Produces a build, reporting through a toast.
@@ -40,12 +40,12 @@ const UNSAVED_WARNING =
  * action. The success carries a shortcut to the folder — a shortcut, not the
  * only way there, since the path is also in the message.
  */
-export function exportProject(registries: CoreRegistries, { host, notifications, documents }: Pick<EditorServices, 'host' | 'notifications' | 'documents'>): void {
-  // Asked as the export starts, which is when it reads the project.
+export function buildProject(registries: CoreRegistries, { host, notifications, documents }: Pick<EditorServices, 'host' | 'notifications' | 'documents'>): void {
+  // Asked as the build starts, which is when it reads the project.
   const unsaved = selectWindowUnsaved(documents.store.getState());
   const id = notifications.push({
     kind: 'progress',
-    title: 'Packaging…',
+    title: 'Building…',
     description: 'Preparing',
     progress: 0,
   });
@@ -75,7 +75,7 @@ export function exportProject(registries: CoreRegistries, { host, notifications,
 
       notifications.update(id, {
         kind: warnings.length > 0 ? 'warning' : 'success',
-        title: warnings.length > 0 ? 'Packaged with warnings' : 'Packaged',
+        title: warnings.length > 0 ? 'Built with warnings' : 'Built',
         description: counts,
         progress: undefined,
         details: warnings.length > 0 ? `${warnings.join('\n')}\n\n${report}` : report,
@@ -93,7 +93,7 @@ export function exportProject(registries: CoreRegistries, { host, notifications,
       const message = ipcErrorMessage(cause);
       notifications.update(id, {
         kind: 'error',
-        title: 'Packaging failed',
+        title: 'Build failed',
         // The first line says what refused it; the rest, a script's errors with
         // the line of each, belongs behind the disclosure.
         description: message.split('\n')[0],
@@ -108,25 +108,25 @@ export function exportProject(registries: CoreRegistries, { host, notifications,
 
 export const openBuild = defineCommand({
   id: fixedId('command', 'project-build.open'),
-  label: () => 'Package…',
+  label: () => 'Build…',
   can: () => true,
-  run: (ctx) => ctx.services.ui.openDialog(buildDialog(() => exportProject(ctx.registries, ctx.services))),
+  run: (ctx) => ctx.services.ui.openDialog(buildDialog(() => buildProject(ctx.registries, ctx.services))),
 });
 
 export const runBuild = defineCommand({
   id: fixedId('command', 'project-build.run'),
   /*
-   * Not `Package…`, which it was called while the dialog had no command: in the
+   * Not `Build…`, which it was called while the dialog had no command: in the
    * palette that name now belongs to `openBuild`, which opens the dialog as
-   * File ▸ Package… does. Two rows of one name, one building at once and one
+   * File ▸ Build… does. Two rows of one name, one building at once and one
    * asking first, left the reader to guess which ran — and the ellipsis promised
    * a question this gesture never asks.
    */
-  label: () => 'Package with Active Profile',
+  label: () => 'Build with Active Profile',
   // The build reads the project off disk, so there has to be one open. The
   // main process refuses without it; saying so here greys the entry instead.
   can: (ctx) => ctx.services.project.store.getState().summary !== null,
-  run: (ctx) => exportProject(ctx.registries, ctx.services),
+  run: (ctx) => buildProject(ctx.registries, ctx.services),
 });
 
 export const BUILD_COMMANDS: readonly Command[] = [openBuild, runBuild];

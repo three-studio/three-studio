@@ -26,7 +26,7 @@ export async function planAssets(
     const { entry, file } = asset;
 
     /*
-     * Named by its content, so a re-export is never served from a stale cache.
+     * Named by its content, so a rebuild is never served from a stale cache.
      *
      * The player bundle has been hashed by Vite since the first build; the
      * project's own files kept their names, so a site somebody had already
@@ -69,13 +69,13 @@ export async function planAssets(
      *
      * The side files cannot be renamed — their names are written inside the
      * model, relative to it — so they used to keep their names beside a hashed
-     * model. A texture edited after an export then kept its URL, and a visitor
+     * model. A texture edited after a build then kept its URL, and a visitor
      * who had seen the model was served the old texture from the cache: the bug
      * hashing the names was for, back by the side door. A folder hashed over
      * the model and every side file changes when any of them does, and the
      * references inside the model resolve exactly as they did.
      */
-    const folder = `assets/${packageName(inAssets, packageHash(digest, sides))}`;
+    const folder = `assets/${modelFolder(inAssets, modelDigest(digest, sides))}`;
     const model = `${folder}/${posix.basename(inAssets)}`;
     await plan.addFile(`${BUILD_LAYOUT.game}/${model}`, file, role, digest);
     for (const side of sides) {
@@ -87,8 +87,8 @@ export async function planAssets(
   return { paths, warnings };
 }
 
-/** The digest a package is named by: the model's, and each side file's under its name. */
-function packageHash(model: Digest, sides: readonly { name: string; digest: Digest }[]): string {
+/** The digest that folder is named by: the model's, and each side file's under its name. */
+function modelDigest(model: Digest, sides: readonly { name: string; digest: Digest }[]): string {
   const hash = createHash('sha256').update(model.sha256);
   const sorted = [...sides].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const { name, digest } of sorted) hash.update(`\n${name}\t${digest.sha256}`);
@@ -124,8 +124,8 @@ export function hashedName(path: string, hash: string): string {
   return `${directory}${stem}.${hash.slice(0, 8)}${extension}`;
 }
 
-/** `models/Tri/Tri.gltf` and a digest → `models/Tri/Tri.a1b2c3d4`, the folder its package ships in. */
-function packageName(path: string, hash: string): string {
+/** `models/Tri/Tri.gltf` and a digest → `models/Tri/Tri.a1b2c3d4`, the folder it ships in with its side files. */
+function modelFolder(path: string, hash: string): string {
   const { directory, stem } = splitName(path);
   return `${directory}${stem}.${hash.slice(0, 8)}`;
 }

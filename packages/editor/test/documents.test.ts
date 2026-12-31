@@ -95,7 +95,7 @@ beforeEach(() => {
 
 /*
  * The document store is the piece everything else is derived from: undo, save,
- * the play-mode snapshot and the web export all assume the scene is a plain
+ * the play-mode snapshot and the web build all assume the scene is a plain
  * value edited through patches. These tests pin that contract down.
  */
 describe('what the document refuses to take', () => {

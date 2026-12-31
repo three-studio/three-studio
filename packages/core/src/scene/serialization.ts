@@ -189,7 +189,7 @@ export function readHeld(
       versions.refuse(
         type,
         'type.version',
-        `${type} written at version ${shown(version)}; this build reads version ${definition.version} and does not convert it`,
+        `${type} written at version ${shown(version)}; this version reads version ${definition.version} and does not convert it`,
       );
     }
   }

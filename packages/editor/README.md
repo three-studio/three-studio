@@ -17,7 +17,7 @@ With TypeScript, `@types/react`, `@types/react-dom` and `@types/three` too.
 ## Read this first
 
 This package is the window of a specific application, not a general-purpose editor widget. It asks a **host**
-for everything outside of it: the project, its files and their assets, the exports, the person's settings.
+for everything outside of it: the project, its files and their assets, the builds, the person's settings.
 That is the object `@three-studio/host-api` types as `StudioBridge`. In Three Studio the Electron preload builds
 it (`createStudioBridge`); anywhere else it is yours to write, and nothing opens without one.
 

@@ -7,7 +7,7 @@ import { ASSETS_DIR, ASSET_META_SUFFIX, type AssetEntry } from '@three-studio/co
  *
  * Looking at a project gives each a sidecar, and a new id with it: whatever
  * names the one it has on its author's computer names nothing here. It is the
- * likeliest mistake of a checkout, and an export alone would only say that some
+ * likeliest mistake of a checkout, and a build alone would only say that some
  * id is not in the project.
  */
 

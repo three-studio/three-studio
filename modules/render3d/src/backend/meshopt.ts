@@ -7,7 +7,7 @@ import type { EncodeMode } from './glb/views';
  *
  * This is what separates meshopt from the other two compressions this project
  * has looked at. KTX2 and Draco need a *decoder* served next to the editor and
- * next to every exported build — a WASM blob plus a wrapper, per build, whether
+ * next to every build — a WASM blob plus a wrapper, per build, whether
  * or not a single asset uses it. Meshopt's decoder is a plain ES module that
  * `loadModelFromUrl` already imports, so it is bundled into the editor and into
  * `apps/player` and has been from the start. Nothing ships here that was
@@ -17,7 +17,7 @@ import type { EncodeMode } from './glb/views';
  * with its WASM inlined, running in the main process, once per file, behind the
  * scan the author is already waiting on. No native binary, no per-platform
  * build, nothing to install beside the app — which is the exact dependency the
- * exporter refuses to take on, and the reason compression belongs at import.
+ * build refuses to take on, and the reason compression belongs at import.
  */
 
 /**

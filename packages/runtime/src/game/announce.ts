@@ -6,7 +6,7 @@ import type { Game } from './Game';
  * The player saying that it runs, and on what — or what it failed on.
  *
  * One DOM event, because a page the editor serves to a phone has a script
- * listening for it, and an exported build has none: an event nobody hears
+ * listening for it, and a build has none: an event nobody hears
  * costs nothing, and the player learns nothing about devices. A listener names
  * the event itself, which `WindowEventMap` types: it takes from here types
  * alone, and carries neither three nor the runtime.

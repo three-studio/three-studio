@@ -75,7 +75,7 @@ export async function loadModules(
 ): Promise<readonly { readonly core: Activate; readonly runtime: Activate }[]> {
   const missing = named?.filter((id) => !table.some((module) => module.id === id)) ?? [];
   if (missing.length > 0) {
-    throw new Error(`This game runs on ${missing.join(', ')}, which its player does not have: export it again.`);
+    throw new Error(`This game runs on ${missing.join(', ')}, which its player does not have: build it again.`);
   }
   const load = async ({ id, core, runtime }: GameModule) => {
     try {

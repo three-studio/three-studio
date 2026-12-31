@@ -95,7 +95,7 @@ describe('the settings a window chooses', () => {
     const { devices, settings, kept } = await files();
     const before = await readFile(settings, 'utf8');
     await expect(kept.set({ 'devices.token': 'ZYXWVUTSRQPONMLKJIHGFEDCBA', 'devices.port': 70000 })).rejects.toThrow(
-      /devices\.token: is no application setting this build registers[\s\S]*devices\.port: must be a whole number from 1 to 65535/,
+      /devices\.token: is no application setting this version registers[\s\S]*devices\.port: must be a whole number from 1 to 65535/,
     );
     expect(await readFile(devices, 'utf8')).toBe(TOKEN_FILE);
     expect(await readFile(settings, 'utf8')).toBe(before);

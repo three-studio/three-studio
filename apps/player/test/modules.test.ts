@@ -50,7 +50,7 @@ describe('the modules of a game', () => {
     const said: string[] = [];
 
     expect(await refusal(() => loadModules([written(said, 'trails')], ['trails', 'sparks', 'flares']))).toBe(
-      'This game runs on sparks, flares, which its player does not have: export it again.',
+      'This game runs on sparks, flares, which its player does not have: build it again.',
     );
     expect(said).toEqual([]);
   });

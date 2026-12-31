@@ -12,7 +12,7 @@ import { bundled } from './worldRig';
 /*
  * The one thing the player says about itself: that it runs, and on what — or
  * what it failed on. A page the device server serves has a listener for it;
- * an export has none.
+ * a build has none.
  */
 
 /** What a target hears under the event's name, written out as a listener writes it. */

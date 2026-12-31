@@ -28,7 +28,7 @@ import { packageOf, specifiersIn } from './specifiers';
  * The layering, asserted rather than documented.
  *
  * These rules are cheap to keep and expensive to restore once broken: they are
- * what makes "export to web" a plain bundle of @three-studio/runtime rather than
+ * what makes a build for the web a plain bundle of @three-studio/runtime rather than
  * a refactor, and what lets `packages/core` be published on its own.
  *
  * This replaces a regex scan that looked at `packages/{core,runtime}/src` and
@@ -165,8 +165,8 @@ const imported = files.flatMap((file) => specifiers(file).map((spec) => [show(fi
 /*
  * The kernel order: which kernel packages each layer may import, besides its
  * own. That single table is every layer rule at once: core reaches nothing,
- * host-api and runtime reach core and nothing else — runtime is what an
- * exported game ships, and the desktop app's windows are none of its business
+ * host-api and runtime reach core and nothing else — runtime is what a
+ * built game ships, and the desktop app's windows are none of its business
  * —, project reaches core and host-api, whose payloads it answers with, the kit
  * reaches no kernel package — it draws what it is handed, and knows no
  * document, no world and no host —, the editor reaches what it builds on, and
@@ -853,7 +853,7 @@ function valuesIn(path: string, source: string): ReadonlySet<string> {
  * files' bytes say, the copy one is loaded through, the one file it ships as —
  * is the kind's part, registered beside the channels. The scan, the copies and
  * the build held it in switches on the kind, and a module's kind had no way
- * into any of them. A document the export reads of a kind, it reads by the
+ * into any of them. A document the build reads of a kind, it reads by the
  * kind's handle, which an import shows.
  *
  * Likewise in the runtime: how a kind's files become what is drawn, what that

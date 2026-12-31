@@ -22,7 +22,7 @@ async function setUp(): Promise<{ root: string; home: string; projectPath: strin
 
 const OWNED = BUILD_ROOTS;
 
-describe('where an export may write', () => {
+describe('where a build may write', () => {
   it('refuses the project itself, however it is spelled', async () => {
     const { home, projectPath } = await setUp();
     expect(await outputFolderProblem(projectPath, projectPath, home)).toMatch(/project itself/);
@@ -57,12 +57,12 @@ describe('where an export may write', () => {
   });
 });
 
-describe('what an export may replace', () => {
+describe('what a build may replace', () => {
   it("refuses a folder holding another tool's index.html and Assets/, and leaves it as it was", async () => {
     const { root, home, projectPath } = await setUp();
     const site = join(root, 'site');
     // `Game` rather than `game`: the volumes this runs on mostly ignore case,
-    // so it is the folder an export writing `game/` would fill.
+    // so it is the folder a build writing `game/` would fill.
     await mkdir(join(site, 'Game'), { recursive: true });
     await writeFile(join(site, 'index.html'), '<h1>My site</h1>', 'utf8');
 
@@ -72,7 +72,7 @@ describe('what an export may replace', () => {
     expect((await readdir(site)).sort()).toEqual(['Game', 'index.html']);
   });
 
-  it("accepts a repository's own files, which an export never touches", async () => {
+  it("accepts a repository's own files, which a build never touches", async () => {
     const { root, home, projectPath } = await setUp();
     const repository = join(root, 'repository');
     await mkdir(join(repository, '.git'), { recursive: true });
@@ -82,7 +82,7 @@ describe('what an export may replace', () => {
     release();
   });
 
-  it('accepts a folder an export already filled, in either layout', async () => {
+  it('accepts a folder a build already filled, in either layout', async () => {
     const { root, home, projectPath } = await setUp();
     const build = join(root, 'build');
     await mkdir(join(build, 'game'), { recursive: true });
@@ -91,7 +91,7 @@ describe('what an export may replace', () => {
     (await claimOutputFolder(build, projectPath, OWNED, new Set(), home))();
 
     // Before format 7 the manifest sat at the top, beside the page: the folder
-    // is still one an export filled, and its old files are left as they are.
+    // is still one a build filled, and its old files are left as they are.
     const older = join(root, 'older');
     await mkdir(join(older, '_studio'), { recursive: true });
     await writeFile(join(older, 'index.html'), '<!doctype html>', 'utf8');
@@ -99,15 +99,15 @@ describe('what an export may replace', () => {
     (await claimOutputFolder(older, projectPath, OWNED, new Set(), home))();
   });
 
-  it('holds a folder for one export at a time', async () => {
+  it('holds a folder for one build at a time', async () => {
     const { root, home, projectPath } = await setUp();
     const out = join(root, 'out');
-    const exporting = new Set<string>();
+    const writing = new Set<string>();
 
-    const release = await claimOutputFolder(out, projectPath, OWNED, exporting, home);
-    await expect(claimOutputFolder(out, projectPath, OWNED, exporting, home)).rejects.toThrow(/already running/);
+    const release = await claimOutputFolder(out, projectPath, OWNED, writing, home);
+    await expect(claimOutputFolder(out, projectPath, OWNED, writing, home)).rejects.toThrow(/already running/);
     release();
-    (await claimOutputFolder(out, projectPath, OWNED, exporting, home))();
+    (await claimOutputFolder(out, projectPath, OWNED, writing, home))();
   });
 
   it('creates nothing when it refuses', async () => {

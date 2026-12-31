@@ -5,7 +5,7 @@ editor built on Three.js, React and Electron.
 
 It takes a scene document from [`@three-studio/core`](https://www.npmjs.com/package/@three-studio/core)
 and runs it: three.js (WebGPU with a WebGL fallback) for rendering, and what a script acts through.
-It is what an exported web build ships, and what the editor plays a scene with. It never imports the editor.
+It is what a web build ships, and what the editor plays a scene with. It never imports the editor.
 
 **Installed alone, it draws nothing of a scene.** What a game shows and does comes from modules, each a package of its own: its
 meshes, models, lights and cameras from [`@three-studio/render3d`](https://www.npmjs.com/package/@three-studio/render3d), its
@@ -21,7 +21,7 @@ With TypeScript, `@types/three` too.
 ## Use
 
 The editor's **Package for web** ships a player of its own. This is the same game in a page of yours, with
-the export's `game` folder beside it.
+the build's `game` folder beside it.
 
 What the game is built from comes first: the component types, what draws each and what each does. Nothing
 registers by being imported.
@@ -67,7 +67,7 @@ no size of its own shows a corner of the game, as large as the screen's pixel ra
 
 The world owns the scene graph, what simulates in it and the behaviours, and none of the rest: the
 renderer, the loaded files, the clock and the loop are the page's. That is what lets the editor play a scene
-in its own viewport with the code an exported build runs.
+in its own viewport with the code a build runs.
 
 ```ts
 // main.ts

@@ -1,12 +1,12 @@
 import { insertIntoHead } from '@three-studio/project';
 
-/* What an export writes into the player's page. */
+/* What a build writes into the player's page. */
 
 /**
  * A value made safe inside a double-quoted attribute.
  *
- * Second net behind whatever checked the value before it got here — an
- * export's `basePathProblem`. Kept because the value lands in markup either
+ * Second net behind whatever checked the value before it got here — a
+ * build's `basePathProblem`. Kept because the value lands in markup either
  * way, and a validator and an emitter that trust each other are how injections
  * happen.
  */
@@ -31,7 +31,7 @@ function escapeText(value: string): string {
  *
  * What a tab shows before any script has run, and what a link preview shows,
  * which runs none at all. The player sets `document.title` once it has booted,
- * so until then every exported game was called "Studio Build".
+ * so until then every built game was called "Studio Build".
  */
 export function setTitle(html: string, title: string): string | null {
   const text = escapeText(title);

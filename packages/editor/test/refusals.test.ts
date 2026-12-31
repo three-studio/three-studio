@@ -40,7 +40,7 @@ const BOSS: RefusedFile = {
 };
 const CRATE: RefusedFile = {
   path: 'assets/prefabs/Crate.prefab.json',
-  diagnostics: [{ code: 'field.unexpected', message: 'is no field this build reads', path: ['id'] }],
+  diagnostics: [{ code: 'field.unexpected', message: 'is no field this version reads', path: ['id'] }],
 };
 
 afterEach(() => {

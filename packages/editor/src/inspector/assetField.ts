@@ -30,7 +30,7 @@ import { floatElement, type OverlayStack } from '@three-studio/ui';
  * bind a string, but the string it writes is a URL for the file the user
  * picked — a data or object URL, straight off the filesystem. Our document
  * stores an asset id instead, so that it stays small, serialisable and
- * portable to the web export, and so the file goes through the import pipeline
+ * portable to the web build, and so the file goes through the import pipeline
  * that gives it a sidecar, an id and a content hash. Hence this control: the
  * picker imports first and assigns the resulting id. The file becomes an asset
  * before it becomes a reference.

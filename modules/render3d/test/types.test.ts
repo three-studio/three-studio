@@ -155,7 +155,7 @@ describe('a component of a type described by its fields, through a file', () => 
 
     const refusal = (): unknown => unwrap(decodeScene(registries, JSON.stringify(file)), 'Scene file');
     expect(refusal).toThrow(`components.camera.${entityId}.${cameraId}.main: is missing`);
-    expect(refusal).toThrow(`components.camera.${entityId}.${cameraId}.isMain: is no field this build reads`);
+    expect(refusal).toThrow(`components.camera.${entityId}.${cameraId}.isMain: is no field this version reads`);
   });
 
   it('refuses a nested field where it sits: a light\'s shadow', () => {

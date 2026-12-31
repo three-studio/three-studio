@@ -2,7 +2,7 @@ import { ASSET_HOST, ASSET_SCHEME, assetUrl, encodePath, importedAssetPath } fro
 import { describe, expect, it } from 'vitest';
 
 /*
- * The exporter writes file names, and the player fetches URLs. They are not the
+ * The build writes file names, and the player fetches URLs. They are not the
  * same alphabet: a texture called `brick wall #2.png` is a perfectly ordinary
  * asset and a URL that stops at the `#`, taking the extension with it. The
  * editor's resolver has always encoded; the web player was the one that did

@@ -77,7 +77,7 @@ export function rendererOptionsOf(settings: SettingsValues): CreateRendererOptio
 
 /**
  * Single place where a renderer is constructed, for the editor viewport, the
- * play-mode session and the exported web build alike.
+ * play-mode session and the web build alike.
  *
  * `renderer.init()` is awaited because acquiring the WebGPU device is async:
  * calling `render()` before it resolves silently draws nothing.

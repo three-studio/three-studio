@@ -33,7 +33,7 @@ import { sceneScaleScenario } from './scenarios/sceneScale';
  * build `npm run perf` has just made. Started by `tools/perf/vitest.config.ts`,
  * one `it` per scenario; see the README.
  *
- * Everything the run makes — projects, application data, logs, exports — goes
+ * Everything the run makes — projects, application data, logs, builds — goes
  * in one folder: `$TMPDIR/three-studio-perf/<run>/`, or `PERF_SCRATCH`. It is
  * removed at the end of a run that succeeded and kept, and named, when one
  * failed; a folder `PERF_SCRATCH` named is always kept, with each scenario's

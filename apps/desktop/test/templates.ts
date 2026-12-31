@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/** A folder an export and the device server find a player and a device client in, neither of them built. */
+/** A folder a build and the device server find a player and a device client in, neither of them built. */
 export async function playerTemplates(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'studio-player-template-'));
   for (const [folder, name, text] of [

@@ -9,7 +9,7 @@ import { entrySceneName, sceneOf } from '../src/scenes';
  * The bug the second half pins had the worst shape a bug can have: it worked
  * while the script was being written and broke the moment it shipped.
  * `scenes.current` was `main` in the editor and `scene` in a build, because the
- * exporter renamed the entry scene to `scene.json` and the player read the name
+ * build renamed the entry scene to `scene.json` and the player read the name
  * back off that file name. A script guarding on `scenes.current === 'main'` was
  * correct in play mode and wrong in the thing people download.
  */

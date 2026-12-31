@@ -90,7 +90,7 @@ export interface GameContents {
  *
  * The bundles come first, so that a project whose scripts do not compile is
  * refused before anything else is read — as Play refuses it, and in the
- * exporter's words.
+ * build's words.
  *
  * @param assets The project's, as its files stand now, each with its copy.
  */

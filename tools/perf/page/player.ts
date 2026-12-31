@@ -1,5 +1,5 @@
 /*
- * Page functions for an exported build in Chrome. `listenForPlayer` is the
+ * Page functions for a build in Chrome. `listenForPlayer` is the
  * init script, in place before the build's first byte; the others are run by
  * `runInPage`. Each is whole in itself — see `launch/cdp.ts`.
  */

@@ -4,7 +4,7 @@ import type { AssetResolver } from '@three-studio/runtime/assets/AssetResolver';
 /**
  * The build's assets for its cache: each one's URL off the manifest — through
  * `resolve`, so the build runs from a subdirectory as happily as from a root,
- * and from wherever the `<base>` an export can carry points —, and what each was
+ * and from wherever the `<base>` a build can carry points —, and what each was
  * imported with, which says how an image stores light when its name cannot.
  */
 export function buildResolver(

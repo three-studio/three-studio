@@ -24,14 +24,14 @@ import { RenderHost } from '@three-studio/runtime/render/RenderHost';
 import { StudioTime } from '@three-studio/runtime/time/StudioTime';
 
 /**
- * The player an exported build ships.
+ * The player a build ships.
  *
  * It is deliberately thin: the world owns the scene graph, physics and
  * behaviours, and neither the renderer nor the loop, so what runs here is the
  * same code the editor runs in play mode. Anything this file had to reimplement
  * would be a place the two could drift apart.
  *
- * It reads what the exporter writes in `game/` beside it:
+ * It reads what the build writes in `game/` beside it:
  *   build.json   the manifest: the modules to load, what the profile chose, the
  *                scenes, the asset table, materials and prefabs — see
  *                `BuildManifest`
@@ -57,7 +57,7 @@ const PLAYER_IDLE_ASSET_BYTES = 0;
 /**
  * A path the manifest holds, as the URL to fetch.
  *
- * Against the manifest rather than the page: the exporter and the device
+ * Against the manifest rather than the page: the build and the device
  * server both write paths relative to it, and the page may carry a `<base>`.
  * Encoded segment by segment — see `encodePath` — since an asset may be named
  * `brick wall #2.png`.
@@ -91,7 +91,7 @@ async function fetchText(url: string, name: string): Promise<string> {
  * One scene, by whichever half of its identity was named.
  *
  * Looked up, never formed: the manifest says where each scene is, and the
- * exporter names them by their content, so a path worked out from an id would
+ * build names them by their content, so a path worked out from an id would
  * be a guess.
  */
 async function readScene(registries: CoreRegistries, build: BuildManifest, named: string): Promise<SceneDoc> {
@@ -119,7 +119,7 @@ async function boot(): Promise<void> {
 
   /*
    * Read once the manifest has come, since the manifest is what names it, and
-   * the modules, which decode it. An export's page asks ahead for the three,
+   * the modules, which decode it. A build's page asks ahead for the three,
    * and for the bundles: none of these waits costs a round trip there. On a
    * device each does, of a few milliseconds.
    */

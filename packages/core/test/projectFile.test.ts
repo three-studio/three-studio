@@ -110,7 +110,7 @@ describe('a project file', () => {
   it.each([
     // The list of scenes this file held until format 2: the directory is the list now.
     [['scenes'], [{ id: 'a', name: 'main', path: 'scenes/main.scene.json' }]],
-  ])('refuses %j, which is no field this build reads', (path, value) => {
+  ])('refuses %j, which is no field this version reads', (path, value) => {
     const decoded = decodeProjectFile(edited(path, (record, key) => (record[key] = value)));
 
     expect(faults(decoded)).toEqual([['field.unexpected', ...path]]);

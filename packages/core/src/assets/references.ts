@@ -9,9 +9,9 @@ import type { HeldDocuments, Libraries } from './libraries';
 /**
  * Who uses an asset.
  *
- * The inverse of what the exporter collects, and it has to walk the same
+ * The inverse of what the build collects, and it has to walk the same
  * places or the two disagree — one saying a texture ships, the other saying
- * nothing references it. It lives in core for that reason: the exporter runs
+ * nothing references it. It lives in core for that reason: the build runs
  * in the main process and this runs in the renderer, and a second walk written
  * for the second caller is how they drift.
  */
@@ -104,7 +104,7 @@ export function* eachComponent(host: ComponentHost): Generator<[EntityId, Compon
  * definition for — a plugin's, or a newer editor's.
  *
  * Kept exactly as found, so a save loses nothing of them; but nothing here can
- * say which assets one names, and the walks above never visit them. An export
+ * say which assets one names, and the walks above never visit them. A build
  * cannot ship what they need, and says so rather than shipping a scene that
  * works in the editor that has the plugin and nowhere else.
  *

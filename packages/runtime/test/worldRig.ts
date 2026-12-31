@@ -24,7 +24,7 @@ import { builtInRegistries } from './registries';
 
 /*
  * A scene document running in the real `World`, under Node: Play, a device and
- * an exported build all run this `World`, so what a test drives here runs in
+ * a build all run this `World`, so what a test drives here runs in
  * the order a game does. Frames go through `World.frame`, behaviours are built
  * as the world builds them, and warnings land in `world.warnings`. A module's
  * tests run their worlds on it too, on registries of their own.

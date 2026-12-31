@@ -350,7 +350,7 @@ describe('what the index declines to answer for', () => {
 
 describe('scanning concurrently with an index', () => {
   /*
-   * An export once started three scans at once. `upgradeContracts.test.ts` pins
+   * A build once started three scans at once. `upgradeContracts.test.ts` pins
    * that they agree on ids when no sidecars exist; this pins that adding a
    * shared cache underneath them does not change the answer — three writers of
    * one index file, through a temporary file and a rename like every other

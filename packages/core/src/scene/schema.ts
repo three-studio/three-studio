@@ -2,7 +2,7 @@
  * The scene document: the single source of truth for everything the user
  * builds. Three.js objects are a *view* of this data, never the other way
  * round — which is what makes undo, save/load, play-mode snapshots and the web
- * export fall out for free.
+ * build fall out for free.
  *
  * What is declared here is the document: the map of every component type,
  * the entity, and the tables the two are stored in. What a *particular*

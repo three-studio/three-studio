@@ -27,14 +27,14 @@ describe('the toasts', () => {
 
   it('turns a running task into its result in place, its countdown starting then', async () => {
     const notifications = createNotificationsService();
-    const id = notifications.push({ kind: 'progress', title: 'Packaging…', progress: 0 });
+    const id = notifications.push({ kind: 'progress', title: 'Building…', progress: 0 });
     const started = notifications.store.getState().toasts[0]?.createdAt ?? Number.NaN;
     await new Promise((resolve) => setTimeout(resolve, 5));
 
-    notifications.update(id, { kind: 'success', title: 'Packaged', progress: undefined });
+    notifications.update(id, { kind: 'success', title: 'Built', progress: undefined });
 
     const [toast] = notifications.store.getState().toasts;
-    expect(toast).toMatchObject({ id, kind: 'success', title: 'Packaged' });
+    expect(toast).toMatchObject({ id, kind: 'success', title: 'Built' });
     expect(toast?.createdAt).toBeGreaterThan(started);
   });
 

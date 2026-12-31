@@ -17,7 +17,7 @@ function isPointerLockCooldown(cause: unknown): boolean {
 /** How the host wants `Input` to listen. */
 export interface InputOptions {
   /**
-   * Where keys are heard. `'window'`, the default and the exported player's
+   * Where keys are heard. `'window'`, the default and a build's player's
    * choice: every key the page receives. `'element'`: only while `domElement`
    * holds the focus — the editor's choice, so that a key typed in a panel never
    * reaches the game.
@@ -31,9 +31,9 @@ export interface InputOptions {
  * screen layer of the player controllers, and `Input` names none of them.
  *
  * Separate from the editor's own input handling: the runtime ships in the web
- * export, where none of the editor exists.
+ * build, where none of the editor exists.
  *
- * Keys are heard window-wide unless the host asks otherwise. In the exported
+ * Keys are heard window-wide unless the host asks otherwise. In the build
  * player the page is the game, so every key is its own. The editor shares its
  * page with a Console, an Inspector and a palette, and there a space typed in a
  * field made the player jump and never reached the field; it asks for the keys
@@ -176,7 +176,7 @@ export class Input {
     // Tab moves the focus on, and a game that hears keys on its element alone
     // goes deaf the moment it loses the focus — at the first press of a
     // scoreboard on Tab. Window-wide, the keys stay the game's wherever the
-    // focus goes, so the exported player leaves Tab to the page, as it always has.
+    // focus goes, so a build's player leaves Tab to the page, as it always has.
     else if (event.code === 'Tab' && this.keysOnElement) event.preventDefault();
   };
 

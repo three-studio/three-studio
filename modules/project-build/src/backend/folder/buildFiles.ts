@@ -7,7 +7,7 @@ import { digestOfFile, type PlannedFile } from '../plan/buildPlan';
 import { walkFiles } from './walk';
 
 /*
- * What an export wrote, and how to check a folder still holds exactly that.
+ * What a build wrote, and how to check a folder still holds exactly that.
  *
  * Nothing said what a build contained. A CI job that publishes one could not
  * tell a complete folder from a half-copied one, and nobody could tell a
@@ -24,8 +24,8 @@ import { walkFiles } from './walk';
  *
  * **Written from the plan, not from a walk of the folder.** The walk said what
  * was on the disk, which was its argument — but the disk held more than the
- * build. Exported into a GitHub Pages repository it listed `.git/`, which every
- * commit changes, so every later export rewrote the list; and its 27 MB were
+ * build. Written into a GitHub Pages repository it listed `.git/`, which every
+ * commit changes, so every later build rewrote the list; and its 27 MB were
  * reported as the player's weight. The plan is what the writer writes, byte for
  * byte, so the list still says what is on the disk — the part of it that is
  * the build's.
@@ -73,7 +73,7 @@ export interface BuildVerification {
    * Under one of the build's own folders, and not in the list.
    *
    * Neither missing nor altered, and reported anyway: a file that appeared
-   * after the export is exactly what an injected one looks like. The rest of
+   * after the build is exactly what an injected one looks like. The rest of
    * the folder is the author's, and a README beside a build is not news.
    */
   unexpected: string[];
@@ -97,7 +97,7 @@ export function buildFileList(files: readonly PlannedFile[]): BuildFileList {
  *
  * @throws when there is no list to compare against, or one that cannot be read
  *   as a list. "This cannot be verified" is a different answer from "this does
- *   not verify", and a caller that collapsed the two would report an unexported
+ *   not verify", and a caller that collapsed the two would report an unbuilt
  *   folder as a tampered build.
  */
 export async function verifyBuild(outputDir: string): Promise<BuildVerification> {
@@ -196,7 +196,7 @@ export function parseBuildFileList(value: unknown): BuildFileList {
     }
     // A name the writer would never have written — decomposed, say — is a list
     // something else wrote.
-    if (valid !== path) unreadable(`${path} is not spelled the way an export spells it`);
+    if (valid !== path) unreadable(`${path} is not spelled the way a build spells it`);
     if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) {
       unreadable(`${valid} has no size`);
     }

@@ -951,7 +951,7 @@ describe('a play session', () => {
      * `vec3` is an array. Handed the document, a script wrote the editor's scene:
      * silently while it had not been edited since it was opened, and with a
      * `TypeError` that disabled the script once immer had frozen it, where the
-     * same script works in the exported player. Its entity it reaches through a
+     * same script works in a build's player. Its entity it reaches through a
      * handle, whose name it reads and has no way to write.
      */
     const ORIGIN: Vec3 = [0, 0, 0];

@@ -1,6 +1,6 @@
 import type { Project } from '@three-studio/project';
 import { buildReport } from '@three-studio/project-build/host-api';
-import { buildProfileOf, exportBuild, type BuildingHost } from './buildGame';
+import { buildGame, buildProfileOf, type BuildingHost } from './buildGame';
 import { verifyBuild } from './folder/buildFiles';
 
 /**
@@ -13,7 +13,7 @@ export function gameBuilder(host: BuildingHost) {
     async build(project: Project, to: { readonly profileId: string | null; readonly folder: string }, onStep: (step: string) => void) {
       let step = '';
       const chosen = await buildProfileOf(host.registries, project, to.profileId);
-      const result = await exportBuild(host, project, chosen, to.folder, (progress) => {
+      const result = await buildGame(host, project, chosen, to.folder, (progress) => {
         if (progress.step === step) return;
         step = progress.step;
         onStep(step);

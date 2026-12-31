@@ -36,7 +36,7 @@ interface Findings {
  * every scene whole and every document, where a window reads a scene as it opens
  * it and a build what one profile ships.
  *
- * Stricter than an export, which warns of an asset that is not there and ships
+ * Stricter than a build, which warns of an asset that is not there and ships
  * the rest, since eleven levels out of twelve are still a game: what is asked
  * here is whether the project is whole.
  *
@@ -125,7 +125,7 @@ async function readScenes(
       continue;
     }
     const scene = decoded.value;
-    // The export's own walk, through the documents a scene names.
+    // The build's own walk, through the documents a scene names.
     for (const id of collectSceneAssets(registries, scene, libraries)) {
       if (!known.has(id)) errors.push(`${path} names the asset ${id}, which is not in the project.`);
     }
@@ -164,7 +164,7 @@ async function compile(registries: ProjectRegistries, project: Project, { errors
     const assets = await project.assetsOf(id);
     counts.push(counted(assets.length, label.toLowerCase(), plural.toLowerCase()));
     try {
-      const made = await part.bundle(project.path, assets, 'export');
+      const made = await part.bundle(project.path, assets, 'build');
       warnings.push(...(made?.warnings ?? []));
     } catch (cause) {
       errors.push(...(cause instanceof BundleRefused ? cause.faults : [messageOf(cause)]));

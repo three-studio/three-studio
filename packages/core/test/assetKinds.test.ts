@@ -55,7 +55,7 @@ describe('the kernel’s asset kinds', () => {
     const { anisotropy: _anisotropy, ...without } = textureKind.create();
     expect(faults(textureKind.decode(without, ['settings']))).toEqual(['settings.anisotropy: is missing']);
     expect(faults(textureKind.decode({ ...textureKind.create(), sharpen: true }, ['settings']))).toEqual([
-      'settings.sharpen: is no field this build reads',
+      'settings.sharpen: is no field this version reads',
     ]);
     expect(faults(textureKind.decode({ ...textureKind.create(), wrap: 'tile' }, ['settings']))).toEqual([
       'settings.wrap: expected one of "repeat", "clamp", "mirror", found "tile"',
@@ -108,13 +108,13 @@ describe('a sidecar', () => {
 
   it('refuses another envelope in one line, before anything else in it is read', () => {
     expect(faults(decodeAssetMeta(registries, sidecar({}, { version: 3 })))).toEqual([
-      `version: written in format 3; this build reads format ${ASSET_META_VERSION} and does not convert it`,
+      `version: written in format 3; this version reads format ${ASSET_META_VERSION} and does not convert it`,
     ]);
   });
 
   it('refuses another kind version, named', () => {
     expect(faults(decodeAssetMeta(registries, sidecar(textureKind.create(), { kindVersion: 2 })))).toEqual([
-      'kindVersion: the "texture" kind written at version 2; this build reads version 1 and does not convert it',
+      'kindVersion: the "texture" kind written at version 2; this version reads version 1 and does not convert it',
     ]);
   });
 
