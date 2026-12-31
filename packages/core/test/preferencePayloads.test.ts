@@ -1,5 +1,8 @@
-import { decodeLayoutPreferences, emptyLayoutPreferences, fixedId, shortcutsBindings, type Decoded } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import type { Decoded } from '../src/decoded';
+import { fixedId } from '../src/ids';
+import { decodeLayoutPreferences, emptyLayoutPreferences } from '../src/preferences/schema';
+import { shortcutsBindings } from '../src/settings/shortcuts';
 
 /*
  * What the host and a window say about the person's preferences, decoded where

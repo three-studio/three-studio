@@ -18,7 +18,7 @@ export type {
   WindowIdentity,
   WindowRole,
 } from './bridge';
-export { decodeAppDataNotice, decodeSceneChange, isPlatform } from './bridge';
+export { isPlatform } from './bridge';
 export type { ArgumentsDecoder, BridgeHandlers, Channel, Channels, ChannelsOf, HandlersOf, HostEvent } from './channels';
 export { CHANNELS, EVENTS, noArguments, nothing, oneArgument, threeArguments, twoArguments } from './channels';
 export { createStudioBridge, type HostTransport } from './client';

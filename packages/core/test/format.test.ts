@@ -1,5 +1,5 @@
-import { formatBytes, formatCount } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { formatBytes, formatCount } from '../src/format';
 
 describe('a size', () => {
   it.each([

@@ -1,26 +1,12 @@
 import { setFlagsFromString } from 'node:v8';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import {
-  assertDefined,
-  conditionHolds,
-  fixedId,
-  isRecord,
-  planFields,
-  stableJson,
-  unwrap,
-  type AssetId,
-  type ComponentDoc,
-  type DecodePath,
-  type Decoded,
-  type Diagnostic,
-  type EntityId,
-  type Infer,
-  type Schema,
-  type SchemaField,
-  type ShownWhen,
-  type Vec2,
-  type Vec3,
-} from '../src/index';
+import { assertDefined } from '../src/assert';
+import { isRecord } from '../src/conform';
+import { unwrap, type DecodePath, type Decoded, type Diagnostic } from '../src/decoded';
+import { conditionHolds, planFields, type Infer, type Schema, type SchemaField, type ShownWhen } from '../src/fieldSchema';
+import { fixedId, type AssetId, type EntityId } from '../src/ids';
+import { stableJson } from '../src/json';
+import type { ComponentDoc, Vec2, Vec3 } from '../src/scene/schema';
 import * as samples from '../../../test/samples/core';
 import { builtInRegistries } from './registries';
 

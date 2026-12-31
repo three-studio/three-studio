@@ -1,11 +1,9 @@
-import {
-  capabilitiesOf,
-  createEntity,
-  createPrefabInstance,
-  fixedId,
-  instancedId,
-} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { createPrefabInstance } from '../src/components/prefabInstance/defaults';
+import { fixedId } from '../src/ids';
+import { capabilitiesOf } from '../src/scene/capabilities';
+import { createEntity } from '../src/scene/entity';
+import { instancedId } from '../src/scene/prefab';
 import * as samples from '../../../test/samples/core';
 import { sceneWith } from './fixtures';
 

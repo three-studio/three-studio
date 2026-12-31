@@ -1,5 +1,7 @@
-import { createEntity, findBrokenReferences, fixedId, type AssetId } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { findBrokenReferences } from '../src/assets/references';
+import { fixedId, type AssetId } from '../src/ids';
+import { createEntity } from '../src/scene/entity';
 import * as samples from '../../../test/samples/core';
 import { sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';

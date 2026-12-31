@@ -1,19 +1,10 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import {
-  activateCore,
-  createCoreRegistries,
-  defineSetting,
-  fixedId,
-  noOverrides,
-  readSettings,
-  renderingShadows,
-  scenesPersistent,
-  simulationFixedRate,
-  simulationMaxSubsteps,
-  withSetting,
-  type SceneId,
-  type Setting,
-} from '../src/index';
+import { activateCore } from '../src/activate';
+import { fixedId, type SceneId } from '../src/ids';
+import { renderingShadows, scenesPersistent, simulationFixedRate, simulationMaxSubsteps } from '../src/project/settings';
+import { createCoreRegistries } from '../src/registries';
+import { defineSetting, type Setting } from '../src/settings/setting';
+import { noOverrides, readSettings, withSetting } from '../src/settings/values';
 
 /*
  * A setting: defined from a field, registered, read by its handle from the

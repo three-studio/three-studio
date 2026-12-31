@@ -41,9 +41,7 @@ import {
   type Transform,
 } from '@three-studio/core';
 import {
-  PerspectiveCamera,
   Scene,
-  type Camera,
   type OrthographicCamera,
   type Object3D,
   type Renderer,
@@ -1227,11 +1225,6 @@ export class World {
     this.binder.dispose();
     this.scene.clear();
   }
-}
-
-/** Narrow a camera the binder produced, for hosts that need the concrete type. */
-export function isPerspective(camera: Camera): camera is PerspectiveCamera {
-  return camera instanceof PerspectiveCamera;
 }
 
 export type { Object3D, OrthographicCamera };

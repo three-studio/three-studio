@@ -47,7 +47,7 @@ export type DecodePath = readonly (string | number)[];
  * - `key.mismatch`: an id that is not the key it is filed under;
  * - `table.unversioned`: a file's component table with no version recorded, or a version with no table.
  */
-export const DIAGNOSTIC_CODES = [
+const DIAGNOSTIC_CODES = [
   'format.version',
   'field.missing',
   'field.invalid',
@@ -423,7 +423,7 @@ const isPathStep = (value: unknown): value is string | number => typeof value ==
 const pathCheck: Check<DecodePath> = listOf({ expected: 'a key or an index', is: isPathStep, standIn: '' });
 
 /** One fault, as a reply carries it to a window. */
-export function decodeDiagnostic(value: unknown, path: DecodePath = []): Decoded<Diagnostic> {
+function decodeDiagnostic(value: unknown, path: DecodePath = []): Decoded<Diagnostic> {
   const fault = new RecordReader(value, path);
   return fault.done({
     code: fault.read('code', oneOf(DIAGNOSTIC_CODES)),

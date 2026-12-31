@@ -1,48 +1,32 @@
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import { assertDefined } from '../src/assert';
+import { prefabKind } from '../src/assets/kinds';
+import { readDocument, writeDocument } from '../src/assets/libraries';
+import { unknownComponentTypes } from '../src/assets/references';
+import { createPrefabInstance } from '../src/components/prefabInstance/defaults';
+import { unwrap } from '../src/decoded';
+import { fixedId, type ComponentId, type EntityId } from '../src/ids';
+import { jsonOf, stableJson } from '../src/json';
+import { createCoreRegistries } from '../src/registries';
 import {
-  assertDefined,
-  cloneSubtree,
   componentsOf,
   componentsOfType,
-  createCoreRegistries,
-  createEmptyScene,
-  createEntity,
-  createPrefabInstance,
   deleteComponent,
-  decodeScene,
   entitiesWith,
-  expandPrefabs,
   findComponent,
   findComponentById,
   findComponents,
-  fixedId,
   hasComponent,
-  insertEntity,
-  instancedId,
-  jsonOf,
-  prefabFromEntities,
-  prefabJsonOf,
-  prefabToScene,
   putComponent,
-  removeSubtree,
   renameEntityReferences,
-  sceneJsonOf,
-  sceneToPrefab,
-  serializeScene,
   setComponentsOf,
-  stableJson,
-  unknownComponentTypes,
-  validateHierarchy,
-  prefabKind,
-  readDocument,
-  writeDocument,
-  type ComponentDoc,
-  type ComponentId,
-  type ComponentTypeId,
-  type EntityId,
-  type SceneDoc,
-  unwrap,
-} from '@three-studio/core';
-import { describe, expect, expectTypeOf, it } from 'vitest';
+} from '../src/scene/components';
+import { createEmptyScene } from '../src/scene/defaults';
+import { createEntity } from '../src/scene/entity';
+import { cloneSubtree, insertEntity, removeSubtree, validateHierarchy } from '../src/scene/graph';
+import { expandPrefabs, instancedId, prefabFromEntities, prefabJsonOf, prefabToScene, sceneToPrefab } from '../src/scene/prefab';
+import type { ComponentDoc, ComponentTypeId, SceneDoc } from '../src/scene/schema';
+import { decodeScene, sceneJsonOf, serializeScene } from '../src/scene/serialization';
 import * as samples from '../../../test/samples/core';
 import { sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';

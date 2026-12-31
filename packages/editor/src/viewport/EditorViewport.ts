@@ -575,7 +575,7 @@ export class EditorViewport {
    * **It answers for the Viewport's views, and not for the preview**, which is
    * *inside* the modal — see `tick`.
    *
-   * There used to be a second condition here, `rendererCount() > 1`, and it was
+   * There used to be a second condition here, a count of renderers, and it was
    * the mechanism rather than the intent: the import dialog opened a second
    * `WebGPURenderer` for its model preview, two renderers drawing in one frame
    * destroy and rebuild each other's output target, and standing down was the

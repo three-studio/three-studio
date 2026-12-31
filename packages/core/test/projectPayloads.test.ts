@@ -1,21 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { PROJECT_FORMAT_VERSION } from '../src/constants';
+import { RecordReader, checked, checks, decodeRefusedFile, listDecoder, type DecodePath, type Decoded } from '../src/decoded';
+import { createSceneId } from '../src/ids';
 import {
-  PROJECT_FORMAT_VERSION,
-  checked,
-  checks,
-  createSceneId,
-  decodeSettingsJson,
   decodeOpenProject,
   decodeProjectContents,
   decodeProjectSummary,
-  decodeRefusedFile,
-  listDecoder,
-  RecordReader,
-  type Decoded,
-  type DecodePath,
   type OpenProject,
   type ProjectContents,
-} from '../src/index';
+} from '../src/project/schema';
+import { decodeSettingsJson } from '../src/settings/values';
 
 /*
  * What the host hands a window about a project, decoded where it arrives:

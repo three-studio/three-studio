@@ -1,29 +1,23 @@
+import { describe, expect, it } from 'vitest';
+import { assertDefined } from '../src/assert';
+import { unwrap } from '../src/decoded';
+import { fixedId } from '../src/ids';
+import { createEntity, type EntityTemplate } from '../src/scene/entity';
 import {
-  assertDefined,
   cloneSubtree,
-  createEntity,
-  cycles,
-  collectDescendants,
-  decodeScene,
   dropSubtree,
-  firstShown,
-  fixedId,
-  hierarchyOrder,
   insertEntity,
-  isAncestorOf,
   linkEntity,
   removeSubtree,
   removeSubtrees,
   reparentEntity,
-  serializeScene,
   sweepLists,
   unlinkEntity,
   validateHierarchy,
-  type EntityTemplate,
   type ListsToSweep,
-  unwrap,
-} from '@three-studio/core';
-import { describe, expect, it } from 'vitest';
+} from '../src/scene/graph';
+import { collectDescendants, cycles, firstShown, hierarchyOrder, isAncestorOf } from '../src/scene/query';
+import { decodeScene, serializeScene } from '../src/scene/serialization';
 import * as samples from '../../../test/samples/core';
 import { nest, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';

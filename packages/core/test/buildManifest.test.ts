@@ -1,14 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import {
-  BUILD_FORMAT_VERSION,
-  assertDefined,
-  decodeBuildManifest,
-  fixedId,
-  textureKind,
-  unwrap,
-  type BuildManifest,
-  type Decoded,
-} from '../src';
+import { assertDefined } from '../src/assert';
+import { BUILD_FORMAT_VERSION, decodeBuildManifest, type BuildManifest } from '../src/assets/buildManifest';
+import { textureKind } from '../src/assets/kinds';
+import { unwrap, type Decoded } from '../src/decoded';
+import { fixedId } from '../src/ids';
 
 /*
  * `build.json` crosses from the build to a browser, and the player used to

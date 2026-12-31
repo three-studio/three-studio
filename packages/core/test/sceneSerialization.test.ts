@@ -1,22 +1,17 @@
-import {
-  assertDefined,
-  componentsOfType,
-  createComponent,
-  createEmptyScene,
-  createEntity,
-  createPrefabInstance,
-  decodeScene,
-  fixedId,
-  insertEntity,
-  jsonOf,
-  putComponent,
-  serializeScene,
-  stableJson,
-  unwrap,
-  SCENE_FORMAT_VERSION,
-  type SceneDoc,
-} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { assertDefined } from '../src/assert';
+import { createComponent } from '../src/components';
+import { createPrefabInstance } from '../src/components/prefabInstance/defaults';
+import { SCENE_FORMAT_VERSION } from '../src/constants';
+import { unwrap } from '../src/decoded';
+import { fixedId } from '../src/ids';
+import { jsonOf, stableJson } from '../src/json';
+import { componentsOfType, putComponent } from '../src/scene/components';
+import { createEmptyScene } from '../src/scene/defaults';
+import { createEntity } from '../src/scene/entity';
+import { insertEntity } from '../src/scene/graph';
+import type { SceneDoc } from '../src/scene/schema';
+import { decodeScene, serializeScene } from '../src/scene/serialization';
 import * as samples from '../../../test/samples/core';
 import { sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';

@@ -1,24 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import {
-  assertDefined,
-  createAssetId,
-  createPrefabDoc,
-  decodeLibraries,
-  documentsOf,
-  encodeLibraries,
-  fixedId,
-  jsonOf,
-  prefabJsonOf,
-  prefabKind,
-  readDocument,
-  stableJson,
-  textureKind,
-  unwrap,
-  valueLibrary,
-  writeDocument,
-  type Decoded,
-  type Libraries,
-} from '../src';
+import { assertDefined } from '../src/assert';
+import { prefabKind, textureKind } from '../src/assets/kinds';
+import { decodeLibraries, documentsOf, encodeLibraries, readDocument, writeDocument, type Libraries } from '../src/assets/libraries';
+import { valueLibrary } from '../src/assets/library';
+import { unwrap, type Decoded } from '../src/decoded';
+import { createAssetId, fixedId } from '../src/ids';
+import { jsonOf, stableJson } from '../src/json';
+import { createPrefabDoc, prefabJsonOf } from '../src/scene/prefab';
 import * as samples from '../../../test/samples/core';
 import { builtInRegistries } from './registries';
 

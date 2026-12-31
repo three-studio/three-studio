@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ASSET_META_VERSION,
-  assertDefined,
-  createAssetId,
-  decodeAssetMeta,
-  decodeAssetSettings,
-  defineAssetKind,
-  prefabKind,
-  textureKind,
-  type Decoded,
-} from '../src/index';
+import { assertDefined } from '../src/assert';
+import { defineAssetKind } from '../src/assets/kindDefinition';
+import { prefabKind, textureKind } from '../src/assets/kinds';
+import { ASSET_META_VERSION } from '../src/assets/schema';
+import { decodeAssetMeta, decodeAssetSettings } from '../src/assets/sidecar';
+import type { Decoded } from '../src/decoded';
+import { createAssetId } from '../src/ids';
 import { createCoreRegistries } from '../src/registries';
 import * as samples from '../../../test/samples/core';
 import { builtInRegistries } from './registries';

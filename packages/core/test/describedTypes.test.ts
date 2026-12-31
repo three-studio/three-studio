@@ -1,18 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import {
-  componentAssets,
-  createEntity,
-  createPrefabInstance,
-  decodeScene,
-  findComponent,
-  fixedId,
-  prefabInstanceType,
-  renameEntityReferences,
-  serializeScene,
-  type ComponentDoc,
-  type EntityId,
-  unwrap,
-} from '../src/index';
+import { componentAssets } from '../src/components';
+import { prefabInstanceType } from '../src/components/prefabInstance';
+import { createPrefabInstance } from '../src/components/prefabInstance/defaults';
+import { unwrap } from '../src/decoded';
+import { fixedId, type EntityId } from '../src/ids';
+import { findComponent, renameEntityReferences } from '../src/scene/components';
+import { createEntity } from '../src/scene/entity';
+import type { ComponentDoc } from '../src/scene/schema';
+import { decodeScene, serializeScene } from '../src/scene/serialization';
 import * as samples from '../../../test/samples/core';
 import { sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';

@@ -1,40 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { assertDefined } from '../src/assert';
+import { prefabKind } from '../src/assets/kinds';
+import { readDocument, writeDocument } from '../src/assets/libraries';
+import { createPrefabInstance } from '../src/components/prefabInstance/defaults';
+import { PREFAB_FORMAT_VERSION } from '../src/constants';
+import { unwrap, type Decoded } from '../src/decoded';
+import { fixedId, type AssetId } from '../src/ids';
+import { jsonOf, stableJson } from '../src/json';
+import { componentsOf, componentsOfType, findComponent, putComponent } from '../src/scene/components';
+import { createEntity } from '../src/scene/entity';
+import { insertEntity } from '../src/scene/graph';
 import {
-  PREFAB_FORMAT_VERSION,
   applyPrefabOverride,
-  assertDefined,
-  componentsOf,
-  componentsOfType,
-  insertEntity,
-  createEntity,
-  createPrefabInstance,
   decodePrefab,
   expandPrefabs,
-  findComponent,
-  fixedId,
-  jsonOf,
-  putComponent,
-  prefabInstanceOf,
   instanceOwnerOf,
   instancedId,
   prefabFromEntities,
+  prefabInstanceOf,
   prefabJsonOf,
   prefabToScene,
   prefabVariantOf,
   renamedId,
   sceneToPrefab,
   splitInstancedId,
-  stableJson,
-  unwrap,
   variantBaseOf,
-  prefabKind,
-  readDocument,
-  writeDocument,
-  type AssetId,
-  type Decoded,
   type PrefabDoc,
-  type PrefabInstanceComponent,
-} from '@three-studio/core';
-import { describe, expect, it } from 'vitest';
+} from '../src/scene/prefab';
+import type { PrefabInstanceComponent } from '../src/scene/schema';
 import * as samples from '../../../test/samples/core';
 import { nest, prefabWith, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';

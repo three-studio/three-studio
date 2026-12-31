@@ -1,25 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { assertDefined } from '../src/assert';
+import { decodeImportPlanItem, decodeImportSessionState, defaultSettings, type ImportSessionState } from '../src/assets/import';
 import {
   ASSET_MANIFEST_VERSION,
-  createAssetId,
   decodeAssetEntryJson,
   decodeAssetImportResult,
   decodeAssetManifestJson,
-  decodeAssetSettings,
-  decodeImportPlanItem,
-  decodeImportSessionState,
-  defaultSettings,
-  assertDefined,
-  fixedId,
-  readAssetEntry,
-  readAssetManifest,
-  readImportSession,
-  unwrap,
   type AssetEntry,
   type AssetSettings,
-  type Decoded,
-  type ImportSessionState,
-} from '../src/index';
+} from '../src/assets/schema';
+import { decodeAssetSettings, readAssetEntry, readAssetManifest, readImportSession } from '../src/assets/sidecar';
+import { unwrap, type Decoded } from '../src/decoded';
+import { createAssetId, fixedId } from '../src/ids';
 import * as samples from '../../../test/samples/core';
 import { builtInRegistries } from './registries';
 

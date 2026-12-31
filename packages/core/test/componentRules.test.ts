@@ -1,16 +1,12 @@
-import {
-  componentFits,
-  componentsFollowingDrawing,
-  createCoreRegistries,
-  createEntity,
-  createPrefabInstance,
-  expandPrefabs,
-  fixedId,
-  type ComponentDefinition,
-  type ComponentTypeId,
-  type CoreRegistries,
-} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import type { ComponentDefinition } from '../src/components';
+import { createPrefabInstance } from '../src/components/prefabInstance/defaults';
+import { fixedId } from '../src/ids';
+import { createCoreRegistries, type CoreRegistries } from '../src/registries';
+import { componentFits, componentsFollowingDrawing } from '../src/scene/componentRules';
+import { createEntity } from '../src/scene/entity';
+import { expandPrefabs } from '../src/scene/prefab';
+import type { ComponentTypeId } from '../src/scene/schema';
 import * as samples from '../../../test/samples/core';
 import { adding, nest, prefabWith, sceneWith, typesAdding } from './fixtures';
 import { builtInRegistries } from './registries';

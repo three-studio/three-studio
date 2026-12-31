@@ -1,9 +1,8 @@
 /*
  * The editor is a shell, not a component library: `Root` mounts the editor
- * window with its registries, and `App` is that window's chrome on its own. The chrome they render needs
- * `@three-studio/editor/styles.css` alongside them.
+ * window with its registries. The chrome it renders needs
+ * `@three-studio/editor/styles.css` alongside it.
  */
-export { App } from './App';
 export { Root } from './Root';
 /* What a window's composition root makes and fills, after core's and the runtime's. */
 export { activateEditor } from './activate';
@@ -21,19 +20,13 @@ export type {
 export { INPUT } from './settings/DerivedRow';
 export { settingDrawer } from './settings/drawer';
 export type { DrawerProps, SettingDrawer } from './settings/drawer';
-export { CommandButton } from './shell/CommandButton';
 /* What a module's panel is, and what it reads of its tab. */
 export {
-  CONSOLE_PANEL,
-  HIERARCHY_PANEL,
   INSPECTOR_PANEL,
-  PROJECT_PANEL,
-  VIEWPORT_PANEL,
   usePanel,
 } from './shell/panel';
 export type { Panel, PanelPlace, PanelState } from './shell/panel';
 /* What a module's viewport tool is, what it is handed, and what it answers. */
-export { selectOnClick } from './tools/tool';
 export type { ToolView, ViewportTool } from './tools/tool';
 export type { GizmoMode, SurfaceHit, ToolHandlers, ToolPointer } from './viewport/toolSurface';
 /* What a module lays over the running game, and the toggle made from it. */
@@ -62,17 +55,10 @@ export { previewUrl } from './import/preview/PreviewSurface';
 export type { PreviewSource, PreviewSurface } from './import/preview/PreviewSurface';
 /* What a kind's view places on a drop: a template, at the point or under the parent dropped on. */
 export { placeTemplate } from './commands/placeEntity';
-export { ToolbarGroup } from './shell/ToolbarGroup';
-export { commandSnapshot, toolbarItems } from './shell/toolbars';
 export {
-  ADD_MENU,
   EDIT_MENU,
   FILE_MENU,
   HIERARCHY_ROW_MENU,
-  LAYOUTS_MENU,
-  SCENE_ELSEWHERE_MENU,
-  SCENE_MENU,
-  SCENE_OPEN_MENU,
   WINDOW_MENU,
   buildMenu,
 } from './shell/menus';

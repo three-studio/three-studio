@@ -12,20 +12,8 @@
  * would silently drop one side of it.
  */
 
-import { ENGINE_VERSION } from '@three-studio/core';
-
-/**
- * The same number as the editor's, because they ship together.
- *
- * It was a second copy of the string, which is a third if the `package.json`
- * beside it counts — and a version that can disagree with itself answers no
- * question anyone asks it. Nothing in this repository reads it; it is here for
- * a consumer of the published package, which is why it is still exported.
- */
-export const RUNTIME_VERSION = ENGINE_VERSION;
-
 /* The world: a scene document running, and the scene graph a host draws. */
-export { World, isPerspective } from './world/World';
+export { World } from './world/World';
 export type {
   EditWorldOptions,
   LoadSceneOptions,
@@ -36,10 +24,10 @@ export type {
   WorldOptions,
   WorldRegistries,
 } from './world/World';
-export { LoadedScene, SceneRoot } from './world/scenes';
+export { SceneRoot, type LoadedScene } from './world/scenes';
 export { EntityChannel } from './world/channel';
-export { CAMERA_PRIORITY, CameraClaims } from './world/cameras';
-export { SceneSlots } from './world/slots';
+export { CAMERA_PRIORITY, type CameraClaims } from './world/cameras';
+export type { SceneSlots } from './world/slots';
 export type { Backdrop, EnvironmentLight, ImageLight, SceneSlot, SlotClaim, Surroundings } from './world/slots';
 /* What a game is built from, made and filled by each app's composition root. */
 export { activateRuntime, createRuntimeRegistries } from './registries';
@@ -55,7 +43,6 @@ export type { Drawing, DrawingDefinition } from './drawings';
 export { Game } from './game/Game';
 export type { GameOptions, GameView, SceneLoad, SceneSource } from './game/Game';
 /* What the page a game runs in is told: that it runs, and on what. */
-export { announcePlayer } from './game/announce';
 export type { PlayerAnnouncement } from './game/announce';
 export { ENTITY_ID_KEY, SceneBinder } from './SceneBinder';
 export type { SceneBinderOptions } from './SceneBinder';
@@ -63,15 +50,14 @@ export { isVisibleInHierarchy } from './systems/identity';
 /* What an entity's objects hang from, which says when they are placed again, and what a system lends and frees. */
 export { EntityObject } from './EntityObject';
 export type { ResourceArena } from './systems/ResourceArena';
-export { Reconciler } from './Reconciler';
-export type { EntityView } from './Reconciler';
+export type { EntityView, Reconciler } from './Reconciler';
 
 /* Rendering. `createRenderer` picks WebGPU and falls back to WebGL. */
-export { createRenderer, rendererCount, rendererOptionsOf } from './RendererFactory';
-export { forgetRenderLists, resizeRenderer, retireFrameBufferTarget } from './render/threeRenderer';
-export { RenderHost, composeStack, drawLayers } from './render/RenderHost';
+export { createRenderer, rendererOptionsOf } from './RendererFactory';
+export { forgetRenderLists, resizeRenderer } from './render/threeRenderer';
+export { RenderHost } from './render/RenderHost';
 export type { LayerRenderer, PostEffect, RenderHostOptions } from './render/RenderHost';
-export { ScreenLayers } from './world/screen';
+export type { ScreenLayers } from './world/screen';
 export type { ScreenLayer } from './world/screen';
 export type { CreateRendererOptions, RendererBackend, RendererHandle } from './RendererFactory';
 
@@ -90,7 +76,6 @@ export type { BundleLoaderDefinition } from './assets/bundleLoader';
 export { holdTexture } from './assets/holdTexture';
 export type { TextureHold } from './assets/holdTexture';
 export { imageBytes, imageLoader } from './assets/imageLoader';
-export { applyTextureSettings } from './assets/importSettings';
 
 /*
  * Scripting: the base class a script extends, and what it acts through. What a

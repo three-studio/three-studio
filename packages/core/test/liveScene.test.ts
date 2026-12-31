@@ -1,28 +1,14 @@
-import {
-  assertDefined,
-  collectDescendants,
-  createComponentId,
-  createEntity,
-  createPrefabInstance,
-  createSceneId,
-  deleteComponent,
-  expandPrefabs,
-  findComponent,
-  fixedId,
-  insertEntity,
-  instancedId,
-  liveScene,
-  mergeScene,
-  placePrefab,
-  putComponent,
-  removeSubtree,
-  validateHierarchy,
-  type AssetId,
-  type EntityId,
-  type PrefabDoc,
-  type Transform,
-} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { assertDefined } from '../src/assert';
+import { createPrefabInstance } from '../src/components/prefabInstance/defaults';
+import { createComponentId, createSceneId, fixedId, type AssetId, type EntityId } from '../src/ids';
+import { deleteComponent, findComponent, putComponent } from '../src/scene/components';
+import { createEntity } from '../src/scene/entity';
+import { insertEntity, removeSubtree, validateHierarchy } from '../src/scene/graph';
+import { liveScene, mergeScene } from '../src/scene/live';
+import { expandPrefabs, instancedId, placePrefab, type PrefabDoc } from '../src/scene/prefab';
+import { collectDescendants } from '../src/scene/query';
+import type { Transform } from '../src/scene/schema';
 import * as samples from '../../../test/samples/core';
 import { prefabWith, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';

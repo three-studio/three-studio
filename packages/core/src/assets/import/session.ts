@@ -103,7 +103,7 @@ export interface ImportPlanItem {
 export const IMPORT_SCHEME = 'studio-import';
 
 /** The only host accepted, so nothing case-sensitive is ever spelled there. */
-export const IMPORT_HOST = 'session';
+const IMPORT_HOST = 'session';
 
 export function importPreviewUrl(sessionId: string, file: StagedFile): string {
   const name = file.fileName.split('/').map(encodeURIComponent).join('/');

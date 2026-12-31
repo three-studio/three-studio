@@ -1,5 +1,7 @@
-import { createCoreRegistries, createEntity, isPlaceable, type ComponentDefinition } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { isPlaceable, type ComponentDefinition } from '../src/components';
+import { createCoreRegistries } from '../src/registries';
+import { createEntity } from '../src/scene/entity';
 import * as samples from '../../../test/samples/core';
 import { builtInRegistries } from './registries';
 

@@ -1,16 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import {
-  applyAssetDelta,
-  createAssetId,
-  decodeAssetDelta,
-  decodeAssetSnapshot,
-  emptyManifest,
-  textureKind,
-  type AssetDelta,
-  type AssetEntry,
-  type AssetManifest,
-  type Decoded,
-} from '../src/index';
+import { applyAssetDelta, decodeAssetDelta, decodeAssetSnapshot, type AssetDelta } from '../src/assets/delta';
+import { textureKind } from '../src/assets/kinds';
+import { emptyManifest, type AssetEntry, type AssetManifest } from '../src/assets/schema';
+import type { Decoded } from '../src/decoded';
+import { createAssetId } from '../src/ids';
 
 /*
  * What a project says of its assets: a snapshot, then a delta at each change.

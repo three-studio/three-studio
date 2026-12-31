@@ -1,19 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import {
-  PROJECT_FORMAT_VERSION,
-  activateCore,
-  createCoreRegistries,
-  createSceneId,
-  decodeProjectFile,
-  decodeProjectSettings,
-  isRecord,
-  renderingShadows,
-  scenesLoading,
-  versionRefusal,
-  withSetting,
-  type Decoded,
-  type ProjectFile,
-} from '../src/index';
+import { activateCore } from '../src/activate';
+import { isRecord } from '../src/conform';
+import { PROJECT_FORMAT_VERSION } from '../src/constants';
+import { versionRefusal, type Decoded } from '../src/decoded';
+import { createSceneId } from '../src/ids';
+import { decodeProjectFile, type ProjectFile } from '../src/project/schema';
+import { renderingShadows, scenesLoading } from '../src/project/settings';
+import { createCoreRegistries } from '../src/registries';
+import { decodeProjectSettings, withSetting } from '../src/settings/values';
 
 /*
  * `project.json`, decoded where it is read: every field the interface names,

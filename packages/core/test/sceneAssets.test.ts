@@ -1,19 +1,13 @@
-import {
-  assertDefined,
-  collectSceneAssets,
-  componentTypesIn,
-  decodeScene,
-  fixedId,
-  serializeScene,
-  unknownComponentTypes,
-  createEntity,
-  createPrefabInstance,
-  sceneName,
-  type AssetId,
-  unwrap,
-  prefabKind,
-} from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { assertDefined } from '../src/assert';
+import { prefabKind } from '../src/assets/kinds';
+import { collectSceneAssets, componentTypesIn, unknownComponentTypes } from '../src/assets/references';
+import { createPrefabInstance } from '../src/components/prefabInstance/defaults';
+import { unwrap } from '../src/decoded';
+import { fixedId, type AssetId } from '../src/ids';
+import { sceneName } from '../src/project/schema';
+import { createEntity } from '../src/scene/entity';
+import { decodeScene, serializeScene } from '../src/scene/serialization';
 import * as samples from '../../../test/samples/core';
 import { held, prefabWith, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';

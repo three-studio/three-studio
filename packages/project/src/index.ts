@@ -3,7 +3,6 @@
  * hold nothing of a project's state, for the files the app keeps of its own and
  * for whoever delivers a game.
  */
-export { ProjectError } from './projectFile';
 export { createProject, openProject, type Project } from './project';
 export type { ProjectHost } from './host';
 

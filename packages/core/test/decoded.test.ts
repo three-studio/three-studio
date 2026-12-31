@@ -1,20 +1,18 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  RecordReader,
   checks,
-  fixedId,
   formatDiagnostics,
   nullable,
   oneOf,
-  RecordReader,
   unwrap,
   versionRefusal,
-  type AssetId,
-  type Decoded,
   type DecodePath,
+  type Decoded,
   type Diagnostic,
-  type EntityId,
-  type Vec3,
-} from '../src/index';
+} from '../src/decoded';
+import { fixedId, type AssetId, type EntityId } from '../src/ids';
+import type { Vec3 } from '../src/scene/schema';
 
 /*
  * What every decoder shares: the leaf checks, the reader a decoder written by

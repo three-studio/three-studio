@@ -15,33 +15,6 @@ export interface RendererHandle {
   backend: RendererBackend;
 }
 
-/**
- * How many renderers this document currently holds.
- *
- * Two `WebGPURenderer`s drawing inside the same animation frame make **both** of
- * them destroy and rebuild their output render target on every frame: three
- * bumps the target texture's version each tick, `Textures.updateTexture` sees the
- * change and calls `destroyTexture`, and the command buffer already encoded for
- * that frame is submitted against the texture that just went away. It reports as
- * hundreds of `Destroyed texture … used in a submit` per second, on both
- * renderers at once, and it costs a texture allocation per renderer per frame.
- *
- * A page normally has one. The editor grows a second while the import dialog is
- * previewing a model, which is the whole reason this count exists: the viewport
- * consults it and stands down for as long as it is not alone. A *window* each —
- * the launcher — is not affected, since they are separate documents.
- *
- * Counted here because this is the one place a renderer is made. `dispose` is
- * wrapped rather than left to callers, so a renderer that goes away decrements
- * whether or not anyone remembered to say so.
- */
-let live = 0;
-
-/** Whether something other than the caller is also rendering into this document. */
-export function rendererCount(): number {
-  return live;
-}
-
 export interface CreateRendererOptions {
   canvas?: HTMLCanvasElement;
   antialias?: boolean;
@@ -79,6 +52,13 @@ export function rendererOptionsOf(settings: SettingsValues): CreateRendererOptio
  * Single place where a renderer is constructed, for the editor viewport, the
  * play-mode session and the web build alike.
  *
+ * One to a document. Two that draw inside the same animation frame make both
+ * destroy and rebuild their output target on every frame: three bumps the
+ * target texture's version each tick, `Textures.updateTexture` sees the change
+ * and calls `destroyTexture`, and the commands already encoded for that frame
+ * are submitted against the texture that just went away. It shows as hundreds
+ * of `Destroyed texture … used in a submit` a second, on both.
+ *
  * `renderer.init()` is awaited because acquiring the WebGPU device is async:
  * calling `render()` before it resolves silently draws nothing.
  */
@@ -92,18 +72,6 @@ export async function createRenderer({
 }: CreateRendererOptions = {}): Promise<RendererHandle> {
   const renderer = new WebGPURenderer({ canvas, antialias, forceWebGL });
   await renderer.init();
-
-  live += 1;
-  const dispose = renderer.dispose.bind(renderer);
-  let disposed = false;
-  renderer.dispose = () => {
-    // Guarded: `dispose()` is safe to call twice, and a second call must not
-    // take the count below the renderers that are actually still drawing.
-    if (disposed) return;
-    disposed = true;
-    live -= 1;
-    dispose();
-  };
 
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio ?? 1, maxPixelRatio));
   renderer.shadowMap.enabled = shadows;

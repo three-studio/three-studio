@@ -249,14 +249,56 @@ function effectImports(sources: readonly (readonly [file: string, source: string
   );
 }
 
-/** Every name a module's source exports, types included, in the order it does. */
-function exportedNames(source: string): string[] {
+/** The values an entry exports: its types are not among them, a class given as a type included. */
+function exportedValues(source: string): string[] {
   return parse(source, { sourceType: 'module', plugins: ['typescript'] }).program.body.flatMap((statement) => {
     if (statement.type === 'ExportAllDeclaration') throw new Error(`exports everything ${statement.source.value} does`);
-    if (statement.type !== 'ExportNamedDeclaration') return [];
+    if (statement.type !== 'ExportNamedDeclaration' || statement.exportKind === 'type') return [];
     const declared = statement.declaration == null ? [] : Object.keys(getBindingIdentifiers(statement.declaration, false, true));
-    return [...declared, ...statement.specifiers.map(({ exported }) => (exported.type === 'Identifier' ? exported.name : exported.value))];
+    const named = statement.specifiers.flatMap((specifier) =>
+      specifier.type !== 'ExportSpecifier' || specifier.exportKind === 'type'
+        ? []
+        : [specifier.exported.type === 'Identifier' ? specifier.exported.name : specifier.exported.value],
+    );
+    return [...declared, ...named];
   });
+}
+
+/** The values a source imports or passes on, each with the specifier it names: `package#name`. */
+function importedValues(file: string, source: string): string[] {
+  const { body } = parse(source, { sourceType: 'module', plugins: file.endsWith('x') ? ['typescript', 'jsx'] : ['typescript'] }).program;
+  return body.flatMap((statement) => {
+    if (statement.type === 'ImportDeclaration' && statement.importKind !== 'type') {
+      return statement.specifiers.flatMap((specifier) =>
+        specifier.type !== 'ImportSpecifier' || specifier.importKind === 'type'
+          ? []
+          : [`${statement.source.value}#${specifier.imported.type === 'Identifier' ? specifier.imported.name : specifier.imported.value}`],
+      );
+    }
+    if (statement.type === 'ExportNamedDeclaration' && statement.source != null && statement.exportKind !== 'type') {
+      const from = statement.source.value;
+      return statement.specifiers.flatMap((specifier) =>
+        specifier.type !== 'ExportSpecifier' || specifier.exportKind === 'type' ? [] : [`${from}#${specifier.local.name}`],
+      );
+    }
+    return [];
+  });
+}
+
+/** The values a package's entry exports that no source outside its folder imports by the package's name, a line each. */
+function unimportedValues(
+  entries: readonly { readonly name: string; readonly folder: string; readonly source: string }[],
+  sources: readonly (readonly [file: string, source: string])[],
+): string[] {
+  const importers = new Map<string, string[]>();
+  for (const [file, source] of sources) {
+    for (const value of importedValues(file, source)) importers.set(value, [...(importers.get(value) ?? []), file]);
+  }
+  return entries.flatMap(({ name, folder, source }) =>
+    exportedValues(source)
+      .map((value) => `${name}#${value}`)
+      .filter((value) => !(importers.get(value) ?? []).some((file) => !file.startsWith(folder))),
+  );
 }
 
 describe('the layers keep the kernel order', () => {
@@ -356,38 +398,38 @@ describe('the layers keep the kernel order', () => {
     expect(strayImports('packages/', /^(?!@three-studio\/[^/]+\/)/, sources)).toEqual([]);
   });
 
-  it('hands out of project the open project, and the helpers that hold nothing of one', () => {
-    // An entry that also exported the functions behind `Project` would be a
-    // second way to write a project's files: past its queue, on a path nobody
-    // opened, with registries that are not the ones it was opened with. Adding a
-    // name here is deciding that an app needs it and the project cannot answer
-    // for it.
-    expect(exportedNames('export { a, type B } from "./x"; export type { C } from "./y"; export const d = 1;')).toEqual([
-      'a',
-      'B',
-      'C',
-      'd',
-    ]);
-    expect(() => exportedNames('export * from "./x";')).toThrow('exports everything');
+  it('reports a value an entry exports that nothing outside its package imports', () => {
+    const entry = (source: string) => [{ name: '@three-studio/core', folder: 'packages/core/', source }];
+    const said = (source: string, ...sources: [string, string][]) => unimportedValues(entry(source), sources);
+    const user = 'modules/sparks/src/core/index.ts';
 
-    expect(exportedNames(readFileSync(join(repoRoot, 'packages/project/src/index.ts'), 'utf8')).sort()).toEqual(
-      [
-        ...['Project', 'ProjectError', 'ProjectHost', 'createProject', 'openProject'],
-        // What the app's features register on the project's side, and what their handlers work with.
-        ...['BackendRegistries', 'ServedChannel', 'activateBackend', 'createBackendRegistries', 'serveChannel'],
-        ...['AppData', 'AppDataFile', 'AskingWindow', 'BackendCall', 'BackendHost'],
-        // What an asset kind adds where projects are opened.
-        ...['AssetKindBackend', 'BundleRefused', 'CopySource', 'KindBundle', 'ProjectRegistries'],
-        // What a kind's copy makes the images inside a file smaller with.
-        ...['imageFormatOf', 'processTexture'],
-        // Files written whole and told by their content, and the paths a window names.
-        ...['MissingFileError', 'PathEscapeError', 'atomicCopy', 'atomicWrite', 'hashFile', 'inPathOrder', 'isNotFound', 'resolveInside'],
-        // What a game holds, in parts, and what whoever delivers one works with.
-        ...['GameAsset', 'GameBundle', 'GameContent', 'GameContents', 'GamePlaces', 'GameScene', 'GameSource', 'SideFile'],
-        ...['GameChoice', 'SavedGame', 'SavedScene'],
-        ...['PLAYER_MODULES', 'PlayerModule', 'Prebuilt', 'findPlayer', 'findPrebuilt', 'insertIntoHead'],
-      ].sort(),
-    );
+    expect(said('export { a } from "./a"; export const b = 1;')).toEqual(['@three-studio/core#a', '@three-studio/core#b']);
+    expect(said('export { a } from "./a";', [user, "import { a as mine } from '@three-studio/core';"])).toEqual([]);
+    // Its own test reads the file, and a name in another package is another's.
+    expect(said('export { a } from "./a";', ['packages/core/test/a.test.ts', "import { a } from '@three-studio/core';"])).toHaveLength(1);
+    expect(said('export { a } from "./a";', [user, "import { a } from '@three-studio/runtime';"])).toHaveLength(1);
+    // A type stays, imported or not: a published declaration names it. A class
+    // only ever named as one is exported as one.
+    expect(said('export { type A } from "./a"; export type { B } from "./b"; export interface C {}')).toEqual([]);
+    expect(said('export { A } from "./a";', [user, "import { type A } from '@three-studio/core';"])).toHaveLength(1);
+    expect(() => said('export * from "./a";')).toThrow('exports everything');
+  });
+
+  it('exports of a kernel package the values something outside it imports, and no other', () => {
+    // A name of an entry is a promise to who installed the package, and a
+    // second door to what it opens: `project` once gave the functions behind
+    // `Project`, a way to write a project's files past its queue. What nothing
+    // outside asks for is neither.
+    const entries = LAYERS.filter((layer) => existsSync(join(repoRoot, 'packages', layer))).map((layer) => ({
+      name: `@three-studio/${layer}`,
+      folder: `packages/${layer}/`,
+      source: readFileSync(join(repoRoot, `packages/${layer}/src/index.ts`), 'utf8'),
+    }));
+    const sources = [...new Set([...files, ...sourceFiles(join(repoRoot, 'test'))])]
+      .map((file) => [show(file), readFileSync(file, 'utf8')] as const)
+      .filter(([, source]) => source.includes('@three-studio/'));
+
+    expect(unimportedValues(entries, sources)).toEqual([]);
   });
 
   it('resolves every import it claims to have read', () => {

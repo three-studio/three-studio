@@ -16,11 +16,9 @@ export {
   fixedId,
   idMapOf,
   isAssetId,
-  isCommandId,
   isComponentId,
   isComponentTypeId,
   isEntityId,
-  isImporterId,
   isPanelId,
   isSceneId,
   isSettingId,
@@ -77,9 +75,7 @@ export {
   ASSET_MANIFEST_VERSION,
   ASSET_META_SUFFIX,
   ASSET_META_VERSION,
-  decodeAssetEntryJson,
   decodeAssetImportResult,
-  decodeAssetManifestJson,
   emptyManifest,
   hasImagePreview,
 } from './assets/schema';
@@ -149,7 +145,6 @@ export { ASSET_HOST, ASSET_SCHEME, assetUrl, encodePath, importedAssetPath } fro
 
 export {
   AssetImporter,
-  IMPORT_HOST,
   IMPORT_SCHEME,
   assetDisplayName,
   assetKindForFile,
@@ -158,9 +153,7 @@ export {
   decodeImportSessionState,
   defaultSettings,
   importerForFile,
-  importerForKind,
   importPreviewUrl,
-  importSuffixes,
   parseImportPreviewUrl,
 } from './assets/import';
 export type {
@@ -188,7 +181,7 @@ export { takeOut } from './takeOut';
 export { formatBytes, formatCount } from './format';
 export type { FieldDef, FieldOption } from './fields';
 /* A type's fields written once, and what reading a value from outside answers. */
-export { conditionHolds, planFields, planValue, variantDefaults, variantFactory } from './fieldSchema';
+export { conditionHolds, planFields, variantDefaults, variantFactory } from './fieldSchema';
 export type { FieldPlan, FieldValue, Infer, LinkedObject, Schema, SchemaField, ShownWhen, ValuePlan } from './fieldSchema';
 export { schemaTypeText } from './schemaTypes';
 /* What a type written as a schema is typed as, in the kernel or in a module. */
@@ -196,8 +189,6 @@ export type { Component } from './scene/primitives';
 export {
   checked,
   checks,
-  DIAGNOSTIC_CODES,
-  decodeDiagnostic,
   decodeJson,
   decodeRefusedFile,
   formatDiagnostics,
@@ -271,7 +262,6 @@ export { createPrefabInstance } from './components/prefabInstance/defaults';
 export {
   componentsOf,
   componentsOfType,
-  copyComponentsOf,
   copyUnknownComponentsOf,
   deleteComponent,
   dropComponentsOf,
@@ -296,7 +286,6 @@ export {
   createComponentForEntity,
   defineComponent,
   isPlaceable,
-  typesWithoutRuntime,
 } from './components';
 export type { ComponentDefinition } from './components';
 /* What the core knows by registration, made and filled by each app's composition root. */
@@ -339,7 +328,6 @@ export { FORBIDDEN_FILE_NAME_CHARS, safeFileName } from './files';
 export {
   applyPrefabOverride,
   createPrefabDoc,
-  decodePrefab,
   expandPrefabs,
   instanceOwnerOf,
   instancedId,
@@ -379,7 +367,6 @@ export { componentFits, componentsFollowingDrawing, componentsToAdd } from './sc
 
 export {
   collectDescendants,
-  cycles,
   entityWorldMatrixPath,
   firstShown,
   hierarchyOrder,
@@ -395,12 +382,10 @@ export {
   cloneSubtree,
   dropSubtree,
   insertEntity,
-  linkEntity,
   removeSubtree,
   removeSubtrees,
   reparentEntity,
   sweepLists,
-  unlinkEntity,
   validateHierarchy,
 } from './scene/graph';
 export type { ListsToSweep } from './scene/graph';

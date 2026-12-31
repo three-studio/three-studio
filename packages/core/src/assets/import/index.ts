@@ -38,7 +38,7 @@ export function importerForFile(registries: CoreRegistries, fileName: string): A
  * the first registered importer of the kind is the honest choice — for models
  * that is glTF, which is the format to author against anyway.
  */
-export function importerForKind(registries: CoreRegistries, kind: AssetKind): AssetImporter | undefined {
+function importerForKind(registries: CoreRegistries, kind: AssetKind): AssetImporter | undefined {
   return registries.importers.values().find((importer) => importer.kind === kind);
 }
 
@@ -48,7 +48,7 @@ export function assetKindForFile(registries: CoreRegistries, fileName: string): 
 }
 
 /** Every double extension any registered importer claims, longest first. */
-export function importSuffixes(registries: CoreRegistries): readonly string[] {
+function importSuffixes(registries: CoreRegistries): readonly string[] {
   return registries.importers
     .values()
     .flatMap((importer) => importer.suffixes)

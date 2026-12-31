@@ -1,5 +1,5 @@
-import { formatLogArgs } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { formatLogArgs } from '../src/logFormat';
 
 /*
  * How a console call's arguments are written, in the editor's Console and on a

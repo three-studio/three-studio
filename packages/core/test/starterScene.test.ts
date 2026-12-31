@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import {
-  createCoreRegistries,
-  createEntity,
-  createNewScene,
-  createStarterScene,
-  defineStarter,
-  fixedId,
-  type SceneDoc,
-} from '../src/index';
+import { fixedId } from '../src/ids';
+import { createCoreRegistries } from '../src/registries';
+import { createNewScene, createStarterScene } from '../src/scene/defaults';
+import { createEntity } from '../src/scene/entity';
+import type { SceneDoc } from '../src/scene/schema';
+import { defineStarter } from '../src/scene/starter';
 
 /*
  * A new scene is what each core part has it start with: the scene's own code

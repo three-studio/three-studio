@@ -1,5 +1,5 @@
-import { takeOut } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { takeOut } from '../src/takeOut';
 
 /* Few items leave one by one and many in one walk: which way must not show. */
 describe('taking items out of a list', () => {

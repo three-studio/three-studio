@@ -1,23 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import * as samples from '../../../test/samples/core';
-import {
-  Registry,
-  activateCore,
-  combineDisposables,
-  componentAssets,
-  createComponent,
-  createComponentForEntity,
-  createCoreRegistries,
-  createEntity,
-  decodeScene,
-  fixedId,
-  serializeScene,
-  typesWithoutRuntime,
-  unwrap,
-  type ComponentDoc,
-  type ComponentType,
-} from '../src/index';
+import { Registry } from '../src/Registry';
+import { activateCore } from '../src/activate';
+import { componentAssets, createComponent, createComponentForEntity } from '../src/components';
+import { unwrap } from '../src/decoded';
+import { combineDisposables } from '../src/disposable';
+import { fixedId } from '../src/ids';
+import { createCoreRegistries } from '../src/registries';
+import { createEntity } from '../src/scene/entity';
+import type { ComponentDoc, ComponentType } from '../src/scene/schema';
+import { decodeScene, serializeScene } from '../src/scene/serialization';
 import { componentsOf } from '../src/scene/components';
+import * as samples from '../../../test/samples/core';
 import { sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';
 
@@ -272,7 +265,7 @@ describe('createComponentForEntity', () => {
  */
 describe('types with no runtime', () => {
   it('is empty: every authorable component builds something', () => {
-    expect([...typesWithoutRuntime(registries)].sort()).toEqual([]);
+    expect(registries.components.values().filter(({ runtime }) => !runtime)).toEqual([]);
   });
 });
 

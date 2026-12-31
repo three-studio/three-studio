@@ -1,5 +1,5 @@
-import { assertDefined } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { assertDefined } from '../src/assert';
 
 describe('assertDefined', () => {
   it('hands back the value it was given', () => {

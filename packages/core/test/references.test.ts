@@ -1,20 +1,18 @@
+import { describe, expect, it } from 'vitest';
+import { prefabKind } from '../src/assets/kinds';
 import {
-  createEntity,
-  createPrefabInstance,
+  brokenReferencesOf,
   collectSceneAssets,
   findAssetUsage,
-  expandPrefabs,
   findBrokenReferences,
-  brokenReferencesOf,
   findPrefabInstances,
-  fixedId,
-  instancedId,
   isUsed,
   totalUses,
-  type AssetId,
-  prefabKind,
-} from '@three-studio/core';
-import { describe, expect, it } from 'vitest';
+} from '../src/assets/references';
+import { createPrefabInstance } from '../src/components/prefabInstance/defaults';
+import { fixedId, type AssetId } from '../src/ids';
+import { createEntity } from '../src/scene/entity';
+import { expandPrefabs, instancedId } from '../src/scene/prefab';
 import * as samples from '../../../test/samples/core';
 import { held, prefabWith, sceneWith } from './fixtures';
 import { builtInRegistries } from './registries';

@@ -1,27 +1,18 @@
-import {
-  assertDefined,
-  componentsToAdd,
-  createEmptyScene,
-  createPrefabDoc,
-  fixedId,
-  noOverrides,
-  setComponentsOf,
-  unwrap,
-  type AssetId,
-  type AssetKind,
-  type ComponentDoc,
-  type ComponentTypeId,
-  type CoreRegistries,
-  type Setting,
-  type SettingsValues,
-  type EntityId,
-  type EntityTemplate,
-  type HeldDocuments,
-  type LibraryKind,
-  type PrefabDoc,
-  type SceneDoc,
-} from '@three-studio/core';
 import { expect } from 'vitest';
+import { assertDefined } from '../src/assert';
+import type { HeldDocuments, LibraryKind } from '../src/assets/libraries';
+import type { AssetKind } from '../src/assets/schema';
+import { unwrap } from '../src/decoded';
+import { fixedId, type AssetId, type EntityId } from '../src/ids';
+import type { CoreRegistries } from '../src/registries';
+import { componentsToAdd } from '../src/scene/componentRules';
+import { setComponentsOf } from '../src/scene/components';
+import { createEmptyScene } from '../src/scene/defaults';
+import type { EntityTemplate } from '../src/scene/entity';
+import { createPrefabDoc, type PrefabDoc } from '../src/scene/prefab';
+import type { ComponentDoc, ComponentTypeId, SceneDoc } from '../src/scene/schema';
+import type { Setting } from '../src/settings/setting';
+import { noOverrides, type SettingsValues } from '../src/settings/values';
 
 /*
  * Helpers shared by the tests of every package.

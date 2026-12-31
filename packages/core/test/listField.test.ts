@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { fixedId, planFields, planValue, type FieldValue, type Schema, type SchemaField } from '../src/index';
+import { planFields, planValue, type FieldValue, type Schema, type SchemaField } from '../src/fieldSchema';
+import { fixedId } from '../src/ids';
 import { schemaTypeText } from '../src/schemaTypes';
 
 /*

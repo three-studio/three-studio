@@ -1,5 +1,5 @@
-import { ASSET_HOST, ASSET_SCHEME, assetUrl, encodePath, importedAssetPath } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
+import { ASSET_HOST, ASSET_SCHEME, assetUrl, encodePath, importedAssetPath } from '../src/assets/url';
 
 /*
  * The build writes file names, and the player fetches URLs. They are not the
