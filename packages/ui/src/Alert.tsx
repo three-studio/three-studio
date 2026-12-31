@@ -60,7 +60,11 @@ export function Alert({
   progress,
   onDismiss,
 }: AlertProps) {
-  const [expanded, setExpanded] = useState(detailsOpen);
+  // What the person last chose, and until then what the caller asks for: a
+  // toast shown as a progress asks for its details once it ends in a warning,
+  // long after it was mounted, and stayed shut while this was read at that time.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const expanded = chosen ?? detailsOpen;
   const { icon: Icon, accent, ring } = STYLES[kind];
   const severe = kind === 'error' || kind === 'warning';
 
@@ -99,7 +103,7 @@ export function Alert({
             <>
               <button
                 type="button"
-                onClick={() => setExpanded((open) => !open)}
+                onClick={() => setChosen(!expanded)}
                 aria-expanded={expanded}
                 className="mt-1.5 flex items-center gap-0.5 text-2xs text-ink-dim hover:text-ink"
               >
