@@ -1,3 +1,4 @@
+import type { SceneId } from '@three-studio/core';
 import { basePathProblem, buildProfiles, type BuildProfile } from '@three-studio/project-build/core';
 
 /* What the dialog holds and does to it, with no window: nothing is written before Save or Build. */
@@ -42,6 +43,23 @@ export function removed(draft: ProfilesDraft): ProfilesDraft {
   const profiles = draft.profiles.filter(({ id }) => id !== draft.activeId);
   const [next] = profiles;
   return next === undefined ? draft : { profiles, activeId: next.id };
+}
+
+/**
+ * The scenes a profile ships once `scene` is ticked, or no longer is: the first is the one its game starts on.
+ *
+ * The project's start scene while it is ticked, as Play and a device start
+ * there. In the list's order alone, one ticked beside it that came before it
+ * by name became the game's start, and nothing said so. The rest keep the
+ * list's order, so that what was ticked first never decides.
+ */
+export function shippedOnce(
+  scene: SceneId,
+  isTicked: boolean,
+  { known, ticked, startScene }: { readonly known: readonly SceneId[]; readonly ticked: readonly SceneId[]; readonly startScene: SceneId },
+): SceneId[] {
+  const shipped = known.filter((id) => (id === scene ? isTicked : ticked.includes(id)));
+  return [...shipped.filter((id) => id === startScene), ...shipped.filter((id) => id !== startScene)];
 }
 
 /**

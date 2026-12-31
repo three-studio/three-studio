@@ -1,8 +1,9 @@
 import type { SceneEntry, SceneId } from '@three-studio/core';
+import { shippedOnce } from './profiles';
 
 /**
- * A profile's scenes, in the project's order: ticked to ship, the first ticked
- * the entry, a persistent scene marked — the build ships it whatever is
+ * A profile's scenes, in the project's order: ticked to ship, the first it
+ * ships marked the entry, a persistent scene marked — the build ships it whatever is
  * ticked. Apart from the dialog, which floats above the window, so that its
  * rows render on their own.
  */
@@ -33,18 +34,7 @@ export function ProfileScenes({
             <input
               type="checkbox"
               checked={checked}
-              onChange={(event) => {
-                // Kept in the project's own order, so the entry point
-                // does not change with the order things were ticked.
-                const next = known
-                  .filter((candidate) =>
-                    candidate.id === scene.id
-                      ? event.target.checked
-                      : ticked.includes(candidate.id),
-                  )
-                  .map((candidate) => candidate.id);
-                onChange(next);
-              }}
+              onChange={(event) => onChange(shippedOnce(scene.id, event.target.checked, { known: known.map(({ id }) => id), ticked, startScene }))}
             />
             <span className="flex-1 truncate text-2xs text-ink">{scene.name}</span>
             {isEntry && <span className="text-2xs text-ink-dim">entry</span>}

@@ -106,7 +106,7 @@ export function ProfileFields({
 
       <Field
         label="Scenes"
-        hint="The first one is the entry point; the rest ship beside it for a script to load. Persistent scenes ship with every profile."
+        hint="The game starts on the project’s start scene when it is ticked, else on the first one; the rest ship beside it for a script to load. Persistent scenes ship with every profile."
       >
         <ProfileScenes
             known={known}

@@ -1,7 +1,7 @@
-import { fixedId } from '@three-studio/core';
+import { fixedId, type SceneId } from '@three-studio/core';
 import type { BuildProfile } from '@three-studio/project-build/core';
 import { describe, expect, it } from 'vitest';
-import { changed, duplicated, refusalOf, removed, shownProfile, type ProfilesDraft } from '../src/editor/dialog/profiles';
+import { changed, duplicated, refusalOf, removed, shippedOnce, shownProfile, type ProfilesDraft } from '../src/editor/dialog/profiles';
 
 /* What the dialog does to its profiles, apart from the window that shows them. */
 
@@ -57,6 +57,23 @@ describe('a profile changed', () => {
   it('is the one shown, and no other', () => {
     const itch = { ...web, id: 'itch' };
     expect(changed(draftOf('itch', web, itch), { title: 'On itch' }).profiles).toEqual([web, { ...itch, title: 'On itch' }]);
+  });
+});
+
+describe('a scene ticked', () => {
+  const [attic, boss, main] = [fixedId('scene', 'attic'), fixedId('scene', 'boss'), fixedId('scene', 'main')];
+  const from = (...ticked: SceneId[]) => ({ known: [attic, boss, main], ticked, startScene: main });
+
+  it('leaves the game starting on the project’s start scene, wherever the list has it', () => {
+    expect(shippedOnce(attic, true, from(main))).toEqual([main, attic]);
+    expect(shippedOnce(boss, true, from(main, attic))).toEqual([main, attic, boss]);
+    expect(shippedOnce(main, true, from(attic, boss))).toEqual([main, attic, boss]);
+  });
+
+  it('starts it on the first of the list once the start scene is not ticked', () => {
+    expect(shippedOnce(main, false, from(main, boss, attic))).toEqual([attic, boss]);
+    expect(shippedOnce(attic, true, from(boss))).toEqual([attic, boss]);
+    expect(shippedOnce(boss, false, from(boss))).toEqual([]);
   });
 });
 
