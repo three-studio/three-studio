@@ -1,5 +1,5 @@
 import { access, readdir } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AssetError } from '../assets/assetFiles';
 
@@ -68,11 +68,20 @@ export function findPlayer(searchRoots: readonly string[], askedFrom?: string): 
   });
 }
 
-/** The `dist/` of the package a folder is in: beside the first `package.json` above it. */
+/**
+ * The `dist/` a folder is in: the one beside the first `package.json` above it.
+ *
+ * None for a folder of the sources. In the workspace that `dist/` is what the
+ * packages were last built as, and a player nobody built since would have been
+ * delivered from there without a word, where the answer is to build it.
+ */
 async function ownBuild(from: string): Promise<string[]> {
   for (const dir of ancestors(from)) {
     const manifest = join(dir, 'package.json');
-    if (await access(manifest).then(() => true, () => false)) return [join(dir, 'dist')];
+    if (await access(manifest).then(() => true, () => false)) {
+      const dist = join(dir, 'dist');
+      return `${from}${sep}`.startsWith(`${dist}${sep}`) ? [dist] : [];
+    }
   }
   return [];
 }

@@ -491,9 +491,8 @@ describe('starting', () => {
     await mkdir(join(root, 'player'), { recursive: true });
     await writeFile(join(root, 'player', 'index.html'), TEMPLATE_HTML, 'utf8');
 
-    // Looked for where nothing is: the module's own folder may well hold one.
-    const { askedFrom: _here, ...client } = DEVICE_CLIENT;
-    const failed = await server(file, root, undefined, undefined, undefined, client).start();
+    // The module's own `dist/` may well hold one: its sources do not look there.
+    const failed = await server(file, root, undefined, undefined, undefined, DEVICE_CLIENT).start();
 
     expect(failed.state).toBe('error');
     expect(failed.error).toContain('npm run build --workspace @three-studio/devices');

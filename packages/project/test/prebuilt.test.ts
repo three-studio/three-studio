@@ -66,7 +66,7 @@ describe('in the workspace', () => {
 });
 
 describe('in the package that builds it', () => {
-  it('finds it beside the package’s manifest, wherever in it the file that asks is', async () => {
+  it('finds it beside the package’s manifest, wherever in its `dist/` the file that asks is', async () => {
     const own = join(root, 'node_modules', '@studio', 'sparks');
     await touch(join(own, 'package.json'));
     await touch(join(own, 'dist', 'client.js'));
@@ -82,12 +82,20 @@ describe('in the package that builds it', () => {
     expect(await findPrebuilt([root], asking('backend', 'index.js'))).toBe(join(root, 'client'));
   });
 
+  it('is not looked for from its sources, which a workspace runs beside whatever it last built', async () => {
+    await touch(join(root, 'package.json'));
+    await touch(join(root, 'dist', 'client.js'));
+
+    const askedFrom = pathToFileURL(join(root, 'src', 'backend', 'server.ts')).href;
+    await expect(findPrebuilt([], { ...CLIENT, askedFrom })).rejects.toThrow('The client has not been built.');
+  });
+
   it('looks no further than that package', async () => {
     await touch(join(root, 'dist', 'client.js'));
     await touch(join(root, 'package.json'));
     await touch(join(root, 'inner', 'package.json'));
 
-    const askedFrom = pathToFileURL(join(root, 'inner', 'src', 'server.ts')).href;
+    const askedFrom = pathToFileURL(join(root, 'inner', 'dist', 'server.js')).href;
     await expect(findPrebuilt([], { ...CLIENT, askedFrom })).rejects.toThrow('The client has not been built.');
   });
 });
