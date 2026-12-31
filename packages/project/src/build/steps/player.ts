@@ -1,10 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { BUILD_LAYOUT, encodePath } from '@three-studio/core';
-import { AssetError } from '../../assets/assetFiles';
 import { insertIntoHead } from '../../game/insertIntoHead';
 import { escapeAttribute, setTitle } from '../html';
 import type { BuildPlan } from '../buildPlan';
-import { PLAYER_MODULES, type PlayerModule } from '../playerModules';
+import { PLAYER_MODULES, type PlayerModule } from '../../game/playerModule';
 import { walkFiles } from '../walk';
 
 /** The player an export ships from: its folder, and what each of its modules is. */
@@ -78,7 +77,7 @@ export async function planPlayer(
 async function pageOf(file: string, { title, base, awaited }: Page, modules: ReadonlySet<string>): Promise<string> {
   const titled = setTitle(await readFile(file, 'utf8'), title);
   if (titled === null) {
-    throw new AssetError('The web player page has no <head>, so it cannot be given a title.');
+    throw new Error('The web player page has no <head>, so it cannot be given a title.');
   }
   // After the title, not first: a browser looks for the page's charset in its
   // first 1,024 bytes, and Firefox starts over on a page that declares it later.
@@ -90,7 +89,7 @@ async function pageOf(file: string, { title, base, awaited }: Page, modules: Rea
   // need it: see `escapeAttribute`.
   const tagged = insertIntoHead(html, `<base href="${escapeAttribute(base)}" />`);
   if (tagged === null) {
-    throw new AssetError('The web player page has no <head>, so it cannot be given a base URL.');
+    throw new Error('The web player page has no <head>, so it cannot be given a base URL.');
   }
   return tagged;
 }

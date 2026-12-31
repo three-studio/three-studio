@@ -2,7 +2,6 @@ import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, parse, resolve } from 'node:path';
 import { ASSETS_DIR, BUILD_LAYOUT, CACHE_DIR, SCENES_DIR, isRecord } from '@three-studio/core';
-import { AssetError } from '../assets/assetFiles';
 
 /*
  * Which folder an export may write into, and what in it is the export's.
@@ -166,11 +165,11 @@ export async function claimOutputFolder(
   home?: string,
 ): Promise<() => void> {
   const problem = await outputFolderProblem(outputDir, projectPath, home);
-  if (problem !== null) throw new AssetError(problem);
+  if (problem !== null) throw new Error(problem);
 
   const taken = await takenNames(outputDir, owned);
   if (taken.length > 0) {
-    throw new AssetError(
+    throw new Error(
       `This folder already holds ${taken.join(', ')}, which an export would replace, and ` +
         'nothing in it says an export put them there. Choose an empty folder, or move them out first.',
     );
@@ -178,11 +177,11 @@ export async function claimOutputFolder(
 
   await mkdir(outputDir, { recursive: true });
   const identity = await identityOf(outputDir);
-  if (identity === null) throw new AssetError(`${outputDir} could not be created as a folder.`);
+  if (identity === null) throw new Error(`${outputDir} could not be created as a folder.`);
   // Checked and taken with nothing awaited in between, so two exports that got
   // this far together cannot both take it.
   if (exporting.has(identity)) {
-    throw new AssetError('An export into this folder is already running. Wait for it to finish.');
+    throw new Error('An export into this folder is already running. Wait for it to finish.');
   }
   exporting.add(identity);
   return () => {

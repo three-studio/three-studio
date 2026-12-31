@@ -53,10 +53,7 @@ describe('build', () => {
     expect(said).toEqual([
       'Locating the player',
       'Reading the project',
-      'Scanning assets',
       'Reading assets',
-      'Compiling',
-      'Reading the player',
       'Writing the build',
       'Done',
     ]);

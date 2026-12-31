@@ -41,6 +41,7 @@ import { applyAssetSettings } from './assets/assetScan';
 import { atomicWrite } from './atomicWrite';
 import { buildProfileOf, exportBuild } from './build/exportBuild';
 import { gameContents, type GameContents, type GameSource } from './game/contents';
+import { gameFromFiles, type GameChoice, type SavedGame } from './game/fromFiles';
 import type { ProjectHost } from './host';
 import { ImportSession } from './import/ImportSession';
 import { MissingFileError, inPathOrder, isNotFound, resolveInside } from './paths';
@@ -202,6 +203,12 @@ export interface Project {
    * Saves nothing. A part that is a file is read when it is delivered.
    */
   gameContents(source: GameSource): Promise<GameContents>;
+  /**
+   * What a game holds, from this project's files alone: the scenes chosen, the
+   * loading scene and the persistent ones, what they reach, and what is named
+   * and not there, said. In the same parts as `gameContents`.
+   */
+  gameFromFiles(choice: GameChoice): Promise<SavedGame>;
 }
 
 /** Lays a new project out on disk, in a folder of its own inside `directory`, and opens it. */
@@ -410,6 +417,7 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     exportBuild: (profile, outputDir, onProgress) =>
       exportBuild(host, path, profile, outputDir, { exporting, assets: async () => (await assets.settled()).manifest }, onProgress),
     gameContents: async (source) => gameContents(registries, path, (await assets.settled()).manifest.assets, source),
+    gameFromFiles: (choice) => gameFromFiles(registries, path, async () => (await assets.settled()).manifest.assets, choice),
   };
 }
 

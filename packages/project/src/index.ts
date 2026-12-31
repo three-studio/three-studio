@@ -26,5 +26,7 @@ export { verifyBuild, type BuildVerification } from './build/buildFiles';
 
 // What a game holds, and what whoever delivers one works with: the player, what a module built, a page to add a tag to.
 export type { GameAsset, GameBundle, GameContent, GameContents, GamePlaces, GameScene, GameSource, SideFile } from './game/contents';
+export type { GameChoice, SavedGame, SavedScene } from './game/fromFiles';
+export type { PlayerModule } from './game/playerModule';
 export { insertIntoHead } from './game/insertIntoHead';
 export { findPlayer, findPrebuilt, type Prebuilt } from './game/prebuilt';

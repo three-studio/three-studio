@@ -2,7 +2,6 @@ import { join } from 'node:path';
 import { BUILD_LAYOUT } from '@three-studio/core';
 import { BUILD_CHANNELS, BUILD_EVENTS } from '@three-studio/host-api';
 import { serveChannel, type ServedChannel } from '../backend/channel';
-import { ProjectError } from '../projectFile';
 import { readOutputFolders, rememberOutputFolder } from './outputFolders';
 
 /**
@@ -18,7 +17,7 @@ export const buildChannels: readonly ServedChannel[] = [
     // profile, and of a project just opened on another computer, so the
     // message names the panel where one is chosen.
     const folder = (await readOutputFolders(host.appData, project.path))[profile.id];
-    if (folder === undefined) throw new ProjectError(`"${profile.name}" has no output folder. Choose one in Package.`);
+    if (folder === undefined) throw new Error(`"${profile.name}" has no output folder. Choose one in Package.`);
     return project.exportBuild(profile, folder, (progress) => window.tell(BUILD_EVENTS.progress, progress));
   }),
   serveChannel(BUILD_CHANNELS.chooseFolder, async ({ host, window }, profileId) => {
@@ -31,7 +30,7 @@ export const buildChannels: readonly ServedChannel[] = [
   serveChannel(BUILD_CHANNELS.folders, ({ host }) => readOutputFolders(host.appData, host.project().path)),
   serveChannel(BUILD_CHANNELS.reveal, async ({ host }, profileId) => {
     const folder = (await readOutputFolders(host.appData, host.project().path))[profileId];
-    if (folder === undefined) throw new ProjectError(`No output folder is chosen for the profile "${profileId}".`);
+    if (folder === undefined) throw new Error(`No output folder is chosen for the profile "${profileId}".`);
     host.showInFileManager(join(folder, BUILD_LAYOUT.page));
   }),
 ];

@@ -1,15 +1,10 @@
-import {
-  BUILD_LAYOUT,
-  serializeScene,
-  type BuildScene,
-  type CoreRegistries,
-  type SceneDoc,
-  type SceneEntry,
-} from '@three-studio/core';
+import { BUILD_LAYOUT, type SceneId } from '@three-studio/core';
+import type { SavedScene } from '../../game/fromFiles';
 import { digestOf, type BuildPlan } from '../buildPlan';
 
 /**
- * The scenes a profile ships, entry point first, each named by its content.
+ * The scenes a profile ships, each named by its content: where each is, relative
+ * to `build.json`.
  *
  * As in Unity's Scenes In Build: the first is where the game starts, and the
  * rest ship for a script to load later. The manifest lists each one's path, so
@@ -25,17 +20,15 @@ import { digestOf, type BuildPlan } from '../buildPlan';
  * named after the scene, for whoever opens the folder, and the hash beside the
  * name is what makes it unique.
  */
-export function planScenes(
-  registries: CoreRegistries,
-  plan: BuildPlan,
-  scenes: readonly { entry: SceneEntry; scene: SceneDoc }[],
-): BuildScene[] {
-  return scenes.map(({ entry, scene }) => {
-    const data = Buffer.from(serializeScene(registries, scene), 'utf8');
-    const path = `scenes/${slugOf(entry.name)}.${digestOf(data).sha256.slice(0, 8)}.json`;
-    plan.addBytes(`${BUILD_LAYOUT.game}/${path}`, data, { kind: 'scene', sceneId: entry.id });
-    return { id: entry.id, name: entry.name, path };
-  });
+export function planScenes(plan: BuildPlan, scenes: readonly SavedScene[]): ReadonlyMap<SceneId, string> {
+  return new Map(
+    scenes.map(({ id, name, content }) => {
+      const data = Buffer.from(content.text, 'utf8');
+      const path = `scenes/${slugOf(name)}.${digestOf(data).sha256.slice(0, 8)}.json`;
+      plan.addBytes(`${BUILD_LAYOUT.game}/${path}`, data, { kind: 'scene', sceneId: id });
+      return [id, path];
+    }),
+  );
 }
 
 /**

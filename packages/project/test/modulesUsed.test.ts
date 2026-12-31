@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { modulesUsed, type PlayerModule } from '../src/build/playerModules';
+import { modulesUsed } from '../src/build/playerModules';
+import type { PlayerModule } from '../src/game/playerModule';
 
 /*
  * A game carries the modules it uses, and its report says what asked for each.

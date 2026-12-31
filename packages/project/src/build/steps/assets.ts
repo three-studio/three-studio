@@ -1,46 +1,29 @@
 import { createHash } from 'node:crypto';
-import { dirname, posix, relative } from 'node:path';
-import { ASSETS_DIR, BUILD_LAYOUT, type AssetEntry, type CoreRegistries } from '@three-studio/core';
-import { resolveInside } from '../../paths';
-import { toPosix } from '../../assets/assetFiles';
-import { companionsOf } from '../../assets/assetScan';
+import { posix } from 'node:path';
+import { ASSETS_DIR, BUILD_LAYOUT, type AssetId } from '@three-studio/core';
+import type { GameAsset } from '../../game/contents';
 import { digestOfFile, type BuildPlan, type Digest, type FileRole } from '../buildPlan';
-import type { ShippedAsset } from '../../game/manifest';
-
-export interface PlannedAssets {
-  /** What the manifest says about each: where the player finds it, relative to `build.json`. */
-  shipped: ShippedAsset[];
-  warnings: string[];
-}
 
 /**
  * The assets a build ships, each named by its content, with the side files a
- * model names.
+ * model names: where each is, relative to `build.json`, and what was not there.
  *
- * @param assets Those that ship as files of their own. Read in the order given,
- *   which the caller makes the same on every machine.
+ * @param assets Read in the order given, which is the same on every machine.
  * @param onAsset Called before each one: on a project with a few hundred
  *   textures this is the part that takes the time, and a bar that sits still
  *   reads as a hang.
  */
 export async function planAssets(
-  registries: CoreRegistries,
   plan: BuildPlan,
-  projectPath: string,
-  assets: readonly AssetEntry[],
-  onAsset: (done: number, total: number) => void = () => {},
-): Promise<PlannedAssets> {
-  const shipped: ShippedAsset[] = [];
+  assets: readonly GameAsset[],
+  onAsset: (done: number, total: number) => void,
+): Promise<{ paths: ReadonlyMap<AssetId, string>; warnings: readonly string[] }> {
+  const paths = new Map<AssetId, string>();
   const warnings: string[] = [];
 
-  for (const [index, entry] of assets.entries()) {
+  for (const [index, asset] of assets.entries()) {
     onAsset(index, assets.length);
-    const original = resolveInside(projectPath, entry.path);
-    // The scaled copy is what ships. It is the largest single saving a build
-    // has: a museum scan carrying two 8192-square JPEGs is 166 MB of download
-    // for a player who will never resolve them.
-    const source =
-      entry.importedPath === null ? original : resolveInside(projectPath, entry.importedPath);
+    const { entry, file } = asset;
 
     /*
      * Named by its content, so a re-export is never served from a stale cache.
@@ -56,34 +39,28 @@ export async function planAssets(
      * itself rewrites a material or a prefab. A texture edited in Photoshop
      * keeps its sidecar hash for ever, which is exactly the case this is for.
      */
-    const digest = await digestOfFile(source);
-    const inAssets = toPosix(relative(ASSETS_DIR, entry.path));
+    const digest = await digestOfFile(file);
+    const inAssets = posix.relative(ASSETS_DIR, entry.path);
     const role: FileRole = { kind: 'asset', assetId: entry.id, assetKind: entry.kind };
 
     /*
      * A `.gltf` names its buffer and its images in the file, not by asset id,
      * so nothing a scene references accounts for them — the build would ship a
      * model with no geometry. Same for an `.obj` and its `.mtl`.
-     *
-     * Asked of the **original**, never of the copy: a `.gltf` names its
-     * siblings relative to itself, and they sit beside the source rather than
-     * in the cache. Resolved inside its folder, outside the `try`: a name that
-     * would leave it is not a missing file, and must not be reported as one.
      */
-    const companions: { name: string; from: string; digest: Digest }[] = [];
-    for (const name of await companionsOf(registries, original)) {
-      const from = resolveInside(dirname(original), name);
+    const sides: { name: string; file: string; digest: Digest }[] = [];
+    for (const side of await asset.sideFiles()) {
       try {
-        companions.push({ name, from, digest: await digestOfFile(from) });
+        sides.push({ ...side, digest: await digestOfFile(side.file) });
       } catch {
-        warnings.push(`${entry.name} refers to ${name}, which is not in the project.`);
+        warnings.push(`${entry.name} refers to ${side.name}, which is not in the project.`);
       }
     }
 
-    if (companions.length === 0) {
+    if (sides.length === 0) {
       const path = `assets/${hashedName(inAssets, digest.sha256)}`;
-      await plan.addFile(`${BUILD_LAYOUT.game}/${path}`, source, role, digest);
-      shipped.push({ entry, path });
+      await plan.addFile(`${BUILD_LAYOUT.game}/${path}`, file, role, digest);
+      paths.set(entry.id, path);
       continue;
     }
 
@@ -98,27 +75,22 @@ export async function planAssets(
      * the model and every side file changes when any of them does, and the
      * references inside the model resolve exactly as they did.
      */
-    const folder = `assets/${packageName(inAssets, packageHash(digest, companions))}`;
+    const folder = `assets/${packageName(inAssets, packageHash(digest, sides))}`;
     const model = `${folder}/${posix.basename(inAssets)}`;
-    await plan.addFile(`${BUILD_LAYOUT.game}/${model}`, source, role, digest);
-    for (const companion of companions) {
-      await plan.addFile(
-        `${BUILD_LAYOUT.game}/${folder}/${companion.name}`,
-        companion.from,
-        role,
-        companion.digest,
-      );
+    await plan.addFile(`${BUILD_LAYOUT.game}/${model}`, file, role, digest);
+    for (const side of sides) {
+      await plan.addFile(`${BUILD_LAYOUT.game}/${folder}/${side.name}`, side.file, role, side.digest);
     }
-    shipped.push({ entry, path: model });
+    paths.set(entry.id, model);
   }
 
-  return { shipped, warnings };
+  return { paths, warnings };
 }
 
 /** The digest a package is named by: the model's, and each side file's under its name. */
-function packageHash(model: Digest, companions: readonly { name: string; digest: Digest }[]): string {
+function packageHash(model: Digest, sides: readonly { name: string; digest: Digest }[]): string {
   const hash = createHash('sha256').update(model.sha256);
-  const sorted = [...companions].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const sorted = [...sides].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const { name, digest } of sorted) hash.update(`\n${name}\t${digest.sha256}`);
   return hash.digest('hex');
 }

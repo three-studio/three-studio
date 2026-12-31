@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { activateCore, assertDefined } from '@three-studio/core';
-import type { PlayerModule } from '@three-studio/project/build/playerModules';
+import type { PlayerModule } from '@three-studio/project';
 import { activateRuntime, createRuntimeRegistries } from '@three-studio/runtime';
 import type { Rollup } from 'vite';
 import { MODULES, type GameModule } from '../../apps/player/src/modules';

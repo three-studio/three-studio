@@ -386,7 +386,8 @@ describe('the layers keep the kernel order', () => {
         ...['BuildVerification', 'verifyBuild'],
         // What a game holds, in parts, and what whoever delivers one works with.
         ...['GameAsset', 'GameBundle', 'GameContent', 'GameContents', 'GamePlaces', 'GameScene', 'GameSource', 'SideFile'],
-        ...['Prebuilt', 'findPlayer', 'findPrebuilt', 'insertIntoHead'],
+        ...['GameChoice', 'SavedGame', 'SavedScene'],
+        ...['PlayerModule', 'Prebuilt', 'findPlayer', 'findPrebuilt', 'insertIntoHead'],
       ].sort(),
     );
   });

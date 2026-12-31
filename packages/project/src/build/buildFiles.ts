@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BUILD_LAYOUT, isRecord, type CoreRegistries } from '@three-studio/core';
 import type { BuildSize } from '@three-studio/host-api';
-import { AssetError } from '../assets/assetFiles';
 import { foldKey, toBuildPath } from './buildPath';
 import { digestOfFile, type PlannedFile } from './buildPlan';
 import { walkFiles } from './walk';
@@ -148,7 +147,7 @@ async function readBuildFiles(outputDir: string): Promise<readonly BuildFile[]> 
   try {
     raw = await readFile(join(outputDir, BUILD_FILES_NAME), 'utf8');
   } catch {
-    throw new AssetError(
+    throw new Error(
       `${BUILD_FILES_NAME} is not in this folder, so there is nothing to check it against.`,
     );
   }
@@ -157,13 +156,13 @@ async function readBuildFiles(outputDir: string): Promise<readonly BuildFile[]> 
   try {
     parsed = JSON.parse(raw);
   } catch (cause) {
-    throw new AssetError(`${BUILD_FILES_NAME} is not readable: ${String(cause)}`);
+    throw new Error(`${BUILD_FILES_NAME} is not readable: ${String(cause)}`);
   }
   return parseBuildFileList(parsed).files;
 }
 
 function unreadable(reason: string): never {
-  throw new AssetError(`${BUILD_FILES_NAME} cannot be checked against: ${reason}.`);
+  throw new Error(`${BUILD_FILES_NAME} cannot be checked against: ${reason}.`);
 }
 
 /**

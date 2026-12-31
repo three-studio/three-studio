@@ -61,7 +61,7 @@ import { createDocument } from '../src/assets/assetLibraries';
 import { scanAssets } from './scan';
 import { BUILD_FILES_NAME, parseBuildFileList, verifyBuild, type BuildFileList } from '../src/build/buildFiles';
 import { exportBuild } from '../src/build/exportBuild';
-import type { PlayerModule } from '../src/build/playerModules';
+import type { PlayerModule } from '../src/game/playerModule';
 import { openProject } from '../src/project';
 import { builtInRegistries, sidecarText } from './registries';
 

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import type { AssetKind, SceneId } from '@three-studio/core';
-import { AssetError, hashFile } from '../assets/assetFiles';
+import { hashFile } from '../assets/assetFiles';
 import { inPathOrder } from '../paths';
 import { foldKey, isBuildPath, toBuildPath, type BuildPath } from './buildPath';
 
@@ -87,7 +87,7 @@ export function digestOf(data: Uint8Array): Digest {
 /** A file's size and digest, read through a symlink: what ships is what it points at. */
 export async function digestOfFile(path: string): Promise<Digest> {
   const info = await stat(path);
-  if (!info.isFile()) throw new AssetError(`${path} is not a file.`);
+  if (!info.isFile()) throw new Error(`${path} is not a file.`);
   return { bytes: info.size, sha256: await hashFile(path) };
 }
 

@@ -58,11 +58,15 @@ export interface SideFile {
 /** The one file a kind's assets ship as: the compiled scripts. */
 export type GameBundle = Pick<BundledKind, 'kind' | 'fileName' | 'text'>;
 
-/** Where whoever delivers a game puts each part, relative to `build.json`. */
+/** Where whoever delivers a game puts each part, relative to `build.json`, and what it chose for the whole. */
 export interface GamePlaces {
   scene(part: GameScene): string;
   asset(part: GameAsset): string;
   bundle(part: GameBundle): string;
+  /** What the game is called; the project's name when it is left out. */
+  readonly title?: string;
+  /** The player's modules it runs on, by id; every one when it is left out. */
+  readonly modules?: readonly string[];
 }
 
 /**
@@ -125,23 +129,37 @@ export async function gameContents(
     scenes,
     assets: files,
     bundles,
-    manifest: (at) =>
-      assembleManifest({
-        // The project's name: what a window holds runs no build profile to borrow a title from.
-        title,
-        // Play has every module the editor has, and what a window holds runs as Play does.
-        modules: null,
-        settings,
-        scenes: scenes.map((part) => ({ id: part.id, name: part.name, path: at.scene(part) })),
-        assets: files.map((part) => ({ entry: part.entry, path: at.asset(part) })),
-        // Whole, and with Prefab Mode's unsaved edits in them: what Play would run.
-        libraries,
-        bundles: new Map(bundles.map((part) => [part.kind, at.bundle(part)])),
-      }),
+    // The documents whole, and with Prefab Mode's unsaved edits in them: what Play would run.
+    manifest: manifestOf({ title, settings, scenes, assets: files, libraries, bundles }),
   };
 }
 
-function gameAsset(registries: ProjectRegistries, projectPath: string, entry: AssetEntry): GameAsset {
+/** `build.json` of a game's parts, once whoever delivers them has given each its place. */
+export function manifestOf({
+  title,
+  settings,
+  scenes,
+  assets,
+  libraries,
+  bundles,
+}: Pick<GameContents, 'scenes' | 'assets' | 'bundles'> & {
+  readonly title: string;
+  readonly settings: SettingsJson;
+  readonly libraries: LibraryValues;
+}): GameContents['manifest'] {
+  return (at) =>
+    assembleManifest({
+      title: at.title ?? title,
+      modules: at.modules ?? null,
+      settings,
+      scenes: scenes.map((part) => ({ id: part.id, name: part.name, path: at.scene(part) })),
+      assets: assets.map((part) => ({ entry: part.entry, path: at.asset(part) })),
+      libraries,
+      bundles: new Map(bundles.map((part) => [part.kind, at.bundle(part)])),
+    });
+}
+
+export function gameAsset(registries: ProjectRegistries, projectPath: string, entry: AssetEntry): GameAsset {
   const source = resolveInside(projectPath, entry.path);
   let sides: Promise<readonly SideFile[]> | undefined;
   return {
