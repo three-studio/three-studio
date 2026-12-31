@@ -1,10 +1,11 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BUILD_LAYOUT, assertDefined } from '@three-studio/core';
-import { verifyBuild } from '@three-studio/project';
+import { verifyBuild } from '@three-studio/project-build/backend';
 import { describe, expect, it } from 'vitest';
-import { BUILD_FILES_NAME, parseBuildFileList } from '../../../packages/project/src/build/buildFiles';
 import { projectWith } from '../../../packages/project/test/shipping';
+import { BUILD_FILES_NAME, parseBuildFileList } from '../../project-build/src/backend/folder/buildFiles';
+import { builtFrom } from '../../project-build/test/building';
 import { backendRegistries } from './backendRegistries';
 
 const registries = backendRegistries();
@@ -14,8 +15,8 @@ const gltf = (buffers: readonly string[], images: readonly string[] = []): strin
   JSON.stringify({ asset: { version: '2.0' }, buffers: buffers.map((uri) => ({ uri })), images: images.map((uri) => ({ uri })) });
 
 /** An export of the project, where it put its model, and every file it lists. */
-async function shipped({ exported }: Awaited<ReturnType<typeof projectWith>>, folder?: string) {
-  const { out, build, warnings } = await exported(folder);
+async function shipped(shop: Awaited<ReturnType<typeof projectWith>>, folder?: string) {
+  const { out, build, warnings } = await builtFrom(shop, registries, folder);
   const model = assertDefined(Object.values(build.assets).find((path) => path.endsWith('.gltf')), 'the model in the build');
   const { files } = parseBuildFileList(JSON.parse(await readFile(join(out, BUILD_FILES_NAME), 'utf8')));
   return { out, warnings, model, listed: files.map(({ path }) => path), beside: join(out, BUILD_LAYOUT.game, model, '..') };

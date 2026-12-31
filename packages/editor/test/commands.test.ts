@@ -36,7 +36,6 @@ import {
   toggleVisibility,
   undo,
 } from '../src/commands/editCommands';
-import { runExport } from '../src/commands/exportCommands';
 import { play, playFullScreen, stepFrame, stop, togglePause } from '../src/commands/playCommands';
 import {
   applyPrefabOverrides,
@@ -49,7 +48,7 @@ import {
   selectPrefabInstances,
   unpackPrefab,
 } from '../src/commands/prefabCommands';
-import { closeProject, openProject, packageProject, projectSettings } from '../src/commands/projectCommands';
+import { closeProject, openProject, projectSettings } from '../src/commands/projectCommands';
 import { overlayToggle, resetLayout, saveLayout } from '../src/commands/viewCommands';
 import {
   deleteScene,
@@ -577,7 +576,6 @@ describe('the palette is a view over the registry, not a feature', () => {
       revertScene,
       sceneSettings,
       revealScene,
-      runExport,
       deleteAsset,
     ]) {
       expect(offered, command.id).not.toContain(command.id);
@@ -593,8 +591,7 @@ describe('the palette is a view over the registry, not a feature', () => {
     services.documents.select([addEntity(services.documents, samples.boxEntity())]);
 
     const labels = paletteEntries(registries, context()).map((entry) => entry.label);
-    expect(labels).toContain('Package…');
-    expect(labels).toContain('Package with Active Profile');
+    expect(labels).toContain('Project Settings…');
     expect(labels.filter((label, index) => labels.indexOf(label) !== index)).toEqual([]);
   });
 });
@@ -705,7 +702,7 @@ describe('the gestures that were rows of the menus', () => {
 
   it('offers the project’s and the view’s always, with nothing open', () => {
     seed(services.project.store, { summary: null, sceneId: null, scenes: [] });
-    for (const command of [openProject, closeProject, packageProject, projectSettings, resetLayout, saveLayout]) {
+    for (const command of [openProject, closeProject, projectSettings, resetLayout, saveLayout]) {
       expect(command.can(context()), command.id).toBe(true);
     }
   });

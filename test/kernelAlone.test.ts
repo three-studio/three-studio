@@ -46,9 +46,9 @@ import {
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { run } from '../apps/cli/src/run';
-import { commandLine, contentsOf, write } from '../apps/cli/test/commandLine';
 import { rendererInNode } from '../packages/runtime/test/render/rendererInNode';
 import { everythingMeasured } from './bench/measured';
+import { commandLine, contentsOf, write } from './samples/commandLine';
 
 /*
  * The kernel with no module, over a project made with all of them.
@@ -164,7 +164,7 @@ describe('a project made with every module, in the hands of the kernel alone', (
     made = await projectOfEverything();
     const checkout = join(made.path, '..', 'checkout');
     await cp(made.path, checkout, { recursive: true, filter: (path) => basename(path) !== CACHE_DIR });
-    project = await openProject({ registries: kernel, playerRoots: [], onAssetsChanged: () => undefined }, checkout);
+    project = await openProject({ registries: kernel, onAssetsChanged: () => undefined }, checkout);
   });
 
   it('keeps every file as it was, each scene, prefab and setting read and written again', async () => {
@@ -190,7 +190,7 @@ describe('a project made with every module, in the hands of the kernel alone', (
     const printed: string[] = [];
     const print = (text: string): void => void printed.push(text);
 
-    expect(await run(['check', project.path], { registries: kernel, playerRoots: [], builder: null, print, say: print })).toBe(0);
+    expect(await run(['check', project.path], { registries: kernel, builder: null, print, say: print })).toBe(0);
     const wanted = holders.map(([file, contents]) => `${file} uses ${unknownIn(contents).join(', ')}`).sort();
     const words = 'which this version does not know: nothing of it is checked.';
     expect(printed.slice(0, -1).sort()).toEqual(wanted.map((said) => `Warning: ${said}, ${words}`));

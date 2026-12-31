@@ -1,7 +1,8 @@
 import { modelType } from '@three-studio/render3d/core';
 import { describe, expect, it } from 'vitest';
-import { commandLine, contentsOf, shippedIn, write } from '../../../apps/cli/test/commandLine';
+import { contentsOf, write } from '../../../test/samples/commandLine';
 import { writeGlb } from '../../../test/samples/glb';
+import { buildingCommandLine, shippedIn } from '../../project-build/test/building';
 import { backendRegistries } from './backendRegistries';
 
 /*
@@ -42,7 +43,7 @@ function heavyModel(): Buffer {
 
 describe('a project of models, exported by the editor and its checkout built by the command line', () => {
   it('are the same bytes, of the smaller copy of one and of the files beside the other', async () => {
-    const { project, at, idOf, place, buildCheckout, out } = await commandLine(backendRegistries());
+    const { at, idOf, place, buildOpen, buildCheckout, out } = await buildingCommandLine(backendRegistries());
     await write(at('assets/models/Heavy.glb'), heavyModel());
     const beside = { buffers: [{ uri: 'Tri.bin' }], images: [{ uri: 'maps/rough.png' }, { uri: 'maps/albedo.png' }] };
     await write(at('assets/models/Tri/Tri.gltf'), JSON.stringify({ asset: { version: '2.0' }, ...beside }));
@@ -53,7 +54,7 @@ describe('a project of models, exported by the editor and its checkout built by 
       await place({ ...modelType.create(), assetId: await idOf(`assets/models/${file}`) });
     }
 
-    await project.exportBuild(await project.buildProfile(null), out, () => undefined);
+    await buildOpen();
     const { built, copies } = await buildCheckout();
 
     expect(await contentsOf(built)).toEqual(await contentsOf(out));

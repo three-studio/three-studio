@@ -27,6 +27,7 @@ import { describe, expect, it } from 'vitest';
 import * as samples from '../../../test/samples/core';
 import * as samplesProject from '../../../test/samples/project';
 import type { GamePlaces } from '../src/game/contents';
+import { gameFromFiles } from '../src/game/fromFiles';
 import type { ProjectHost } from '../src/host';
 import { createProject, type Project } from '../src/project';
 import { builtInRegistries, sidecarText } from './registries';
@@ -34,12 +35,12 @@ import { builtInRegistries, sidecarText } from './registries';
 const registries = builtInRegistries();
 samples.activate(registries);
 samplesProject.activate(registries);
-const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
+const host: ProjectHost = { registries, onAssetsChanged: () => undefined };
 
 /*
  * What a game holds, from the project's files alone, for whoever builds one:
  * the scenes chosen and those every game ships, what they reach, and what is
- * named and not there. How a build writes it is `exportBuild.test.ts`'s.
+ * named and not there. How a build writes it is whoever builds one's to test.
  */
 
 const MAIN = fixedId('scene', 'main');
@@ -163,6 +164,24 @@ describe('the assets of a game made from files', () => {
     const { bundles, assetCount } = await target.gameFromFiles(files([MAIN, LEVEL]));
     expect(bundles.map(({ kind }) => kind)).toEqual(['sample.program']);
     expect(assetCount).toBe(2);
+  });
+
+  it('go without a prefab deleted between the look at the assets and its reading, which is said', async () => {
+    const target = await project();
+    const crate = samples.boxEntity('Crate');
+    const prefab = createPrefabDoc('Crate', [crate.entity], crate.entity.id);
+    await target.createDocument(prefabKind.id, 'Crate', writeDocument(registries, prefabKind, prefab), prefab.id);
+    await writeScene(target, 'Main', MAIN, [createEntity('Crate', [createPrefabInstance(prefab.id)])]);
+
+    // In the Finder, while the game is made.
+    const looked = async () => {
+      const { manifest } = await target.listAssets();
+      await rm(join(target.path, ASSETS_DIR, 'prefabs', 'Crate.prefab.json'));
+      return manifest.assets;
+    };
+    const game = await gameFromFiles(registries, target.path, looked, files([MAIN]));
+
+    expect(game.warnings).toEqual(['Prefab assets/prefabs/Crate.prefab.json could not be read and is not in this build.']);
   });
 
   it('go without one that is gone, or a document that does not read, which is said', async () => {

@@ -41,8 +41,8 @@ import { discoverScenes } from './sceneScan';
  *
  * - **`startScene` is one of `scenes`** — `Project.load` falls back to the first
  *   scene now, so an id with no file costs nothing.
- * - **`BuildProfile.scenes` follows a deletion** — an id with no file is an
- *   export warning now, and the profile is not this module's business.
+ * - **a setting's scenes follow a deletion** — the setting says which are gone
+ *   (`missing`), and whoever reads it does without.
  * - **`loadingScene` follows a deletion** — a `Game` that cannot show its
  *   loading scene says so and goes straight to the target: "better than
  *   stopping because the interstitial is missing".

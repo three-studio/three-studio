@@ -89,6 +89,10 @@ export type { ReadonlyStore } from './services/store';
 export { reloadedSince } from './services/assets';
 /* Moves with the structure of the document shown, never with a value: what a component follows a scene by. */
 export { selectStructureRevision } from './services/documents';
+/* Whether the window holds edits its files do not: what a command that reads the files has to say. */
+export { selectWindowUnsaved } from './services/documents';
+/* What a dialog of a module's saves the settings it edits with, the project's and the application's. */
+export { saveSettings } from './services/settings';
 export { useServices } from './servicesContext';
 /* What a module's own toolbar component asks a command and runs it against. */
 export { useEditorContext } from './useEditorContext';

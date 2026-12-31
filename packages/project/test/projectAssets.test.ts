@@ -19,7 +19,7 @@ import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
 samples.activate(registries);
-const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
+const host: ProjectHost = { registries, onAssetsChanged: () => undefined };
 
 /*
  * The asset database as an open project answers for it: what a window may ask

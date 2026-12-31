@@ -3,7 +3,6 @@ import { dirname, join } from 'node:path';
 import {
   ASSETS_DIR,
   assertDefined,
-  buildProfiles,
   assetKindInfo,
   createComponentForEntity,
   createEmptyScene,
@@ -420,7 +419,7 @@ export async function writeAssetsProject(parent: string, recipe: AssetsRecipe = 
   await project.createScene(SECOND_SCENE, serializeScene(registries, createEmptyScene()));
   await project.listAssets();
   await project.setSettings({
-    [buildProfiles.id]: buildProfiles.default.map((profile) => ({ ...profile, includeAllAssets: true })),
+    'project-build.profiles': [{ id: 'web', name: 'Web', target: 'web', scenes: [], includeAllAssets: true, title: '', basePath: '' }],
   });
   return project.path;
 }

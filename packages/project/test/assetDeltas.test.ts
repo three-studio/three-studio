@@ -59,7 +59,7 @@ describe('what each call on a project tells', () => {
   async function told(): Promise<{ project: Project; brick: AssetEntry; deltas: AssetDelta[]; folders: readonly string[] }> {
     const deltas: AssetDelta[] = [];
     const project = await createProject(
-      { registries, playerRoots: [], onAssetsChanged: (delta) => deltas.push(delta) },
+      { registries, onAssetsChanged: (delta) => deltas.push(delta) },
       'Told',
       await mkdtemp(join(tmpdir(), 'studio-deltas-')),
     );

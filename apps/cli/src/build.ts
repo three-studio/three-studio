@@ -13,7 +13,7 @@ import { told, unread, type GameBuilder, type Terminal } from './terminal';
  * @returns Yes: a build refused throws, in the words that say why.
  */
 export async function build(
-  { registries, playerRoots, print, say }: Terminal,
+  { registries, print, say }: Terminal,
   builder: GameBuilder,
   path: string,
   out: string,
@@ -21,7 +21,7 @@ export async function build(
 ): Promise<true> {
   const warn = (text: string): void => say(told('Warning', text));
 
-  const project = await openProject({ registries, playerRoots, onAssetsChanged: () => undefined }, path);
+  const project = await openProject({ registries, onAssetsChanged: () => undefined }, path);
   // Before the build, which may refuse the profile for want of one of them.
   const { refusedScenes } = await project.load(null);
   refusedScenes.map(unread).forEach(warn);

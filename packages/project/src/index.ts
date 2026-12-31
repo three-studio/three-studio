@@ -17,17 +17,14 @@ export { BundleRefused, type AssetKindBackend, type CopySource, type KindBundle,
 // What a kind's part makes an image smaller with, so that sharp stays one package's to load.
 export { imageFormatOf, processTexture } from './images/textureProcessing';
 
-// Files written whole, and paths that stay inside the folder they are named in.
-export { atomicWrite } from './atomicWrite';
-export { MissingFileError, PathEscapeError, isNotFound, resolveInside } from './paths';
-
-// What a command line builds a game with, and whether a folder still holds the build written there.
-export { gameBuilder } from './build/builder';
-export { verifyBuild, type BuildVerification } from './build/buildFiles';
+// Files written whole and told by their content, and paths that stay inside the folder they are named in.
+export { atomicCopy, atomicWrite } from './atomicWrite';
+export { hashFile } from './assets/assetFiles';
+export { MissingFileError, PathEscapeError, inPathOrder, isNotFound, resolveInside } from './paths';
 
 // What a game holds, and what whoever delivers one works with: the player, what a module built, a page to add a tag to.
 export type { GameAsset, GameBundle, GameContent, GameContents, GamePlaces, GameScene, GameSource, SideFile } from './game/contents';
 export type { GameChoice, SavedGame, SavedScene } from './game/fromFiles';
-export type { PlayerModule } from './game/playerModule';
+export { PLAYER_MODULES, type PlayerModule } from './game/playerModule';
 export { insertIntoHead } from './game/insertIntoHead';
 export { findPlayer, findPrebuilt, type Prebuilt } from './game/prebuilt';

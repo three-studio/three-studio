@@ -6,7 +6,6 @@ import {
   ASSETS_DIR,
   PROJECT_FILE_NAME,
   assertDefined,
-  buildProfiles,
   createAssetId,
   createEmptyScene,
   createPrefabDoc,
@@ -134,8 +133,7 @@ async function desk() {
   const settingsFile = await appFile(userData, 'settings.json', { version: 1, settings: { 'editor.snap.scale': 0.2 } });
   const appData = createAppData(userData, () => undefined);
   const appSettings = createAppSettings(appData, registries, () => undefined);
-  const playerRoots = [await playerTemplates()];
-  const session = createSession({ registries, playerRoots, onAssetsChanged: () => undefined });
+  const session = createSession({ registries, onAssetsChanged: () => undefined });
   const table = windowTable();
   const served = new Map<string, HostHandle<CallEvent>>();
   serveChannels(
@@ -144,7 +142,7 @@ async function desk() {
   );
   const { host } = createBackendHost({
     registries,
-    playerRoots,
+    playerRoots: [await playerTemplates()],
     project: () => session.requireProject(),
     appData,
     settings: appSettings,
@@ -309,12 +307,12 @@ describe('what a window sends is refused before anything is written', () => {
       'Project settings\nevil: is no project setting this build registers',
     );
     await expect(
-      invoke(CHANNELS.project.setSettings, 1, { 'project-build.profiles': [...buildProfiles.default, { ...buildProfiles.default[0], id: 'itch', name: 3 }] }),
-    ).rejects.toThrow('project-build.profiles.1.name: expected a string, found 3');
+      invoke(CHANNELS.project.setSettings, 1, { 'scenes.persistent': ['hub', 3] }),
+    ).rejects.toThrow('scenes.persistent.1: ');
     // `Object.entries` walks a string one character at a time: unchecked, this
-    // once wrote four profiles into `project.json` under the ids `0`…`3`.
-    await expect(invoke(CHANNELS.project.setSettings, 1, { 'project-build.profiles': 'oops' })).rejects.toThrow(
-      'project-build.profiles: expected an array',
+    // once wrote four entries into `project.json` under the ids `0`…`3`.
+    await expect(invoke(CHANNELS.project.setSettings, 1, { 'scenes.persistent': 'oops' })).rejects.toThrow(
+      'scenes.persistent: expected an array',
     );
     await expect(invoke(CHANNELS.project.setSettings, 1, 'oops')).rejects.toThrow(
       refusal(CHANNELS.project.setSettings, '[0]: expected an object of settings'),
@@ -587,7 +585,7 @@ describe('the project a window opens', () => {
     // Whatever runs in the window can call the bridge, a project's own script
     // included, and there are other projects on the disk.
     const { root, invoke, session } = await desk();
-    const { path: other } = await createProject({ registries, playerRoots: [], onAssetsChanged: () => undefined }, 'Other', await mkdtemp(join(tmpdir(), 'studio-ipc-')));
+    const { path: other } = await createProject({ registries, onAssetsChanged: () => undefined }, 'Other', await mkdtemp(join(tmpdir(), 'studio-ipc-')));
 
     // Read as a scene id, which no scene of this project has.
     expect((await invoke(CHANNELS.project.open, 1, other)).summary.path).toBe(root);

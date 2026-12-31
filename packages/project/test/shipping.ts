@@ -1,26 +1,14 @@
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import {
-  ASSETS_DIR,
-  BUILD_LAYOUT,
-  assertDefined,
-  decodeBuildManifest,
-  decodeJson,
-  unwrap,
-  type AssetKind,
-} from '@three-studio/core';
+import { ASSETS_DIR, assertDefined } from '@three-studio/core';
 import type { BackendRegistries } from '../src/backend/registries';
 import { createProject } from '../src/project';
 
-/** An open project that holds these files, by their path in `assets/`, and what an export makes of it and what its game holds. */
+/** An open project that holds these files, by their path in `assets/`, and the two games made of it: of its files, and of what a window holds. */
 export async function projectWith(registries: BackendRegistries, files: Readonly<Record<string, string>>) {
   const root = await mkdtemp(join(tmpdir(), 'studio-shipping-'));
-  await mkdir(join(root, 'player', 'player'), { recursive: true });
-  await writeFile(join(root, 'player', 'index.html'), '<!doctype html>\n<html><head><title>Player</title></head><body></body></html>\n');
-  await writeFile(join(root, 'player', 'modules.json'), '[]');
-  await writeFile(join(root, 'player', 'player', 'main.js'), '// the player');
-  const project = await createProject({ registries, playerRoots: [root], onAssetsChanged: () => undefined }, 'Races', root);
+  const project = await createProject({ registries, onAssetsChanged: () => undefined }, 'Races', root);
   const put = async (path: string, text: string): Promise<void> => {
     const file = join(project.path, ASSETS_DIR, path);
     await mkdir(dirname(file), { recursive: true });
@@ -32,20 +20,12 @@ export async function projectWith(registries: BackendRegistries, files: Readonly
     root,
     project,
     put,
-    /** The report of an export that ships every asset, into this folder of `root`; its page, the manifest it wrote, and the one file of a kind in it. */
-    async exported(folder = 'out') {
-      const out = join(root, folder);
-      const everything = { ...(await project.buildProfile(null)), includeAllAssets: true };
-      const report = await project.exportBuild(everything, out, () => undefined);
-      const json = await readFile(join(out, BUILD_LAYOUT.manifest), 'utf8');
-      const build = unwrap(decodeBuildManifest(unwrap(decodeJson(json), 'build.json')), 'build.json');
-      const bundleOf = async (kind: AssetKind) => {
-        const path = assertDefined(build.bundles[kind], `the one file of ${kind} in the build`);
-        return { path, text: await readFile(join(out, BUILD_LAYOUT.game, path), 'utf8') };
-      };
-      return { ...report, out, page: await readFile(join(out, BUILD_LAYOUT.page), 'utf8'), build, bundleOf };
+    /** What a game made of its files holds, every asset in it. */
+    async saved() {
+      const { project: file } = await project.load(null);
+      return project.gameFromFiles({ scenes: [file.startScene], everyAsset: true });
     },
-    /** What its game holds, started on its scene as the file has it. */
+    /** What the game a window launches holds, started on its scene as the file has it. */
     async game() {
       const { scenes, sceneJson, project: file } = await project.load(null);
       const { id, name } = assertDefined(scenes[0], 'the project’s scene');

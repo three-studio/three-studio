@@ -43,7 +43,6 @@ import { keepTunedValues, readPlayInputs } from '../src/viewport/PlaySession';
 import { sampledRegistries } from './registries';
 import { testServices, seedDocuments, watchSaves } from './services';
 import { deleteAsset, newFolder, revealAsset } from '../src/commands/assetCommands';
-import { runExport } from '../src/commands/exportCommands';
 import {
   keepTuning,
   play as playCommand,
@@ -63,7 +62,7 @@ import {
   selectPrefabInstances,
   unpackPrefab,
 } from '../src/commands/prefabCommands';
-import { closeProject, openProject, packageProject, projectSettings, studioSettings } from '../src/commands/projectCommands';
+import { closeProject, openProject, projectSettings, studioSettings } from '../src/commands/projectCommands';
 import {
   resetLayout,
   saveLayout,
@@ -494,7 +493,6 @@ describe('the play service', () => {
       revealAsset,
       deleteAsset,
       newFolder,
-      runExport,
       playCommand,
       playFullScreen,
       stopCommand,
@@ -504,7 +502,6 @@ describe('the play service', () => {
       selectInstanceOwner,
       openProject,
       closeProject,
-      packageProject,
       projectSettings,
       studioSettings,
       resetLayout,
@@ -524,7 +521,7 @@ describe('the play service', () => {
     it('are fourteen, and every other command is listed as one that does not', () => {
       const ids = writers().map(([command]) => command.id);
       expect(ids).toHaveLength(14);
-      expect(OTHERS).toHaveLength(38);
+      expect(OTHERS).toHaveLength(36);
       const all = registries.commands.values().map((command) => command.id);
       expect([...ids, ...OTHERS.map((command) => command.id)].sort()).toEqual(all.sort());
     });

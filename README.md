@@ -299,7 +299,7 @@ packages/core        @three-studio/core — Pure data: scene schema, project sch
                      Depends on nothing — not three, not react, not node.
 packages/host-api    @three-studio/host-api — The contract between the desktop app and its windows: calls, channels, handlers.
                      Depends on core alone.
-packages/project     @three-studio/project — A project on disk, in Node: its scenes, its assets, its exports.
+packages/project     @three-studio/project — A project on disk, in Node: its scenes, its assets, what a game made of it holds.
                      Depends on core and host-api, and on sharp: no Electron.
 packages/runtime     @three-studio/runtime — The game engine: three.js, and what a script acts through.
                      Never imports the editor.
@@ -307,6 +307,7 @@ packages/ui          @three-studio/ui — The kit the windows are drawn with: di
                      the overlay stack, the tokens and the stylesheet. Imports no workspace package.
 packages/editor      @three-studio/editor — Editor UI: React shell, dock layout, viewport tooling, inspector, commands.
 modules/audio        @three-studio/audio — Sound, a module: clips, sources and the ear, the mix a game plays, the editor's audition.
+modules/devices      @three-studio/devices — A game on a phone before it is exported, a module: the server, its page, what comes back.
 modules/environment  @three-studio/environment — What surrounds a scene, a module: a sky, the light all around it, a fog.
 modules/particles    @three-studio/particles — Particle emitters, a module.
 modules/physics      @three-studio/physics — Physics, a module on Rapier: bodies, colliders, joints, characters, and what a script
@@ -314,6 +315,9 @@ modules/physics      @three-studio/physics — Physics, a module on Rapier: bodi
 modules/player-controller
                      @three-studio/player-controller — The character a person plays, a module: its walk, its camera, its
                      on-screen sticks.
+modules/project-build
+                     @three-studio/project-build — A project's game built for the web, a module: its profiles, the dialog, the
+                     build, which the command line runs too.
 modules/render3d     @three-studio/render3d — What a 3D scene is made of, a module: meshes, imported models, lights, cameras,
                      and the materials they share.
 modules/scripting    @three-studio/scripting — A project's own TypeScript, a module: compiled by esbuild, typed, run on an entity.
@@ -350,10 +354,11 @@ Three Studio is published under the `@three-studio` npm scope, as ESM with type 
 
 - the kernel — [`core`](packages/core), [`host-api`](packages/host-api), [`project`](packages/project),
   [`runtime`](packages/runtime), [`ui`](packages/ui) and [`editor`](packages/editor);
-- the modules, one package each — [`audio`](modules/audio), [`environment`](modules/environment),
-  [`particles`](modules/particles), [`physics`](modules/physics), [`player-controller`](modules/player-controller),
-  [`render3d`](modules/render3d), [`scripting`](modules/scripting), [`water`](modules/water) —, which an app takes one by one, a
-  line for each layer it builds;
+- the modules, one package each — [`audio`](modules/audio), [`devices`](modules/devices),
+  [`environment`](modules/environment), [`particles`](modules/particles), [`physics`](modules/physics),
+  [`player-controller`](modules/player-controller), [`project-build`](modules/project-build),
+  [`render3d`](modules/render3d), [`scripting`](modules/scripting), [`water`](modules/water) —, which an app takes one by
+  one, a line for each layer it builds;
 - the [command line](#-command-line), [`cli`](apps/cli).
 
 **One number for all of them, always the same.** They are published together and pinned to each other: install

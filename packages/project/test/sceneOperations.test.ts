@@ -2,17 +2,16 @@ import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  DEFAULT_BUILD_PROFILE_ID,
   PROJECT_FILE_NAME,
   PROJECT_FORMAT_VERSION,
   SCENES_DIR,
   assertDefined,
-  buildProfiles,
   createEmptyScene,
   createEntity,
   withSetting,
   decodeScene,
   fixedId,
+  scenesPersistent,
   serializeScene,
   type EntityId,
   type ProjectFile,
@@ -28,7 +27,7 @@ import { discoverScenes } from '../src/sceneScan';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
-const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
+const host: ProjectHost = { registries, onAssetsChanged: () => undefined };
 
 /*
  * The five operations on the scenes of a project, each one a file operation
@@ -58,19 +57,13 @@ async function projectWith(names: readonly string[]): Promise<Project> {
     ids.push(document.id);
   }
 
-  // Through the factories, not a second copy of the defaults: this block was
-  // one, and it went stale the day `basePath` was added to `BuildProfile`
-  // without anything noticing — these files were outside `typecheck`'s reach.
-  // The profile does need its scenes filled in, because what a delete does to
-  // that list is half of what is pinned below.
-  const profiles = buildProfiles.default.map((profile) => (profile.id === DEFAULT_BUILD_PROFILE_ID ? { ...profile, scenes: ids } : profile));
-
   const file: ProjectFile = {
     version: PROJECT_FORMAT_VERSION,
     name: 'Registry',
     engineVersion: '0.1.0',
     startScene: assertDefined(ids[0], 'the first scene'),
-    settings: withSetting({}, buildProfiles, profiles),
+    // A setting that names every scene: what a delete does to it is half of what is pinned below.
+    settings: withSetting({}, scenesPersistent, ids),
   };
   await writeFile(join(root, PROJECT_FILE_NAME), JSON.stringify(file, null, 2), 'utf8');
   return openProject(host, root);
@@ -90,9 +83,9 @@ async function documentAt(project: Project, scenePath: string): Promise<SceneDoc
   return unwrap(decodeScene(registries, await readFile(join(project.path, scenePath), 'utf8')), scenePath);
 }
 
-/** The default profile's scenes as the file holds them, read as written. */
-function profileScenes(file: ProjectFile): unknown {
-  return file.settings['project-build.profiles'];
+/** The persistent scenes as the file holds them, read as written. */
+function persistentScenes(file: ProjectFile): unknown {
+  return file.settings[scenesPersistent.id];
 }
 
 describe('a scene is addressed by id, never by name or path', () => {
@@ -119,7 +112,7 @@ describe('a scene is addressed by id, never by name or path', () => {
     expect(await sceneFiles(project)).toEqual(['Arena.scene.json', 'main.scene.json']);
     // And nothing else was touched, because every reference is an id.
     expect(after.startScene).toBe(boss);
-    expect(profileScenes(after)).toEqual(profileScenes(before));
+    expect(persistentScenes(after)).toEqual(persistentScenes(before));
   });
 
   it('keeps a loading scene through a rename, because it holds an id', async () => {
@@ -244,21 +237,21 @@ describe('the start scene is always one of the scenes', () => {
 
 describe('what a deletion no longer rewrites', () => {
   /*
-   * A deletion used to walk the build profiles and the loading scene and take
-   * the id out of both. It stopped, because both had to tolerate an id with no
+   * A deletion used to walk the settings that name scenes and take
+   * the id out of them. It stopped, because each had to tolerate an id with no
    * file anyway — a scene deleted in the Finder never comes through here — and
    * once they tolerate it, doing the work in the one path that runs sometimes
    * buys nothing and rots quietly. The tolerance is what is pinned instead.
    */
-  it('leaves a build profile naming the deleted scene alone', async () => {
+  it('leaves the persistent scenes naming the deleted scene alone', async () => {
     const project = await projectWith(['main', 'Boss']);
-    const before = profileScenes(await readProject(project.path));
+    const before = persistentScenes(await readProject(project.path));
     await project.deleteScene(await idOf(project, 'Boss'));
 
-    // Untouched — and the export says so, rather than the deletion pre-empting
-    // it. See `exportBuild.test.ts`: a profile naming a scene that is gone is a
-    // warning on the build, not a refusal and not a silent edit.
-    expect(profileScenes(await readProject(project.path))).toEqual(before);
+    // Untouched — and a game made of these files says so, rather than the
+    // deletion pre-empting it. See `gameFromFiles.test.ts`: a persistent scene
+    // that is gone is a warning, not a refusal and not a silent edit.
+    expect(persistentScenes(await readProject(project.path))).toEqual(before);
   });
 
   it('leaves a loading scene naming the deleted scene alone, and still opens', async () => {

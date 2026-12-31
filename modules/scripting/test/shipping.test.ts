@@ -2,6 +2,7 @@ import { basename, dirname } from 'node:path';
 import { scriptKind } from '@three-studio/scripting/core';
 import { describe, expect, it } from 'vitest';
 import { projectWith } from '../../../packages/project/test/shipping';
+import { builtFrom } from '../../project-build/test/building';
 import { backendRegistries } from './backendRegistries';
 import { buildScripts } from './buildScripts';
 
@@ -16,10 +17,10 @@ const BROKEN = { 'scripts/Spin.ts': 'export default class Broken {\n' };
  */
 describe('what a published script bundle carries', () => {
   it('the code, and neither the sources nor a path off the author\'s disk', async () => {
-    const { project, exported } = await projectWith(registries, {
+    const shop = await projectWith(registries, {
       'scripts/Door.ts': '// a private note\nexport default class Door {}\n',
     });
-    const { page, bundleOf } = await exported();
+    const { page, bundleOf } = await builtFrom(shop, registries);
     const { path, text } = await bundleOf(scriptKind.id);
 
     // At the path the manifest gives, named by its content as every file of the game is.
@@ -30,10 +31,10 @@ describe('what a published script bundle carries', () => {
     expect(text).not.toContain('a private note');
     // Relative to the project, so it reads as the project does.
     expect(text).toContain('// assets/scripts/Door.ts');
-    expect(text).not.toContain(basename(dirname(project.path)));
+    expect(text).not.toContain(basename(dirname(shop.project.path)));
 
     // Play keeps its map: a breakpoint there lands in the author's own file.
-    expect((await buildScripts(registries, project.path)).code).toContain('sourceMappingURL');
+    expect((await buildScripts(registries, shop.project.path)).code).toContain('sourceMappingURL');
   });
 });
 
@@ -51,8 +52,8 @@ describe('the scripts of a game a window launches', () => {
 
 describe('a script that does not compile', () => {
   it('refuses an export and a launch, in the compiler’s words', async () => {
-    const { exported, game } = await projectWith(registries, BROKEN);
+    const shop = await projectWith(registries, BROKEN);
 
-    for (const refused of [exported, game]) await expect(refused()).rejects.toThrow(/^Scripts did not compile:\n.*Spin\.ts.*\n?/s);
+    for (const refused of [() => builtFrom(shop, registries), shop.game]) await expect(refused()).rejects.toThrow(/^Scripts did not compile:\n.*Spin\.ts.*\n?/s);
   });
 });

@@ -48,15 +48,14 @@ async function desk() {
   await writeFile(join(userData, 'settings.json'), JSON.stringify({ version: 1, settings: { 'devices.port': await freePort() } }), 'utf8');
   const appData = createAppData(userData, () => undefined);
   const settings = createAppSettings(appData, registries, () => undefined);
-  const playerRoots = [await playerTemplates()];
-  const session = createSession({ registries, playerRoots, onAssetsChanged: () => undefined });
+  const session = createSession({ registries, onAssetsChanged: () => undefined });
   const project = await session.create('Races', await mkdtemp(join(tmpdir(), 'studio-devices-')));
 
   const listeners = new Map<string, (value: unknown) => void>();
   const shown: string[] = [];
   const { host, projectLeft } = createBackendHost({
     registries,
-    playerRoots,
+    playerRoots: [await playerTemplates()],
     project: () => session.requireProject(),
     appData,
     settings,

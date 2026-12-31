@@ -89,7 +89,7 @@ async function writeAsset(project: Project, path: string, id: string, kind: Asse
 /** One project, one launch and one server for the file, asked over a socket of its own each time. */
 async function serve() {
   const parent = await mkdtemp(join(tmpdir(), 'studio-routes-'));
-  const project = await createProject({ registries, playerRoots: [], onAssetsChanged: () => undefined }, 'Races', parent);
+  const project = await createProject({ registries, onAssetsChanged: () => undefined }, 'Races', parent);
   /** The project's scene in the file of that name. */
   const sceneAt = async (file: string) =>
     assertDefined((await project.load(null)).scenes.find((scene) => scene.path.endsWith(file)), file);

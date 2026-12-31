@@ -1,15 +1,11 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fixedId } from '@three-studio/core';
-import { readPlayerModules } from '@three-studio/project/build/playerModules';
 import { describe, expect, it } from 'vitest';
-import { MODULES, type GameModule } from '../../../apps/player/src/modules';
+import type { GameModule } from '../../../apps/player/src/modules';
 import * as samplesCore from '../../../test/samples/core';
 import * as samplesRuntime from '../../../test/samples/runtime';
 import { manifestOf } from '../../packages/manifests.ts';
 import { chunkName } from '../chunks';
-import { modulesJson, playerModulesOf, whatEachBrings } from '../modulesJson';
+import { playerModulesOf, whatEachBrings } from '../modulesJson';
 
 /*
  * What the player's build says of its modules, for an export to choose from:
@@ -95,16 +91,6 @@ describe('what each module of the player brings', () => {
       { id: 'trails', needs: [], types: ['sample.runner'], kinds: ['sample.program'], members: [] },
       { id: 'sparks', needs: ['trails'], types: ['sample.beacon'], kinds: ['sample.signal'], members: ['spark', 'onSpark'] },
     ]);
-  });
-
-  it('is read by an export as the build wrote it: every module on disk, each with something to choose it by', async () => {
-    const folder = await mkdtemp(join(tmpdir(), 'studio-player-'));
-    const parts = MODULES.map(({ id }) => chunk(`${id}.core.js`, part(`${id}/src/core`)));
-    await writeFile(join(folder, 'modules.json'), modulesJson([chunk('main.js', null), ...parts]));
-
-    const modules = await readPlayerModules(folder);
-    expect(modules.map(({ id, files }) => [id, files])).toEqual(MODULES.map(({ id }) => [id, [`${id}.core.js`]]));
-    expect(modules.filter(({ types, kinds, members }) => [...types, ...kinds, ...members].length === 0)).toEqual([]);
   });
 });
 

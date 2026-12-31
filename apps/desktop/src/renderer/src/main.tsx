@@ -23,6 +23,8 @@ import * as physicsEditor from '@three-studio/physics/editor';
 import * as physicsRuntime from '@three-studio/physics/runtime';
 import * as playerControllerCore from '@three-studio/player-controller/core';
 import * as playerControllerEditor from '@three-studio/player-controller/editor';
+import * as projectBuildCore from '@three-studio/project-build/core';
+import * as projectBuildEditor from '@three-studio/project-build/editor';
 import * as playerControllerRuntime from '@three-studio/player-controller/runtime';
 import * as render3dCore from '@three-studio/render3d/core';
 import * as render3dEditor from '@three-studio/render3d/editor';
@@ -69,6 +71,7 @@ function editorRegistries(): EditorRegistries {
   audioCore.activate(registries);
   devicesCore.activate(registries);
   particlesCore.activate(registries);
+  projectBuildCore.activate(registries);
   render3dCore.activate(registries);
   environmentCore.activate(registries);
   physicsCore.activate(registries);
@@ -88,6 +91,7 @@ function editorRegistries(): EditorRegistries {
   audioEditor.activate(registries);
   devicesEditor.activate(registries);
   particlesEditor.activate(registries);
+  projectBuildEditor.activate(registries);
   render3dEditor.activate(registries);
   environmentEditor.activate(registries);
   physicsEditor.activate(registries);

@@ -256,14 +256,8 @@ describe('the bar', () => {
 });
 
 describe('File', () => {
-  it('opens and closes the project, then packages it', () => {
-    expect(read(menuOf(FILE_MENU))).toEqual(['Open Project…', 'Close Project', '─', 'Package…']);
-  });
-
-  it('opens Package… through the window, where the bar kept it to itself', () => {
-    row(menuOf(FILE_MENU), 'Package…').onSelect?.();
-    expect(services.ui.store.getState().dialog?.id).toBe('package');
-    services.ui.closeDialog();
+  it('opens and closes the project', () => {
+    expect(read(menuOf(FILE_MENU))).toEqual(['Open Project…', 'Close Project']);
   });
 
   it('launches the project picked, and nothing when the picker is cancelled', async () => {

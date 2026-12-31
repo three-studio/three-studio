@@ -33,8 +33,6 @@ export interface GameBuilder {
 /** What the root gives a command: what a project is opened with, and where its answer and what is said on the way go. */
 export interface Terminal {
   readonly registries: ProjectRegistries;
-  /** Where the player is looked for, in order (`ProjectHost.playerRoots`). */
-  readonly playerRoots: readonly string[];
   /** What `build` and `verify` call; `null` when no module that builds a game is there. */
   readonly builder: GameBuilder | null;
   /** The answer that was asked for, which another program may read: on stdout. */

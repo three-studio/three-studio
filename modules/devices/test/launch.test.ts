@@ -28,7 +28,7 @@ const SOURCE: GameSource = { entry: { id: ENTRY, name: 'Level', sceneJson: '{"un
 /** A project holding a chord, the two files it names, one it does not, and a program. */
 async function races(): Promise<Project> {
   const parent = await mkdtemp(join(tmpdir(), 'studio-launch-'));
-  const project = await createProject({ registries, playerRoots: [], onAssetsChanged: () => undefined }, 'Races', parent);
+  const project = await createProject({ registries, onAssetsChanged: () => undefined }, 'Races', parent);
   for (const [path, text] of Object.entries({
     'signals/Major.chord': 'C.signal\nnotes/E flat.signal',
     'signals/Major.chord.meta.json': sidecarText(CHORD, 'sample.signal', {}, registries),

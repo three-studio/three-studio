@@ -1,6 +1,7 @@
 import { scriptType } from '@three-studio/scripting/core';
 import { describe, expect, it } from 'vitest';
-import { commandLine, write } from '../../../apps/cli/test/commandLine';
+import { write } from '../../../test/samples/commandLine';
+import { buildingCommandLine } from '../../project-build/test/building';
 import { backendRegistries } from './backendRegistries';
 
 /*
@@ -17,7 +18,7 @@ const SPIN = [
 
 /** A project of two files of script, one of them the other's helper. */
 async function scripted() {
-  const cli = await commandLine(backendRegistries());
+  const cli = await buildingCommandLine(backendRegistries());
   await write(cli.at('assets/scripts/lib/wave.ts'), HELPER);
   await write(cli.at('assets/scripts/Spin.ts'), SPIN);
   return cli;

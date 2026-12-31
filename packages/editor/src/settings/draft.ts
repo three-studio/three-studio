@@ -13,7 +13,7 @@ interface Put {
  * A refused value is kept and shown where it was typed, with its reason, and
  * Save waits for it to be fixed: a row that snapped back to its old value would
  * look like a field that ignored the keystroke. Only what was put is saved, so
- * a change another window made meanwhile — Package… writing the build's
+ * a change another window made meanwhile — a module's dialog writing its
  * settings — is not undone by a copy taken when the view opened.
  */
 export interface SettingsDraft {

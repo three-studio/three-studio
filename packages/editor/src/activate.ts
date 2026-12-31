@@ -7,7 +7,6 @@ import { KERNEL_ASSET_KIND_VIEWS } from './assets/kindViews';
 import { ASSET_COMMANDS, newFolder } from './commands/assetCommands';
 import type { Command } from './commands/command';
 import { EDIT_COMMANDS } from './commands/editCommands';
-import { EXPORT_COMMANDS } from './commands/exportCommands';
 import { PLAY_COMMANDS } from './commands/playCommands';
 import { PREFAB_COMMANDS } from './commands/prefabCommands';
 import { PROJECT_COMMANDS } from './commands/projectCommands';
@@ -47,7 +46,6 @@ const COMMANDS: readonly Command[] = [
   ...SCENE_FILE_COMMANDS,
   ...ASSET_COMMANDS,
   ...PREFAB_COMMANDS,
-  ...EXPORT_COMMANDS,
   ...PLAY_COMMANDS,
   ...PROJECT_COMMANDS,
   ...VIEW_COMMANDS,

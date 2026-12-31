@@ -83,7 +83,6 @@ describe('the pages', () => {
 
   it('list a category’s settings in registration order, under their sections, those not shown left out', () => {
     const pages = settingsPages(registries);
-    // `project-build.profiles` and `project-build.activeProfile` are Package…'s: no row here.
     expect(rowsOf(pageOf(pages, 'Project'))).toEqual([
       '§ Scenes',
       'scenes.loading (drawer)',

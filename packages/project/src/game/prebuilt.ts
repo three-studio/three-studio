@@ -19,7 +19,8 @@ export interface Prebuilt {
   /**
    * The file that asks, by its `import.meta.url`, when its package builds the
    * thing for itself: installed from npm, there is neither an app's resources
-   * nor a workspace above, and what was built is in the package's own `dist/`.
+   * nor a workspace above, and what was built is in the package's own `dist/`,
+   * alone there or in the folder `packaged` names.
    */
   askedFrom?: string;
   /** What to say when no folder does. */
@@ -40,7 +41,7 @@ export async function findPrebuilt(
 ): Promise<string> {
   const candidates = [
     ...searchRoots.flatMap((root) => [join(root, packaged), ...ancestors(root).map((dir) => join(dir, workspace))]),
-    ...(askedFrom === undefined ? [] : await ownBuild(dirname(fileURLToPath(askedFrom)))),
+    ...(askedFrom === undefined ? [] : (await ownBuild(dirname(fileURLToPath(askedFrom)))).flatMap((dist) => [join(dist, packaged), dist])),
   ];
 
   for (const candidate of candidates) {
@@ -55,12 +56,13 @@ export async function findPrebuilt(
   throw new AssetError(missing);
 }
 
-/** The prebuilt player, which whoever delivers a game finds the same way. */
-export function findPlayer(searchRoots: readonly string[]): Promise<string> {
+/** The prebuilt player, which whoever delivers a game finds the same way. `askedFrom`, for a package that holds one: see `Prebuilt`. */
+export function findPlayer(searchRoots: readonly string[], askedFrom?: string): Promise<string> {
   return findPrebuilt(searchRoots, {
     packaged: 'player',
     workspace: join('apps', 'player', 'dist'),
     marker: 'index.html',
+    ...(askedFrom === undefined ? {} : { askedFrom }),
     missing:
       'The web player has not been built. Run `npm run build --workspace @three-studio/player`.',
   });

@@ -1,8 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   activateCore,
-  buildActiveProfile,
-  buildProfiles,
   createCoreRegistries,
   defineSetting,
   fixedId,
@@ -13,7 +11,7 @@ import {
   simulationFixedRate,
   simulationMaxSubsteps,
   withSetting,
-  type BuildProfile,
+  type SceneId,
   type Setting,
 } from '../src/index';
 
@@ -48,7 +46,7 @@ function registries() {
 describe('a setting', () => {
   it('is typed by its field', () => {
     expectTypeOf(level).toEqualTypeOf<Setting<number>>();
-    expectTypeOf(buildProfiles.default).toEqualTypeOf<BuildProfile[]>();
+    expectTypeOf(scenesPersistent.default).toEqualTypeOf<SceneId[]>();
   });
 
   it('throws when its field or its problem refuses its default', () => {
@@ -87,25 +85,16 @@ describe('the settings a file holds', () => {
   });
 
   it('reads a value by what its setting says of it whole, past its field', () => {
-    const core = createCoreRegistries();
-    activateCore(core);
-    const { refused } = readSettings(core, 'project', { 'project-build.profiles': [] }, []);
-    expect(refused).toMatchObject([{ path: ['project-build.profiles'], message: 'expected at least one profile, found none' }]);
+    const { refused } = readSettings(registries(), 'project', { 'test.level': 2.5 }, []);
+    expect(refused).toMatchObject([{ path: ['test.level'], message: 'a level is whole' }]);
   });
 
-  it('reads the fixed step and the build under their owners’ names', () => {
+  it('reads the fixed step under its owner’s name', () => {
     const core = createCoreRegistries();
     activateCore(core);
-    const saved = {
-      'simulation.fixedRate': '120',
-      'simulation.maxSubsteps': 8,
-      'project-build.profiles': [{ ...buildProfiles.default[0], id: 'itch' }],
-      'project-build.activeProfile': 'itch',
-    };
-    const { values, refused } = readSettings(core, 'project', saved, ['settings']);
+    const { values, refused } = readSettings(core, 'project', { 'simulation.fixedRate': '120', 'simulation.maxSubsteps': 8 }, ['settings']);
     expect(refused).toEqual([]);
     expect([values.get(simulationFixedRate), values.get(simulationMaxSubsteps)]).toEqual(['120', 8]);
-    expect([values.get(buildProfiles).map(({ id }) => id), values.get(buildActiveProfile)]).toEqual([['itch'], 'itch']);
   });
 
   it('reads the persistent scenes as scene ids, in order, refusing an item that is none at its index', () => {
@@ -142,7 +131,7 @@ describe('writing a setting', () => {
     expect(withSetting(json, level, 3)).toEqual({ 'gone.module': { any: 1 }, 'rendering.shadows': false });
     expect(Object.keys(withSetting(json, level, 8))).toEqual(['gone.module', 'test.level', 'rendering.shadows']);
     expect(withSetting(json, renderingShadows, true)).toEqual({ 'gone.module': { any: 1 }, 'test.level': 7 });
-    // Equal, and another value: a list of records is compared by what it holds.
-    expect(withSetting({}, buildProfiles, structuredClone(buildProfiles.default))).toEqual({});
+    // Equal, and another value: a list is compared by what it holds.
+    expect(withSetting({}, scenesPersistent, [])).toEqual({});
   });
 });

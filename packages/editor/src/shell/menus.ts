@@ -14,7 +14,7 @@ import {
   selectPrefabInstances,
   unpackPrefab,
 } from '../commands/prefabCommands';
-import { closeProject, openProject, packageProject, projectSettings, studioSettings } from '../commands/projectCommands';
+import { closeProject, openProject, projectSettings, studioSettings } from '../commands/projectCommands';
 import {
   deleteScene,
   duplicateScene,
@@ -143,7 +143,6 @@ export const MENU_BAR: readonly MenuBarMenu[] = [
 /** What the kernel's menus hold, by section; a module's sections fall between them by order. */
 export const MENU_SECTIONS: readonly MenuSection[] = [
   { id: fixedId('menuSection', 'file.project'), menu: FILE_MENU, order: 10, entries: [openProject.id, closeProject.id] },
-  { id: fixedId('menuSection', 'file.package'), menu: FILE_MENU, order: 20, entries: [packageProject.id] },
 
   { id: fixedId('menuSection', 'edit.palette'), menu: EDIT_MENU, order: 10, entries: [openCommandPalette.id] },
   { id: fixedId('menuSection', 'edit.history'), menu: EDIT_MENU, order: 20, entries: [undo.id, redo.id, keepTuning.id] },

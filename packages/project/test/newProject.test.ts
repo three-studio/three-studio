@@ -16,7 +16,7 @@ import { readProject } from '../src/projectFile';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
-const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
+const host: ProjectHost = { registries, onAssetsChanged: () => undefined };
 
 /*
  * What a brand new project has in it, which is a promise made once and kept

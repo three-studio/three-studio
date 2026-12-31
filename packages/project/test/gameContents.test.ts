@@ -28,7 +28,7 @@ const registries = builtInRegistries();
 samples.activate(registries);
 samplesProject.activate(registries);
 registries.importers.register(new ChordImporter());
-const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
+const host: ProjectHost = { registries, onAssetsChanged: () => undefined };
 
 /*
  * What a game holds, from what is on screen: the window's memory for the scene,

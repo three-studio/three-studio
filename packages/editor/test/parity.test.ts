@@ -32,7 +32,7 @@ import { sampledRegistries } from './registries';
  *   naming it. A type cannot be skipped the way a test can.
  * - *Timing.* A file or an image arrives whenever it arrives; both sides are
  *   awaited, so this compares two settled scenes, not two races.
- * - *The exported build.* It runs no world here. `packages/project/test/exportBuild.test.ts`
+ * - *The exported build.* It runs no world here. `packages/project/test/gameFromFiles.test.ts`
  *   covers the half that can be checked without a browser: that `build.json`
  *   carries `rendering` at all, so the player has the same numbers to read.
  *

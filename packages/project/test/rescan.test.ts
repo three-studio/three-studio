@@ -24,7 +24,7 @@ const registries = builtInRegistries();
 async function project() {
   const told: AssetDelta[] = [];
   const opened = await createProject(
-    { registries, playerRoots: [], onAssetsChanged: (delta) => void told.push(delta) },
+    { registries, onAssetsChanged: (delta) => void told.push(delta) },
     'Looked At',
     await mkdtemp(join(tmpdir(), 'studio-rescan-')),
   );

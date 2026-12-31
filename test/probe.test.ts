@@ -1,15 +1,13 @@
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ASSET_META_VERSION,
-  BUILD_LAYOUT,
   activateCore,
   assertDefined,
   assetKindForFile,
-  buildProfiles,
   createAssetId,
   createEmptyScene,
   createNewScene,
@@ -27,7 +25,6 @@ import {
   type AssetId,
   type AssetKind,
   type AssetSettings,
-  type BuildProfile,
   type EntityTemplate,
   type Libraries,
   type SceneDoc,
@@ -52,7 +49,7 @@ import {
   type EditorServices,
 } from '@three-studio/editor';
 import { callHost, listenHost } from '@three-studio/host-api';
-import { createProject, type BackendRegistries } from '@three-studio/project';
+import { createProject, type BackendRegistries, type GameAsset, type GameBundle, type GameScene } from '@three-studio/project';
 import type { MenuEntry } from '@three-studio/ui';
 import { AssetCache, Game, NULL_ASSET_RESOLVER, StudioTime, World, activateRuntime, loadBundles } from '@three-studio/runtime';
 import { createElement, isValidElement, type ReactNode } from 'react';
@@ -987,22 +984,11 @@ describe('a module’s asset kind', () => {
 
 describe('a module where projects are opened', () => {
   const HELLO = 'assets/probe-notes/Hello.probe-note.json';
-  /** What a player built with the probe says of its modules, and with one more that nothing here asks for. */
-  const PLAYER_MODULES = [
-    { id: 'probe', files: ['player/probe.js'], types: [probeSignType.id], kinds: [probeNoteKind.id, probeTapeKind.id, probeCueKind.id] },
-    { id: 'spare', files: ['player/spare.js'], types: ['spare'], kinds: [] },
-  ].map((module) => ({ ...module, needs: [], later: [], members: [] }));
-
-  /** A new project in a folder of its own, a player beside it to export, and one note written as the Finder would drop it. */
+  /** A new project in a folder of its own, and one note written as the Finder would drop it. */
   async function notebook(text: string) {
     const registries = mainWithProbe();
     const root = await mkdtemp(join(tmpdir(), 'studio-probe-'));
-    const player = join(root, 'player');
-    await mkdir(join(player, 'player'), { recursive: true });
-    await writeFile(join(player, 'index.html'), '<!doctype html><html><head><title>Game</title></head><body></body></html>');
-    await writeFile(join(player, 'modules.json'), JSON.stringify(PLAYER_MODULES));
-    for (const file of ['player/main.js', ...PLAYER_MODULES.flatMap(({ files }) => files)]) await writeFile(join(player, file), '');
-    const project = await createProject({ registries, playerRoots: [root], onAssetsChanged: () => undefined }, 'Notebook', root);
+    const project = await createProject({ registries, onAssetsChanged: () => undefined }, 'Notebook', root);
     const write = (words: string) => writeFile(join(project.path, HELLO), writeDocument(registries, probeNoteKind, saying(words)));
     await write(text);
     return {
@@ -1016,32 +1002,23 @@ describe('a module where projects are opened', () => {
         insertEntity(scene, createEntity('Sign', [{ ...probeSignType.create(), ...names }]));
         await project.saveScene(scenePath, serializeScene(registries, scene));
       },
-      /** What an export answers, with its manifest and the folder that is in. */
-      async exported(profile: Partial<BuildProfile> = {}) {
-        const outputDir = join(root, 'build');
-        const web = assertDefined(buildProfiles.default[0], 'the default profile');
-        const { modules, warnings } = await project.exportBuild({ ...web, ...profile }, outputDir, () => undefined);
-        const manifest = join(outputDir, ...BUILD_LAYOUT.manifest.split('/'));
-        return { modules, warnings, outputDir, game: dirname(manifest), build: readManifest(await readFile(manifest, 'utf8')) };
+      /** The game its files make, and its manifest as a player reads it, each file under its own name. */
+      async saved(everyAsset = false) {
+        const { project: file } = await project.load(null);
+        const { uses, bundles, warnings, manifest } = await project.gameFromFiles({ scenes: [file.startScene], everyAsset });
+        const places = { scene: ({ id }: GameScene) => `${id}.json`, asset: ({ entry }: GameAsset) => entry.path, bundle: ({ fileName }: GameBundle) => fileName };
+        return { uses, bundles, warnings, build: readManifest(JSON.stringify(manifest(places))) };
       },
     };
   }
 
-  it('is named by the build of a scene that holds its component, with its file and no other module’s', async () => {
-    const { sign, exported } = await notebook('named by nothing');
-    const carried = async () => {
-      const { modules, build, outputDir } = await exported();
-      return { modules, named: build.modules, files: (await readdir(join(outputDir, 'player'))).sort() };
-    };
-    expect(await carried()).toEqual({ modules: [], named: [], files: ['main.js'] });
+  it('is among what a game uses once its scene holds the module’s component, which is what a build picks modules by', async () => {
+    const { sign, saved } = await notebook('named by nothing');
+    expect([...(await saved()).uses.types]).not.toContain(probeSignType.id);
 
     await sign();
 
-    expect(await carried()).toEqual({
-      modules: [{ id: 'probe', because: 'a scene or a prefab holds a probeSign' }],
-      named: ['probe'],
-      files: ['main.js', 'probe.js'],
-    });
+    expect([...(await saved()).uses.types]).toContain(probeSignType.id);
   });
 
   it('has what only a note’s file says asked of its part: as it is found, and again once the file changed', async () => {
@@ -1058,8 +1035,8 @@ describe('a module where projects are opened', () => {
   });
 
   it('ships its documents under its kind, read by a player with its core part, passed by without it', async () => {
-    const { registries, exported } = await notebook('shipped');
-    const { build } = await exported({ includeAllAssets: true });
+    const { registries, saved } = await notebook('shipped');
+    const { build } = await saved(true);
     expect(Object.keys(build.libraries)).toEqual(['probe.note']);
 
     expect([...documentsOf(readBuild(registries, build).libraries, probeNoteKind).values()]).toEqual([saying('shipped')]);
@@ -1067,7 +1044,7 @@ describe('a module where projects are opened', () => {
   });
 
   it('ships the note a placed sign names and the tape that note names, and no other of either', async () => {
-    const { registries, project, sign, exported } = await notebook('named by nothing');
+    const { registries, project, sign, saved } = await notebook('named by nothing');
     for (const name of ['Voice', 'Spare']) await writeFile(join(project.path, 'assets', 'probe-tapes', `${name}.tape`), name);
     const { manifest } = await project.listAssets();
     const voice = assertDefined(manifest.assets.find(({ name }) => name === 'Voice'), 'the tape').id;
@@ -1076,14 +1053,14 @@ describe('a module where projects are opened', () => {
     await project.createDocument(probeNoteKind.id, 'Listen', writeDocument(registries, probeNoteKind, listen), NOTE);
     await sign({ noteId: NOTE });
 
-    const { build } = await exported();
+    const { build } = await saved();
 
     expect([...documentsOf(readBuild(registries, build).libraries, probeNoteKind)]).toEqual([[NOTE, listen]]);
     expect(Object.keys(build.assets)).toEqual([voice]);
   });
 
   it('ships every cue in the one file of their kind once a sign names one, and reports what its part warned of', async () => {
-    const { project, sign, exported } = await notebook('named by nothing');
+    const { project, sign, saved } = await notebook('named by nothing');
     const cues = join(project.path, 'assets', 'probe-cues');
     await writeFile(join(cues, 'Blank.cue'), '\n');
     await writeFile(join(cues, 'Entrance.cue'), 'on stage\n');
@@ -1091,11 +1068,12 @@ describe('a module where projects are opened', () => {
     const idOf = (name: string) => assertDefined(manifest.assets.find((asset) => asset.name === name), name).id;
     await sign({ cueId: idOf('Entrance') });
 
-    const { warnings, build, game } = await exported();
+    const { warnings, build, bundles } = await saved();
 
     expect(warnings).toEqual(['assets/probe-cues/Blank.cue — says nothing']);
-    const file = assertDefined(build.bundles['probe.cue'], 'the cues’ one file');
-    expect(JSON.parse(await readFile(join(game, file), 'utf8'))).toEqual({ [idOf('Blank')]: '', [idOf('Entrance')]: 'on stage' });
+    expect(Object.keys(build.bundles)).toEqual(['probe.cue']);
+    const { text } = assertDefined(bundles[0], 'the cues’ one file');
+    expect(JSON.parse(text)).toEqual({ [idOf('Blank')]: '', [idOf('Entrance')]: 'on stage' });
     expect(build.assets).toEqual({});
   });
 });

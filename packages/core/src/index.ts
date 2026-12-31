@@ -62,7 +62,6 @@ export {
   PROJECT_FILE_NAME,
   SCENES_DIR,
   SCENE_FILE_SUFFIX,
-  basePathProblem,
   decodeOpenProject,
   decodeProjectContents,
   decodeProjectFile,
@@ -70,7 +69,6 @@ export {
   decodeSceneEntry,
   findScene,
   missingScene,
-  normalizeBasePath,
   resolveScene,
   sceneName,
 } from './project/schema';
@@ -316,10 +314,6 @@ export {
   SHORTCUTS_CATEGORY,
 } from './settings/categories';
 export {
-  DEFAULT_BUILD_PROFILE_ID,
-  missingProfile,
-  buildActiveProfile,
-  buildProfiles,
   fixedStepOf,
   renderingAntialias,
   renderingExposure,
@@ -331,7 +325,6 @@ export {
   simulationFixedRate,
   simulationMaxSubsteps,
 } from './project/settings';
-export type { BuildProfile, BuildTargetId } from './project/settings';
 export { editorAssetCacheIdleBudget, editorSnapMove, editorSnapRotate, editorSnapScale } from './settings/editor';
 export { shortcutsBindings } from './settings/shortcuts';
 

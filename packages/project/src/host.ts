@@ -11,8 +11,6 @@ export interface ProjectHost {
    * kind and setting the host registered — and the kinds' parts on this side.
    */
   readonly registries: ProjectRegistries;
-  /** Where the prebuilt player is looked for, in order: the app's resources, then the workspace build. */
-  readonly playerRoots: readonly string[];
   /**
    * Told each change to what the project holds of `assets/`, once and in order,
    * whatever made it: a call, an import, a copy just made, a look at the disk.

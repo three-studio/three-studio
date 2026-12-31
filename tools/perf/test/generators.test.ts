@@ -3,12 +3,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   CACHE_DIR,
-  buildActiveProfile,
-  buildProfiles,
   componentAssets,
   componentsOf,
   findComponent,
-  decodeProjectSettings,
   decodeScene,
   documentsOf,
   fixedId,
@@ -200,9 +197,7 @@ describe('each recipe at a reduced size, opened by the app', () => {
     const { project, scenes } = await (await openProject(projectHost(), path)).load(null);
     // Shown in a second window: a window of its own shows a scene of its own.
     expect(scenes.map((scene) => scene.name)).toContain(SECOND_SCENE);
-    const settings = unwrap(decodeProjectSettings(registries, project.settings), 'settings');
-    const active = settings.get(buildProfiles).find((profile) => profile.id === settings.get(buildActiveProfile));
-    expect(active?.includeAllAssets).toBe(true);
+    expect(project.settings['project-build.profiles']).toMatchObject([{ includeAllAssets: true }]);
 
     // Repainted, then put back as it was: the next launch finds the project as this one did.
     const [, texture] = assetTextures(recipe);

@@ -45,7 +45,6 @@ export async function openStudio(registries: BackendRegistries) {
   const told: AssetDelta[] = [];
   const session = createSession({
     registries,
-    playerRoots: [],
     onAssetsChanged: (delta) => {
       told.push(delta);
       for (const editor of editors) sendEvent(editor, EVENTS.assetsChanged, delta);

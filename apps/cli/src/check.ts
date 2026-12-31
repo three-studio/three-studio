@@ -42,8 +42,8 @@ interface Findings {
  *
  * @returns Whether it is. What is wrong is printed, each fault with its place.
  */
-export async function check({ registries, playerRoots, print }: Terminal, path: string): Promise<boolean> {
-  const host = { registries: makingNoCopy(registries), playerRoots, onAssetsChanged: () => undefined };
+export async function check({ registries, print }: Terminal, path: string): Promise<boolean> {
+  const host = { registries: makingNoCopy(registries), onAssetsChanged: () => undefined };
   const project = await openProject(host, path);
   const found: Findings = { errors: [], warnings: [] };
 

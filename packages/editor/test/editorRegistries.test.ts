@@ -66,12 +66,10 @@ describe('activating the editor', () => {
       // prefab
       'createPrefab', 'createPrefabVariant', 'selectPrefabInstances', 'applyPrefabOverrides', 'revertPrefabOverrides',
       'unpackPrefab', 'revertEntityOverride', 'revealPrefab', 'selectInstanceOwner',
-      // export
-      'runExport',
       // play
       'play', 'playFullScreen', 'stop', 'togglePause', 'stepFrame', 'keepTuning',
       // project, view: rows of the menus until they became commands
-      'openProject', 'closeProject', 'packageProject', 'projectSettings', 'studioSettings', 'resetLayout', 'saveLayout',
+      'openProject', 'closeProject', 'projectSettings', 'studioSettings', 'resetLayout', 'saveLayout',
       'toggleSnap', 'toggleGizmos', 'toggleGrid', 'toggleAnimated', 'toggleStats',
     ]);
   });
@@ -80,7 +78,7 @@ describe('activating the editor', () => {
     const own = createEditorRegistries();
     const activation = activateEditor(own);
 
-    expect(own.commands.values()).toHaveLength(52);
+    expect(own.commands.values()).toHaveLength(50);
     expect(own.menuBar.values()).toHaveLength(5);
     expect(own.toolbar.values()).toHaveLength(19);
     expect(own.panels.values()).toHaveLength(5);

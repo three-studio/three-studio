@@ -51,6 +51,7 @@
     "@three-studio/physics": "0.6.0",
     "@three-studio/player-controller": "0.6.0",
     "@three-studio/project": "0.6.0",
+    "@three-studio/project-build": "0.6.0",
     "@three-studio/render3d": "0.6.0",
     "@three-studio/scripting": "0.6.0",
     "@three-studio/water": "0.6.0",

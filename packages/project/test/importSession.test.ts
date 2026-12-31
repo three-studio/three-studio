@@ -19,7 +19,7 @@ import { builtInRegistries } from './registries';
 const registries = builtInRegistries();
 samples.activate(registries);
 registries.importers.register(new ChordImporter());
-const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
+const host: ProjectHost = { registries, onAssetsChanged: () => undefined };
 
 /*
  * The buffer, and what it promises: nothing reaches the project until the

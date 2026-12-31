@@ -8,7 +8,7 @@ import { createSession, type Session } from '../src/main/session';
 import { builtInRegistries } from './registries';
 
 /** What every project a session opens is given: these open none that exports. */
-const host: ProjectHost = { registries: builtInRegistries(), playerRoots: [], onAssetsChanged: () => undefined };
+const host: ProjectHost = { registries: builtInRegistries(), onAssetsChanged: () => undefined };
 
 /*
  * What the main process remembers between calls, and the refusals built on it.

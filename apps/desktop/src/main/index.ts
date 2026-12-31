@@ -10,6 +10,8 @@ import * as particlesCore from '@three-studio/particles/core';
 import * as physicsCore from '@three-studio/physics/core';
 import * as playerControllerCore from '@three-studio/player-controller/core';
 import { activateBackend, createBackendRegistries } from '@three-studio/project';
+import * as projectBuildBackend from '@three-studio/project-build/backend';
+import * as projectBuildCore from '@three-studio/project-build/core';
 import * as render3dBackend from '@three-studio/render3d/backend';
 import * as render3dCore from '@three-studio/render3d/core';
 import * as scriptingBackend from '@three-studio/scripting/backend';
@@ -66,6 +68,7 @@ void app.whenReady().then(async () => {
   audioCore.activate(registries);
   devicesCore.activate(registries);
   particlesCore.activate(registries);
+  projectBuildCore.activate(registries);
   render3dCore.activate(registries);
   environmentCore.activate(registries);
   physicsCore.activate(registries);
@@ -75,20 +78,17 @@ void app.whenReady().then(async () => {
   activateBackend(registries);
   audioBackend.activate(registries);
   devicesBackend.activate(registries);
+  projectBuildBackend.activate(registries);
   render3dBackend.activate(registries);
   scriptingBackend.activate(registries);
 
   // What the process remembers and the windows it shows: made here, once, and
   // handed to whatever reads them, so that no module holds either.
   //
-  // Every project it opens is given the registries, who hears that its assets
-  // changed — every editor window, the one that asked included — and where the
-  // player is found: packaged, in the app's resources; in development, the
-  // workspace build, found by walking up from the app path.
-  const playerRoots = [process.resourcesPath, app.getAppPath()];
+  // Every project it opens is given the registries, and who hears that its assets
+  // changed: every editor window, the one that asked included.
   const session = createSession({
     registries,
-    playerRoots,
     onAssetsChanged: (delta) => toEditors(EVENTS.assetsChanged, delta),
   });
   const windows = createWindows({
@@ -141,7 +141,9 @@ void app.whenReady().then(async () => {
   // of them keeps, the device server first, is made on it at its first use.
   const { host, projectLeft } = createBackendHost({
     registries,
-    playerRoots,
+    // Packaged, in the app's resources; in development, the workspace build,
+    // found by walking up from the app path.
+    playerRoots: [process.resourcesPath, app.getAppPath()],
     project: () => session.requireProject(),
     appData,
     settings: appSettings,

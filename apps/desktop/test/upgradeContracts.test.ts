@@ -62,7 +62,7 @@ describe('the asset sidecar', () => {
   });
 
   it('agrees with itself when three scans run at once', async () => {
-    // `exportBuild` starts three: its own, plus one inside `readMaterialAssets`
+    // An export once started three: its own, plus one inside `readMaterialAssets`
     // and one inside `readPrefabAssets`. Since a scan writes sidecars as well
     // as reading them, they race — and the failure is silent. A reader catching
     // a half-written file adopts the asset under a **fresh id**, so the scene

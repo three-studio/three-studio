@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   PROJECT_FORMAT_VERSION,
   activateCore,
-  buildProfiles,
   createCoreRegistries,
   createSceneId,
   decodeProjectFile,
@@ -152,29 +151,8 @@ describe('a project\'s settings, read by their registered settings', () => {
   const read = (json: Record<string, unknown>) => decodeProjectSettings(registries, json);
 
   it('refuses a value its setting refuses, naming where it sits', () => {
-    const profiles = [...buildProfiles.default, { ...buildProfiles.default[0], id: 'itch', name: 7, solid: true }];
-
-    expect(faults(read({ 'project-build.profiles': profiles }))).toEqual([
-      ['field.invalid', 'settings', 'project-build.profiles', 1, 'name'],
-      ['field.unexpected', 'settings', 'project-build.profiles', 1, 'solid'],
-    ]);
+    expect(faults(read({ 'scenes.persistent': [createSceneId(), 7] }))).toEqual([['field.invalid', 'settings', 'scenes.persistent', 1]]);
     expect(faults(read({ 'scenes.loading': '' }))).toEqual([['field.invalid', 'settings', 'scenes.loading']]);
     expect(faults(read({ 'simulation.fixedRate': 60 }))).toEqual([['field.invalid', 'settings', 'simulation.fixedRate']]);
-  });
-
-  it.each([
-    ['none', []],
-    ['two of one id', [{ id: 'web', name: 'A', target: 'web', scenes: [], includeAllAssets: false, title: '', basePath: '' }, { id: 'web', name: 'B', target: 'web', scenes: [], includeAllAssets: false, title: '', basePath: '' }]],
-    ['a base with a query', [{ id: 'web', name: 'A', target: 'web', scenes: [], includeAllAssets: false, title: '', basePath: '/a?b' }]],
-  ])('refuses build profiles holding %s', (_what, profiles) => {
-    expect(faults(read({ 'project-build.profiles': profiles }))).toEqual([['field.invalid', 'settings', 'project-build.profiles']]);
-  });
-
-  it('reads a profile of its own, its scenes by id', () => {
-    const scene = createSceneId();
-    const profiles = [...buildProfiles.default, { id: 'itch', name: 'Itch', target: 'web', scenes: [scene], includeAllAssets: true, title: 'My Game', basePath: '/games/demo/' }];
-    const decoded = read({ 'project-build.profiles': profiles, 'project-build.activeProfile': 'itch' });
-
-    expect(decoded.ok && decoded.value.get(buildProfiles)).toEqual(profiles);
   });
 });

@@ -380,14 +380,12 @@ describe('the layers keep the kernel order', () => {
         ...['AssetKindBackend', 'BundleRefused', 'CopySource', 'KindBundle', 'ProjectRegistries'],
         // What a kind's copy makes the images inside a file smaller with.
         ...['imageFormatOf', 'processTexture'],
-        // The app's own files, and the paths a window names.
-        ...['MissingFileError', 'PathEscapeError', 'atomicWrite', 'isNotFound', 'resolveInside'],
-        // Whether a folder still holds the build an export wrote there: of a build, with no project at hand.
-        ...['BuildVerification', 'gameBuilder', 'verifyBuild'],
+        // Files written whole and told by their content, and the paths a window names.
+        ...['MissingFileError', 'PathEscapeError', 'atomicCopy', 'atomicWrite', 'hashFile', 'inPathOrder', 'isNotFound', 'resolveInside'],
         // What a game holds, in parts, and what whoever delivers one works with.
         ...['GameAsset', 'GameBundle', 'GameContent', 'GameContents', 'GamePlaces', 'GameScene', 'GameSource', 'SideFile'],
         ...['GameChoice', 'SavedGame', 'SavedScene'],
-        ...['PlayerModule', 'Prebuilt', 'findPlayer', 'findPrebuilt', 'insertIntoHead'],
+        ...['PLAYER_MODULES', 'PlayerModule', 'Prebuilt', 'findPlayer', 'findPrebuilt', 'insertIntoHead'],
       ].sort(),
     );
   });
@@ -1412,8 +1410,8 @@ describe('the project and the runtime, which know no asset kind', () => {
   const kinds: ReadonlySet<string> = new Set(['texture', 'prefab']);
 
   it('reports a kind named as a value where projects are scanned, copied and built, and where a document is drawn and its files are held', () => {
-    expect(kindNameProblems(kinds, [['packages/project/src/build/exportBuild.ts', "if (asset.kind === 'prefab') skip();"]])).toEqual([
-      'packages/project/src/build/exportBuild.ts: names the asset kind prefab, which is its own parts\' to name',
+    expect(kindNameProblems(kinds, [['packages/project/src/game/fromFiles.ts', "if (asset.kind === 'prefab') skip();"]])).toEqual([
+      'packages/project/src/game/fromFiles.ts: names the asset kind prefab, which is its own parts\' to name',
     ]);
     expect(kindNameProblems(kinds, [['packages/project/src/assets/assetScan.ts', 'const VARIANTS = { texture: capOf };']])).toEqual([
       'packages/project/src/assets/assetScan.ts: names the asset kind texture, which is its own parts\' to name',
@@ -1428,7 +1426,7 @@ describe('the project and the runtime, which know no asset kind', () => {
       kindNameProblems(kinds, [
         ['packages/project/src/kinds/texture.ts', "export const textureBackend = { id: 'texture' };"],
         ['packages/runtime/src/assets/imageLoader.ts', "defineAssetLoader({ id: 'texture', load });"],
-        ['packages/project/src/build/exportBuild.ts', 'const prefabs = documentsOf(libraries, prefabKind); // a prefab'],
+        ['packages/project/src/game/fromFiles.ts', 'const prefabs = documentsOf(libraries, prefabKind); // a prefab'],
         ['packages/editor/src/panels/project/face.tsx', "if (asset.kind === 'prefab') draw();"],
       ]),
     ).toEqual([]);

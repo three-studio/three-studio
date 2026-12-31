@@ -74,6 +74,9 @@ describe('in the package that builds it', () => {
 
     expect(await findPrebuilt([], asking('backend', 'index.js'))).toBe(join(own, 'dist'));
     expect(await findPrebuilt([root], asking('chunks', 'server-1a2b.js'))).toBe(join(own, 'dist'));
+    // In the folder an app would ship it in, when the package holds more than that.
+    await touch(join(own, 'dist', 'client', 'client.js'));
+    expect(await findPrebuilt([], asking('backend', 'index.js'))).toBe(join(own, 'dist', 'client'));
     // What the app ships comes first.
     await touch(join(root, 'client', 'client.js'));
     expect(await findPrebuilt([root], asking('backend', 'index.js'))).toBe(join(root, 'client'));

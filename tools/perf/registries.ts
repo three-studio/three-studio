@@ -21,5 +21,5 @@ export function builtInRegistries(): BackendRegistries {
 
 /** What the harness gives a project it opens itself. It builds none there: `scenarios/build.ts` does. */
 export function projectHost(): ProjectHost {
-  return { registries: builtInRegistries(), playerRoots: [], onAssetsChanged: () => undefined };
+  return { registries: builtInRegistries(), onAssetsChanged: () => undefined };
 }

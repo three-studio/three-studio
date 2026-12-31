@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ENGINE_VERSION, PROJECT_FILE_NAME, PROJECT_FORMAT_VERSION, SCENES_DIR, buildProfiles, isRecord } from '@three-studio/core';
+import { ENGINE_VERSION, PROJECT_FILE_NAME, PROJECT_FORMAT_VERSION, SCENES_DIR, isRecord } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
 import type { ProjectHost } from '../src/host';
 import { createProject, openProject, type Project } from '../src/project';
@@ -9,7 +9,7 @@ import { ProjectError, readProject } from '../src/projectFile';
 import { builtInRegistries } from './registries';
 
 const registries = builtInRegistries();
-const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
+const host: ProjectHost = { registries, onAssetsChanged: () => undefined };
 
 /*
  * `project.json` as the main process reads it: decoded, and refused with its
@@ -103,11 +103,11 @@ describe('a project file', () => {
   it('is refused at open for a setting its registered setting refuses, naming where it sits', async () => {
     const { root, file } = await created();
     await rewritten(file, (project) => {
-      project['settings'] = { 'project-build.profiles': [...buildProfiles.default, { ...buildProfiles.default[0], id: 'itch', name: 3 }] };
+      project['settings'] = { 'scenes.persistent': ['hub', 3] };
     });
 
     await expect(openProject(host, root)).rejects.toThrow(
-      [file, 'settings.project-build.profiles.1.name: expected a string, found 3'].join('\n'),
+      [file, 'settings.scenes.persistent.1: '].join('\n'),
     );
   });
 

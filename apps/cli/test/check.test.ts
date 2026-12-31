@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import {
   CACHE_DIR,
   PROJECT_CATEGORY,
-  buildActiveProfile,
   checked,
   checks,
   defineSetting,
@@ -14,8 +13,8 @@ import {
   type SchemaField,
 } from '@three-studio/core';
 import { describe, expect, it } from 'vitest';
-import { contentsOf, write } from './commandLine';
-import { wholeProject } from './wholeProject';
+import { contentsOf, write } from '../../../test/samples/commandLine';
+import { wholeProject } from '../../../test/samples/wholeProject';
 
 /** Rewrites a JSON file of the project as someone would by hand: its text, one part of it replaced. */
 async function edited(file: string, from: string | RegExp, to: string): Promise<void> {
@@ -48,17 +47,13 @@ describe('check', () => {
     expect(printed[0]).toBe('Error: project.json names the scene lobby as its lobby, which is not in the project.');
   });
 
-  it('finds nothing in a whole project, makes no copy of an asset, and changes nothing of the build made after it', async () => {
+  it('finds nothing in a whole project, and makes no copy of an asset', async () => {
     const { project, run, out } = await wholeProject();
-    const checkouts = ['one', 'other'].map((name) => join(out, '..', name));
-    for (const checkout of checkouts) await cp(project.path, checkout, { recursive: true, filter: (path) => !path.endsWith(CACHE_DIR) });
-    const [checked = '', unchecked = ''] = checkouts;
+    const checkout = join(out, '..', 'one');
+    await cp(project.path, checkout, { recursive: true, filter: (path) => !path.endsWith(CACHE_DIR) });
 
-    expect(await run('check', checked)).toEqual({ status: 0, printed: ['4 scenes, 10 assets, 2 programs: no error.'], said: [] });
-    expect(await contentsOf(join(checked, CACHE_DIR, 'imported'))).toEqual({});
-
-    for (const checkout of checkouts) expect((await run('build', checkout, '--out', join(checkout, '..', `${checkout}-out`))).status).toBe(0);
-    expect(await contentsOf(`${checked}-out`)).toEqual(await contentsOf(`${unchecked}-out`));
+    expect(await run('check', checkout)).toEqual({ status: 0, printed: ['4 scenes, 10 assets, 2 programs: no error.'], said: [] });
+    expect(await contentsOf(join(checkout, CACHE_DIR, 'imported'))).toEqual({});
   });
 
   it.each<[what: string, broken: (cli: Whole) => Promise<unknown>, found: readonly (string | RegExp)[]]>([
@@ -114,22 +109,9 @@ describe('check', () => {
       [/^Error: project\.json names the scene \S+ as a persistent scene, which is not in the project\.$/],
     ],
     [
-      'a scene of a build profile that is not there, for each profile',
-      ({ at }) => rm(at('scenes/Yard.scene.json')),
-      [
-        /^Error: project\.json names the scene \S+ in the build profile "Web", which is not in the project\.$/,
-        /^Error: project\.json names the scene \S+ in the build profile "Everything", which is not in the project\.$/,
-      ],
-    ],
-    [
       'a start scene that is not there',
       ({ at }) => edited(at('project.json'), /"startScene": "[^"]+"/, '"startScene": "scene-gone"'),
       ['Error: project.json names the scene scene-gone as its start scene, which is not in the project.'],
-    ],
-    [
-      'an active build profile that is not there',
-      ({ project }) => project.setSettings({ [buildActiveProfile.id]: 'itch' }),
-      ['Error: No build profile "itch". This project has web ("Web"), all ("Everything").'],
     ],
     [
       'what a module’s kind refuses of its files as it makes one of them, fault by fault',

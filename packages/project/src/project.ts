@@ -22,7 +22,6 @@ import {
   type AssetImportResult,
   type AssetKind,
   type AssetSnapshot,
-  type BuildProfile,
   type ImportPlanItem,
   type ImportSessionState,
   type OpenProject,
@@ -31,7 +30,7 @@ import {
   type SceneId,
   type SettingsJson,
 } from '@three-studio/core';
-import type { ExportProgress, ExportResult, SceneChange } from '@three-studio/host-api';
+import type { SceneChange } from '@three-studio/host-api';
 import type { FolderChange } from './assets/assetChange';
 import { AssetError } from './assets/assetFiles';
 import { createAssetIndex } from './assets/assetIndex';
@@ -39,7 +38,6 @@ import { createDocument, saveDocument } from './assets/assetLibraries';
 import { createAssetFolder, moveAsset, removeAsset, removeAssetFolder, renameAssetFolder } from './assets/assetMutations';
 import { applyAssetSettings } from './assets/assetScan';
 import { atomicWrite } from './atomicWrite';
-import { buildProfileOf, exportBuild } from './build/exportBuild';
 import { gameContents, type GameContents, type GameSource } from './game/contents';
 import { gameFromFiles, type GameChoice, type SavedGame } from './game/fromFiles';
 import type { ProjectHost } from './host';
@@ -57,9 +55,8 @@ const DEFAULT_SCENE_PATH = `${SCENES_DIR}/main${SCENE_FILE_SUFFIX}`;
  * An object, because an open project has a state and a lifetime: the queue that
  * writes its file, which nothing outside can reach, and which has to be the only
  * one; what it holds of `assets/`, and the queue of whatever writes there; the
- * imports a dialog is still deciding, and the folders its exports are writing
- * into, which end with it. Its methods keep the folder and what the host gave
- * out of every call.
+ * imports a dialog is still deciding, which end with it. Its methods keep the
+ * folder and what the host gave out of every call.
  *
  * The disk stays the truth. Nothing of `project.json` or of `scenes/` is held
  * between two calls, so what the Finder, git or an editor of text changed is
@@ -177,27 +174,6 @@ export interface Project {
   importFile(sessionId: string, fileId: string, relativePath: string): string | null;
 
   /**
-   * The build profile of an id, or the active one for `null`, read from the
-   * file: a build has to be reproducible from what is on disk, not from what a
-   * dialog held. Refused, naming those the project has, when none is of that id.
-   */
-  buildProfile(id: string | null): Promise<BuildProfile>;
-  /**
-   * Exports a build profile into a folder, both the caller's to choose: a folder
-   * on this computer has no place in a project that gets shared.
-   *
-   * What needs no asset is refused before `assets/` is looked at, so a wrong
-   * folder does not wait for the copies a fresh checkout lacks.
-   *
-   * @param onProgress Told as the export goes. This call's, since it is whoever
-   *   asked for the export that shows it.
-   */
-  exportBuild(
-    profile: BuildProfile,
-    outputDir: string,
-    onProgress: (progress: ExportProgress) => void,
-  ): Promise<ExportResult>;
-  /**
    * What a game holds, from what a window holds in memory and this project's
    * files for the rest: its parts and how each ships, never where one goes.
    * Saves nothing. A part that is a file is read when it is delivered.
@@ -276,9 +252,6 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
   // In memory and nowhere else, so an import that is abandoned, or a crash with
   // one open, leaves nothing behind.
   const imports = new Map<string, ImportSession>();
-  // The folders an export is writing into right now: two windows can ask for the
-  // same profile's.
-  const exporting = new Set<string>();
 
   /** The last look asked for, with the look at the assets it follows, which serves everyone who asks before it begins. */
   let look: { readonly assets: Promise<unknown>; readonly contents: Promise<ProjectContents> } | null = null;
@@ -413,9 +386,6 @@ async function projectAt(host: ProjectHost, path: string): Promise<Project> {
     importFile: (sessionId, fileId, relativePath) =>
       imports.get(sessionId)?.resolvePreview(fileId, relativePath) ?? null,
 
-    buildProfile: async (id) => buildProfileOf(projectSettings(registries, path, await readProject(path)), id),
-    exportBuild: (profile, outputDir, onProgress) =>
-      exportBuild(host, path, profile, outputDir, { exporting, assets: async () => (await assets.settled()).manifest }, onProgress),
     gameContents: async (source) => gameContents(registries, path, (await assets.settled()).manifest.assets, source),
     gameFromFiles: (choice) => gameFromFiles(registries, path, async () => (await assets.settled()).manifest.assets, choice),
   };

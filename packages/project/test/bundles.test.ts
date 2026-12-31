@@ -20,10 +20,10 @@ const { programKind } = samplesCore;
 async function projectOf(programs: Readonly<Record<string, string>>) {
   const pathOf = (name: string): string => `programs/${name}.program`;
   const files = Object.entries(programs).map(([name, text]) => [pathOf(name), text]);
-  const { project, put, exported, game } = await projectWith(registries, Object.fromEntries(files));
+  const { project, put, saved, game } = await projectWith(registries, Object.fromEntries(files));
   return {
     project,
-    exported,
+    saved,
     game,
     put: (name: string, text: string) => put(pathOf(name), text),
     /** The names of the programs this text holds, in its order. */
@@ -37,7 +37,7 @@ async function projectOf(programs: Readonly<Record<string, string>>) {
 
 describe('the assets a kind’s one file is made of', () => {
   it('come in the order of their paths, whatever the session did before', async () => {
-    const { project, put, exported, game, namesIn } = await projectOf({ Loop: 'run', walk: 'run' });
+    const { project, put, saved, game, namesIn } = await projectOf({ Loop: 'run', walk: 'run' });
     // Made in the session, a file is listed after every other until the project
     // is opened again: the build of an editor and the one of a checkout would
     // not be the same bytes.
@@ -47,10 +47,10 @@ describe('the assets a kind’s one file is made of', () => {
     expect(manifest.assets.map(({ name }) => name)).toEqual(['Loop', 'walk', 'Able']);
 
     expect((await project.assetsOf(programKind.id)).map(({ name }) => name)).toEqual(['Able', 'Loop', 'walk']);
-    const { text } = await (await exported()).bundleOf(programKind.id);
-    expect(await namesIn(text)).toEqual(['Able', 'Loop', 'walk']);
-    const { bundles } = await game();
-    expect(await namesIn(bundles.find(({ fileName }) => fileName === 'programs.json')?.text ?? '{}')).toEqual(['Able', 'Loop', 'walk']);
+    for (const made of [saved, game]) {
+      const { bundles } = await made();
+      expect(await namesIn(bundles.find(({ kind }) => kind === programKind.id)?.text ?? '{}')).toEqual(['Able', 'Loop', 'walk']);
+    }
   });
 
   it('are what the folder holds when they are asked for, of that kind alone', async () => {
@@ -67,19 +67,19 @@ describe('what a kind says of its one file', () => {
   const broken = { Loop: 'run\nwrong turn', walk: 'wrong foot\nodd step' };
   const faults = ['assets/programs/Loop.program:2 — wrong turn', 'assets/programs/walk.program:1 — wrong foot'];
 
-  it('refuses an export and a launched game in its own words, every fault told', async () => {
-    const { exported, game } = await projectOf(broken);
+  it('refuses a game of the files and a launched one in its own words, every fault told', async () => {
+    const { saved, game } = await projectOf(broken);
 
-    for (const refused of [exported, game]) {
+    for (const refused of [saved, game]) {
       const cause: unknown = await refused().catch((thrown: unknown) => thrown);
       expect(cause).toBeInstanceOf(BundleRefused);
       expect(cause).toMatchObject({ message: ['Programs did not compile:', ...faults].join('\n'), faults });
     }
   });
 
-  it('is in the report of the export it did not stop', async () => {
-    const { exported } = await projectOf({ Loop: 'run', walk: 'run\nodd step' });
+  it('is among the warnings of the game it did not stop', async () => {
+    const { saved } = await projectOf({ Loop: 'run', walk: 'run\nodd step' });
 
-    expect((await exported()).warnings).toEqual(['assets/programs/walk.program:2 — odd step']);
+    expect((await saved()).warnings).toEqual(['assets/programs/walk.program:2 — odd step']);
   });
 });

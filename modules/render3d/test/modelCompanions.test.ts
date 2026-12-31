@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { backendRegistries } from './backendRegistries';
 
 const registries = backendRegistries();
-const host: ProjectHost = { registries, playerRoots: [], onAssetsChanged: () => undefined };
+const host: ProjectHost = { registries, onAssetsChanged: () => undefined };
 
 /*
  * A `.gltf` or `.obj` is not one file, and every operation that treats it as

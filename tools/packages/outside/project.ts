@@ -40,8 +40,6 @@ if (work === undefined) throw new Error('node project.ts <folder>');
 const project = await createProject(
   {
     registries,
-    // A build ships the player, and the command line's package is the one that holds it.
-    playerRoots: [join(import.meta.dirname, 'node_modules/@three-studio/cli/dist')],
     onAssetsChanged: () => undefined,
   },
   'Outside',
@@ -103,8 +101,13 @@ for (const [index, { id, label, onePerScene }] of types.entries()) {
 }
 await project.saveScene(scenePath, serializeScene(registries, scene));
 
-const { warnings } = await project.exportBuild(await project.buildProfile(null), join(work, 'built'), () => undefined);
-if (warnings.length > 0) throw new Error(warnings.join('\n'));
+// By the installed module that builds games, whichever it is, with the player its own package holds.
+const builders = backendParts.flatMap((part) => ('gameBuilder' in part ? [part.gameBuilder({ registries, playerRoots: [] })] : []));
+if (builders.length !== 1) throw new Error(`${builders.length} modules build a game, where one does.`);
+for (const builder of builders) {
+  const { warnings } = await builder.build(project, { profileId: null, folder: join(work, 'built') }, () => undefined);
+  if (warnings.length > 0) throw new Error(warnings.join('\n'));
+}
 
 const answers = {
   [CHANNELS.project.open.name]: await project.load(null),
