@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "noEmit": true, "allowImportingTsExtensions": true, "skipLibCheck": false, "types": ["node"] },
-  "files": ["project.ts"]
+  "include": ["project.ts", "readme-node"]
 }

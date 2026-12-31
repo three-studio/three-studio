@@ -49,16 +49,20 @@ export async function installOutside(folder: string): Promise<void> {
     const parts = packages.filter((it) => it.folder.startsWith('modules/') && it.exports.has(`./${layer}`));
     const lines = [
       ...parts.map(({ name }, index) => `import * as part${index} from '${name}/${layer}';`),
-      `export const parts = [${parts.map((_part, index) => `part${index}`).join(', ')}];`,
+      // `as const`: a list of them all alike would be of what they share, and lose what one gives beside its `activate`.
+      `export const parts = [${parts.map((_part, index) => `part${index}`).join(', ')}] as const;`,
     ];
     await writeFile(join(folder, 'modules', `${layer}.ts`), `${lines.join('\n')}\n`);
   }
 
-  // What each README shows, compiled as whoever copied it would.
+  // What each README shows, compiled as whoever copied it would: what opens a
+  // project runs in Node, with its types, and the rest in a page, without.
   for (const it of packages) {
-    const shown = join(folder, 'readme', basename(it.folder));
-    await mkdir(shown, { recursive: true });
-    for (const [name, code] of examplesIn(await readFile(join(repo, it.folder, 'README.md'), 'utf8'))) await writeFile(join(shown, name), code);
+    for (const [name, code] of examplesIn(await readFile(join(repo, it.folder, 'README.md'), 'utf8'))) {
+      const shown = join(folder, code.includes("'@three-studio/project'") ? 'readme-node' : 'readme', basename(it.folder));
+      await mkdir(shown, { recursive: true });
+      await writeFile(join(shown, name), code);
+    }
   }
   // The pages drawn are theirs, beside registries that hold every module.
   for (const file of ['index.html', 'main.ts']) await cp(join(folder, 'readme/runtime', file), join(folder, 'game', file));
