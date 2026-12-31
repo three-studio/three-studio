@@ -32,7 +32,10 @@ for (const manifest of packagesInOrder(repo)) {
 
   // What a source deleted since then left would ship.
   rmSync(path('dist'), { recursive: true, force: true });
-  if (manifest.build !== undefined) execSync('npm run build', { cwd: path(), stdio: 'inherit' });
+  // As it ships, whoever runs this: under `check:packages`, Vitest's
+  // `NODE_ENV=test` reached Vite, and left a player that is not the one a game
+  // gets in the `dist/` of each package that holds it.
+  if (manifest.build !== undefined) execSync('npm run build', { cwd: path(), stdio: 'inherit', env: { ...process.env, NODE_ENV: 'production' } });
 
   // `./dist/core/index.js` is the bundle of `src/core/index.ts`.
   const entries = [...exports.values()].flatMap(({ file }) => {
