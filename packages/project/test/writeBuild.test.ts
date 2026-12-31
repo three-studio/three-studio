@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parseBuildFileList } from '../src/build/buildFiles';
 import { BuildPlan } from '../src/build/buildPlan';
 import { BUILD_ROOTS } from '../src/build/outputFolder';
 import { writeBuild } from '../src/build/writeBuild';
@@ -68,10 +69,8 @@ describe('writing a build', () => {
 
     expect(await readFile(join(outputDir, 'index.html'), 'utf8')).toBe('next page');
     expect(await readdir(join(outputDir, 'game', 'assets'))).toEqual(['brick.22222222.png']);
-    const list = JSON.parse(await readFile(join(outputDir, 'files.json'), 'utf8')) as {
-      files: { path: string }[];
-    };
-    expect(list.files.map((file) => file.path)).toEqual([
+    const { files } = parseBuildFileList(JSON.parse(await readFile(join(outputDir, 'files.json'), 'utf8')));
+    expect(files.map((file) => file.path)).toEqual([
       'game/assets/brick.22222222.png',
       'game/build.json',
       'index.html',

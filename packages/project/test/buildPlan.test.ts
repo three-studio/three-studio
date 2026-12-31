@@ -22,9 +22,7 @@ describe('a build plan', () => {
       'index.html',
       'scenes/b.json',
     ]);
-    const [first] = plan.files();
-    expect(first!.bytes).toBe(1);
-    expect(first!.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(plan.files()[0]).toMatchObject({ bytes: 1, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
   it('takes the same file twice, as two models in one folder name one buffer', () => {
