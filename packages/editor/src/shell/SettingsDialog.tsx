@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { saveSettings } from '../services/settings';
+import type { EditorDialog } from '../services/ui';
 import { DerivedRow, hasDerivedRow } from '../settings/DerivedRow';
 import { draftOf, type SettingsDraft } from '../settings/draft';
 import { settingsPages, type SettingsPage, type SettingsRow } from '../settings/pages';
@@ -71,7 +72,12 @@ export function SettingsPageBody({ page, draft, put }: { page: SettingsPage; dra
   );
 }
 
-export function SettingsDialog({ category, onClose }: { category: SettingsCategoryId; onClose: () => void }) {
+/** The settings, opened on one of their pages. */
+export function settingsDialog(category: SettingsCategoryId): EditorDialog {
+  return { id: 'settings', component: ({ onClose }) => <SettingsDialog category={category} onClose={onClose} /> };
+}
+
+function SettingsDialog({ category, onClose }: { category: SettingsCategoryId; onClose: () => void }) {
   const registries = useRegistries();
   const services = useServices();
   // Built when opened: a part activates nothing while the window runs.

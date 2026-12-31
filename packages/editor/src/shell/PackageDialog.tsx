@@ -16,6 +16,7 @@ import { useEffect, useState } from 'react';
 import { currentContext } from '../commands/command';
 import { runExport } from '../commands/exportCommands';
 import { saveSettings } from '../services/settings';
+import type { EditorDialog } from '../services/ui';
 import { useRegistries } from '../registriesContext';
 import { useServices } from '../servicesContext';
 import { useStore } from 'zustand';
@@ -63,7 +64,9 @@ const OUTPUT_FOLDER_HINT =
 const INPUT =
   'w-full rounded-xs border border-line-soft bg-surface-0 px-2 py-1 text-2xs text-ink outline-none focus:border-accent';
 
-export function PackageDialog({ onClose }: { onClose: () => void }) {
+export const packageDialog: EditorDialog = { id: 'package', component: PackageDialog };
+
+function PackageDialog({ onClose }: { onClose: () => void }) {
   const registries = useRegistries();
   const services = useServices();
   const project = useStore(services.project.store, (s) => s.project);

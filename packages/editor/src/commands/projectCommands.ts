@@ -1,4 +1,6 @@
 import { EDITOR_CATEGORY, PROJECT_CATEGORY, fixedId } from '@three-studio/core';
+import { packageDialog } from '../shell/PackageDialog';
+import { settingsDialog } from '../shell/SettingsDialog';
 import { defineCommand, type Command } from './command';
 
 /*
@@ -44,7 +46,7 @@ export const packageProject = defineCommand({
   id: fixedId('command', 'packageProject'),
   label: () => 'Package…',
   can: () => true,
-  run: (ctx) => ctx.services.ui.openDialog({ kind: 'package' }),
+  run: (ctx) => ctx.services.ui.openDialog(packageDialog),
 });
 
 /** Under Edit, where both Unity and Unreal put it. */
@@ -52,7 +54,7 @@ export const projectSettings = defineCommand({
   id: fixedId('command', 'projectSettings'),
   label: () => 'Project Settings…',
   can: () => true,
-  run: (ctx) => ctx.services.ui.openDialog({ kind: 'settings', category: PROJECT_CATEGORY }),
+  run: (ctx) => ctx.services.ui.openDialog(settingsDialog(PROJECT_CATEGORY)),
 });
 
 /**
@@ -65,7 +67,7 @@ export const studioSettings = defineCommand({
   label: () => 'Three Studio Settings…',
   keys: ['Mod+,'],
   can: () => true,
-  run: (ctx) => ctx.services.ui.openDialog({ kind: 'settings', category: EDITOR_CATEGORY }),
+  run: (ctx) => ctx.services.ui.openDialog(settingsDialog(EDITOR_CATEGORY)),
 });
 
 export const PROJECT_COMMANDS: readonly Command[] = [

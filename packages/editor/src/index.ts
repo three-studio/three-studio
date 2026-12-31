@@ -106,6 +106,8 @@ export { assetChoices, entityChoices, specFor } from './inspector/declaredFields
 export { setComponentNestedField } from './commands/sceneCommands';
 export { annotation } from './viewport/overlay/ComponentHelper';
 export type { ComponentHelper, HelperHandle } from './viewport/overlay/ComponentHelper';
+/* What a module's command hands over to open a dialog of its own (`ctx.services.ui.openDialog`). */
+export type { EditorDialog } from './services/ui';
 /* What a module's editor part declares a gesture with, reads it against, and runs one on the entities a pane is of. */
 export { contextFor, defineCommand } from './commands/command';
 export type { Command, EditorContext } from './commands/command';

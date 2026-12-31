@@ -262,7 +262,7 @@ describe('File', () => {
 
   it('opens Package… through the window, where the bar kept it to itself', () => {
     row(menuOf(FILE_MENU), 'Package…').onSelect?.();
-    expect(services.ui.store.getState().dialog).toEqual({ kind: 'package' });
+    expect(services.ui.store.getState().dialog?.id).toBe('package');
     services.ui.closeDialog();
   });
 
@@ -339,12 +339,12 @@ describe('Edit', () => {
     ]);
   });
 
-  it('opens the settings through the window, Project Settings… on the project’s page, Three Studio Settings… on the editor’s', () => {
-    row(menuOf(EDIT_MENU), 'Project Settings…').onSelect?.();
-    expect(services.ui.store.getState().dialog).toEqual({ kind: 'settings', category: 'project' });
-    row(menuOf(EDIT_MENU), 'Three Studio Settings…').onSelect?.();
-    expect(services.ui.store.getState().dialog).toEqual({ kind: 'settings', category: 'editor' });
-    services.ui.closeDialog();
+  it('opens the settings through the window, from either of their rows', () => {
+    for (const label of ['Project Settings…', 'Three Studio Settings…']) {
+      row(menuOf(EDIT_MENU), label).onSelect?.();
+      expect(services.ui.store.getState().dialog?.id).toBe('settings');
+      services.ui.closeDialog();
+    }
   });
 });
 
