@@ -31,6 +31,7 @@ import {
   type AssetId,
   type ComponentDoc,
   type ComponentId,
+  type SchemaField,
 } from '@three-studio/core';
 import { activateBackend, createBackendRegistries, openProject, type BackendRegistries, type Project } from '@three-studio/project';
 import {
@@ -82,8 +83,8 @@ const types = everything.components.values().filter(({ id }) => kernel.component
 /**
  * A project with an asset of each kind, a prefab with an entity of each type,
  * its slots filled with them, and a scene that holds the same, beside an
- * instance of the prefab that changes a field of each. Every switch a project
- * may set is turned.
+ * instance of the prefab that changes a field of each. Every setting of a
+ * project is changed, but for those that name a scene.
  */
 async function projectOfEverything(): Promise<Project> {
   const { project, at, idOf } = await commandLine(everything);
@@ -137,12 +138,36 @@ async function projectOfEverything(): Promise<Project> {
   insertEntity(scene, createEntity('Placed', [instance]));
   await project.createScene('Everything', serializeScene(everything, scene));
 
-  const switched: Record<string, unknown> = {};
-  for (const setting of everything.settings.values()) {
-    if (setting.scope === 'project' && typeof setting.default === 'boolean') switched[setting.id] = !setting.default;
-  }
-  await project.setSettings(switched);
+  const changes = projectSettings(everything).map((setting) => [setting.id, changed(setting.field, setting.default)] as const);
+  await project.setSettings(Object.fromEntries(changes));
   return project;
+}
+
+const projectSettings = (registries: BackendRegistries) => registries.settings.values().filter(({ scope }) => scope === 'project');
+
+/** Another value than its default for a field, as its type has them, an item's id kept; the default for a type with no other to give. */
+function changed(field: SchemaField, value: unknown): unknown {
+  switch (field.type) {
+    case 'boolean':
+      return value !== true;
+    case 'number':
+      return field.max === undefined || field.max === value ? (field.min ?? 0) : field.max;
+    case 'string':
+      return 'Everything';
+    case 'enum':
+      return (field.options.find((option) => option.value !== value) ?? field.options[0])?.value;
+    case 'vec3':
+      return [1, 2, 3];
+    case 'list':
+      return Array.isArray(value) ? value.map((item: unknown) => changed(field.item, item)) : value;
+    case 'object': {
+      if (!isRecord(value)) return value;
+      const fields = Object.entries(field.fields).map(([key, inner]) => [key, key === 'id' ? value[key] : changed(inner, value[key])]);
+      return Object.fromEntries(fields);
+    }
+    default:
+      return value;
+  }
 }
 
 /** The files of a project, by path, but for those of `.studio/`, which git keeps nothing of. */
@@ -179,8 +204,13 @@ describe('a project made with every module, in the hands of the kernel alone', (
       const prefab = unwrap(readDocument(kernel, prefabKind, text, id), path);
       await project.saveDocument(prefabKind.id, path, writeDocument(kernel, prefabKind, prefab));
     }
-    for (const exposure of [2, renderingExposure.default]) await project.setSettings({ [renderingExposure.id]: exposure });
+    const { settings } = (await project.load(null)).project;
+    for (const exposure of [2, settings[renderingExposure.id]]) await project.setSettings({ [renderingExposure.id]: exposure });
 
+    // Each setting of a module's was written, and so is held to what follows.
+    const theirs = projectSettings(everything).filter(({ id }) => kernel.settings.get(id) === undefined);
+    expect(theirs.length).toBeGreaterThan(0);
+    expect(theirs.filter(({ id }) => settings[id] === undefined)).toEqual([]);
     expect(manifest.refused).toEqual([]);
     expect(await filesOf(project)).toEqual(await filesOf(made));
   });

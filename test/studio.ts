@@ -39,8 +39,12 @@ const IDENTITY: WindowIdentity = {
   smoke: false,
 };
 
-/** A new project, open in a main made over these registries, every delta it told, and a bridge per window asked for. */
-export async function openStudio(registries: BackendRegistries) {
+/**
+ * A new project, open in a main made over these registries, every delta it
+ * told, and a bridge per window asked for. `folder` is what a person asked for
+ * a folder picks: none, by default.
+ */
+export async function openStudio(registries: BackendRegistries, folder: string | null = null) {
   const editors: Sender[] = [];
   const told: AssetDelta[] = [];
   const session = createSession({
@@ -91,7 +95,12 @@ export async function openStudio(registries: BackendRegistries) {
     showInFileManager: () => undefined,
     trace: () => undefined,
   });
-  serveContributed(registries, host, { ask: () => Promise.resolve(0), pickSavePath: () => Promise.resolve(null), pickFolder: () => Promise.resolve(null) }, register);
+  serveContributed(
+    registries,
+    host,
+    { ask: () => Promise.resolve(0), pickSavePath: () => Promise.resolve(null), pickFolder: () => Promise.resolve(folder) },
+    register,
+  );
 
   /** A window: the client its preload builds, and the calls it made, by their wire names. */
   const openBridge = (): { bridge: StudioBridge; calls: readonly string[] } => {

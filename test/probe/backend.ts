@@ -1,4 +1,4 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   combineDisposables,
@@ -19,7 +19,7 @@ import {
 } from '@three-studio/project';
 // Its own lower parts, as a module imports `@three-studio/<id>/core`.
 import { probeCueKind, probeNoteKind } from './core';
-import { noteWritten, writeNote } from './host-api';
+import { noteWritten, pickShelf, shelfRead, writeNote } from './host-api';
 
 /*
  * The probe's backend part, as a module writes it: what it does beside the
@@ -85,6 +85,13 @@ export function activate(registries: BackendRegistries): Disposable {
         count.written += 1;
         host.tell(noteWritten, count.written);
         return path;
+      }),
+    ),
+    registries.channels.register(
+      serveChannel(pickShelf, async ({ window }) => {
+        const shelf = await window.pickFolder({ title: 'The probe’s shelf', defaultPath: null, action: 'Choose' });
+        if (shelf !== null) window.tell(shelfRead, (await readdir(shelf)).length);
+        return shelf;
       }),
     ),
   ]);

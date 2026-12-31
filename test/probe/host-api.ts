@@ -1,5 +1,5 @@
-import { checked, checks, fixedId } from '@three-studio/core';
-import { threeArguments, type ContributedChannel, type ContributedEvent } from '@three-studio/host-api';
+import { checked, checks, fixedId, nullable } from '@three-studio/core';
+import { noArguments, threeArguments, type ContributedChannel, type ContributedEvent } from '@three-studio/host-api';
 
 /*
  * The probe's `host-api` part, as a module writes it: what its window and its
@@ -26,5 +26,18 @@ export const writeNote = {
 /** A note was written, by any window: how many this run of the app wrote. */
 export const noteWritten = {
   name: fixedId('channel', 'probe.noteWritten'),
+  decode: checked(checks.number),
+} satisfies ContributedEvent<number>;
+
+/** Has the person pick a folder, the probe's shelf: answers it, or `null` when the picker was dismissed. */
+export const pickShelf = {
+  name: fixedId('channel', 'probe.pickShelf'),
+  args: noArguments(),
+  reply: checked(nullable(checks.string)),
+} satisfies ContributedChannel<readonly [], string | null>;
+
+/** How many files the shelf holds, said while it is read to the window that asked, and to no other. */
+export const shelfRead = {
+  name: fixedId('channel', 'probe.shelfRead'),
   decode: checked(checks.number),
 } satisfies ContributedEvent<number>;

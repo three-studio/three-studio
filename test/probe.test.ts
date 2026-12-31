@@ -72,6 +72,7 @@ import { Picker } from '../packages/editor/src/viewport/Picker';
 import { GameOverlays } from '../packages/editor/src/viewport/worldOverlays';
 import { viewState } from '../packages/editor/src/viewport/viewState';
 import { StageContext } from '../packages/editor/src/panels/stage';
+import { ServicesContext } from '../packages/editor/src/servicesContext';
 import { assetsHost, captureConsole, testHost, testServices } from '../packages/editor/test/services';
 import { held, sceneWith } from '../packages/core/test/fixtures';
 import { sceneRows } from '../packages/editor/src/inspector/scenePane';
@@ -90,17 +91,19 @@ import {
   flag,
   lockButton,
   lockRow,
+  openShelf,
   ping,
   probeService,
   ProbeStage,
   ProbeStatus,
   probeOverlay,
   probePanel,
+  shelfDialog,
   toggleProbeOverlay,
   writeHello,
 } from './probe/editor';
 import { activate as activateProbeBackend } from './probe/backend';
-import { noteWritten, writeNote } from './probe/host-api';
+import { noteWritten, pickShelf, shelfRead, writeNote } from './probe/host-api';
 import {
   activate as activateProbeCore,
   probeCueKind,
@@ -109,6 +112,7 @@ import {
   probeLevel,
   probeMarks,
   probeNoteKind,
+  probeRehearsal,
   probeSignType,
   probeTapeKind,
   type ProbeSign,
@@ -121,7 +125,9 @@ import { assetFace } from '../packages/editor/src/panels/project/face';
 import { selectSelection } from '../packages/editor/src/services/documents';
 import { seed } from '../packages/editor/test/services';
 import { specifiersIn } from './specifiers';
+import { commandLine } from './samples/commandLine';
 import { openStudio } from './studio';
+import { shownDialog } from '../packages/editor/src/shell/DialogHost';
 import { Contained } from '../packages/editor/src/shell/Contained';
 import { settingRow } from '../packages/editor/src/shell/SettingsDialog';
 import { draftOf } from '../packages/editor/src/settings/draft';
@@ -206,7 +212,7 @@ describe('a module command', () => {
 
     const kernel = builtInRegistries();
     const alone = paletteEntries(kernel, currentContext(kernel, testServices({ registries: kernel })));
-    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag', 'probe.toggleOverlay', 'probe.lock', 'probe.writeHello']);
+    expect(listed).toEqual([...alone.map((entry) => entry.id), 'probe.ping', 'probe.flag', 'probe.toggleOverlay', 'probe.lock', 'probe.writeHello', 'probe.openShelf']);
   });
 
   it('runs on the key it declares, through the window’s table, counted in its own state', () => {
@@ -265,6 +271,22 @@ describe('a module command’s keys', () => {
     expect(() => testServices({ registries, host: windows })).toThrow(
       'The key "Backspace" is claimed by both "delete" and "test.macOnly".',
     );
+  });
+});
+
+describe('a module’s dialog', () => {
+  it('is handed over whole by the command that opens it, and drawn contained, with the window’s services', () => {
+    const registries = withProbe();
+    const services = testServices({ registries });
+
+    openShelf.run(currentContext(registries, services));
+
+    const { dialog } = services.ui.store.getState();
+    expect(dialog).toBe(shelfDialog);
+    const element = shownDialog(dialog, services.ui.closeDialog);
+    if (!isValidElement<{ contribution: unknown }>(element)) throw new Error('no element');
+    expect(element.props.contribution).toEqual({ kind: 'dialog', id: 'probe.shelf' });
+    expect(renderToStaticMarkup(createElement(ServicesContext.Provider, { value: services }, element))).toContain('No shelf yet');
   });
 });
 
@@ -842,6 +864,17 @@ describe('a module’s settings', () => {
     expect(JSON.stringify(written.ok ? written.value : null)).toBe(JSON.stringify({ 'probe.level': 7, 'probe.marks': ['a', 'b'] }));
   });
 
+  it('are asked what their value names that the project lacks, which a check says in the setting’s own words', async () => {
+    const { project, run } = await commandLine(mainWithProbe());
+    expect((await run('check', project.path)).status).toBe(0);
+    await project.setSettings({ [probeRehearsal.id]: fixedId('scene', 'cut') });
+
+    const { status, printed } = await run('check', project.path);
+
+    expect(status).toBe(1);
+    expect(printed.join('\n')).toMatch(/cut.*as the one the probe rehearses/);
+  });
+
   it('get a page after the kernel’s Rendering: the level a derived row, the marks the probe’s drawer, contained', () => {
     const pages = settingsPages(withProbe());
     expect(pages.map((page) => page.label)).toEqual(['Project', 'Rendering', 'Probe', 'Editor', 'Shortcuts']);
@@ -1080,16 +1113,18 @@ describe('a module where projects are opened', () => {
 
 describe('a module’s channel', () => {
   /** A main with the probe's parts in it, and a window's services over its own client. */
-  async function studio() {
-    const { path, told, openBridge } = await openStudio(mainWithProbe());
+  async function studio(folder: string | null = null) {
+    const { path, told, openBridge } = await openStudio(mainWithProbe(), folder);
     const openWindow = async () => {
       const editor = withProbe();
       const { bridge } = openBridge();
       const services = testServices({ registries: editor, host: bridge });
       const heard: number[] = [];
       listenHost(bridge, noteWritten, (count) => heard.push(count));
+      const shelves: number[] = [];
+      listenHost(bridge, shelfRead, (count) => shelves.push(count));
       await services.assets.refresh();
-      return { registries: editor, services, heard };
+      return { registries: editor, services, heard, shelves };
     };
     return { path, told, openWindow };
   }
@@ -1118,6 +1153,30 @@ describe('a module’s channel', () => {
     // The count is the process's, whichever window asked.
     expect(await callHost(second.services.host, writeNote, 'Second', 'hi', '')).toBe('assets/probe-notes/Second.probe-note.json');
     await vi.waitFor(() => expect(first.heard).toEqual([1, 2]));
+  });
+
+  it('has the person pick a folder, and tells what it reads there to the window that asked alone', async () => {
+    const shelf = await mkdtemp(join(tmpdir(), 'studio-shelf-'));
+    await writeFile(join(shelf, 'one.txt'), '');
+    await writeFile(join(shelf, 'two.txt'), '');
+    const { openWindow } = await studio(shelf);
+    const asking = await openWindow();
+    const other = await openWindow();
+
+    expect(await callHost(asking.services.host, pickShelf)).toBe(shelf);
+    // Told to every window after it: once that is heard, the other would have heard the first.
+    await callHost(asking.services.host, writeNote, 'After', 'hi', '');
+
+    await vi.waitFor(() => expect([asking.heard, other.heard]).toEqual([[1], [1]]));
+    expect([asking.shelves, other.shelves]).toEqual([[2], []]);
+  });
+
+  it('answers that no folder was picked when the picker is dismissed, and says nothing of one', async () => {
+    const { openWindow } = await studio();
+    const { services, shelves } = await openWindow();
+
+    expect(await callHost(services.host, pickShelf)).toBeNull();
+    expect(shelves).toEqual([]);
   });
 
   it('is refused by name when an argument is not one, before its handler runs', async () => {

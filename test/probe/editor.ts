@@ -11,6 +11,7 @@ import {
   usePanel,
   useServices,
   useStage,
+  type EditorDialog,
   type EditorRegistries,
   type EditorServices,
   type AssetKindView,
@@ -25,12 +26,12 @@ import {
 } from '@three-studio/editor';
 import { callHost } from '@three-studio/host-api';
 import { Flag, Lock, LockOpen, NotebookPen, Radar, ScanEye } from 'lucide-react';
-import { createElement } from 'react';
+import { createElement, useState } from 'react';
 import { Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three/webgpu';
 import { createStore, useStore, type StoreApi } from 'zustand';
 // Its own core part, as a module imports `@three-studio/<id>/core`.
 import { PROBE_CATEGORY, probeCueKind, probeMarks, probeNoteKind } from './core';
-import { writeNote } from './host-api';
+import { pickShelf, writeNote } from './host-api';
 import { CueSheet, textAt } from './runtime';
 
 /*
@@ -270,6 +271,29 @@ export const writeHello = defineCommand({
   },
 });
 
+/** The probe's dialog: the shelf picked, and the button that has one picked. */
+function Shelf({ onClose }: { readonly onClose: () => void }) {
+  const { host } = useServices();
+  const [shelf, setShelf] = useState<string | null>(null);
+  return createElement(
+    'section',
+    null,
+    createElement('p', null, shelf ?? 'No shelf yet'),
+    createElement('button', { onClick: () => void callHost(host, pickShelf).then(setShelf) }, 'Choose…'),
+    createElement('button', { onClick: onClose }, 'Done'),
+  );
+}
+
+export const shelfDialog: EditorDialog = { id: 'probe.shelf', component: Shelf };
+
+/** Opens it: a dialog is in no registry, the command hands it over whole. */
+export const openShelf = defineCommand({
+  id: fixedId('command', 'probe.openShelf'),
+  label: () => 'Probe: Shelf…',
+  can: () => true,
+  run: ({ services }) => services.ui.openDialog(shelfDialog),
+});
+
 /** The probe's drawer for its list: it throws on purpose, so the view must contain it. */
 function MarksDrawer(): never {
   throw new Error('the probe fails on purpose');
@@ -341,6 +365,7 @@ export function activate(registries: EditorRegistries): Disposable {
     registries.commands.register(lockRow),
     registries.rowButtons.register(lockButton),
     registries.commands.register(writeHello),
+    registries.commands.register(openShelf),
     // In the Project panel's bar, after what the kernel makes in the open folder.
     registries.toolbar.register({
       id: fixedId('toolbarItem', 'probe.writeHello'),

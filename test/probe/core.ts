@@ -1,5 +1,7 @@
 import {
   AssetImporter,
+  checked,
+  checks,
   combineDisposables,
   createEntity,
   defineAssetKind,
@@ -7,17 +9,20 @@ import {
   defineSetting,
   defineStarter,
   fixedId,
+  missingScene,
+  nullable,
   valueLibrary,
   type Component,
   type CoreRegistries,
   type Disposable,
   type Infer,
   type Schema,
+  type SchemaField,
 } from '@three-studio/core';
 
 /*
  * The probe's core part, as a module writes it — against core's entry point
- * alone —: two settings of its own, in a category of its own, three asset kinds
+ * alone —: three settings of its own, in a category of its own, three asset kinds
  * with their importers, three component types and what every new scene starts
  * with, which the kernel reads, writes and shows without naming any of them.
  * `test/probe.test.ts` checks each.
@@ -39,6 +44,23 @@ export const probeMarks = defineSetting({
   scope: 'project',
   category: PROBE_CATEGORY,
   field: { type: 'list', label: 'Marks', item: { type: 'string', label: 'Mark', default: '' }, default: [] },
+});
+
+const rehearsalField = {
+  type: 'custom',
+  label: 'Rehearsal',
+  shown: false,
+  default: null,
+  decode: checked(nullable(checks.sceneId)),
+} as const satisfies SchemaField;
+
+/** Names a scene, which the project may lose: it says so itself, to whoever checks the project. */
+export const probeRehearsal = defineSetting({
+  id: fixedId('setting', 'probe.rehearsal'),
+  scope: 'project',
+  category: PROBE_CATEGORY,
+  field: rehearsalField,
+  missing: (id, { scenes }) => (id === null ? [] : missingScene(scenes, id, 'as the one the probe rehearses')),
 });
 
 /** A note's settings: one number, whose row the Inspector and the import dialog derive, and one no one sets. */
@@ -199,6 +221,7 @@ export function activate(registries: CoreRegistries): Disposable {
   return combineDisposables([
     registries.settings.register(probeLevel),
     registries.settings.register(probeMarks),
+    registries.settings.register(probeRehearsal),
     // Each kind before its importer, as the kernel's.
     registries.assetKinds.register(probeNoteKind),
     registries.importers.register(new ProbeNoteImporter()),
